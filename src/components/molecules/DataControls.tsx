@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Timeframe } from '@/domain/candles/timeframe'
 import { Instrument } from '@/domain/instruments/instrument'
+import { describeError } from '@/domain/errors'
 import type { TimeRange } from '@/api/marketDataProvider'
 import { Field } from '@/components/atoms/Field'
 import { Button } from '@/components/atoms/Button'
@@ -79,7 +80,7 @@ export function DataControls({
       setRangeError(null)
       onFetch(range)
     } catch (error) {
-      setRangeError(error instanceof Error ? error.message : String(error))
+      setRangeError(describeError(error))
     }
   }
 

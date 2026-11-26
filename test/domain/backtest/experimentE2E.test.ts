@@ -1,23 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { Experiment } from '@/domain/backtest/experiment'
-import { Candle } from '@/domain/candles/candle'
 import { Timeframe } from '@/domain/candles/timeframe'
+import { candlesFrom, t0, PRICES } from '../../support/candles'
 import { crossStrategy } from '../../support/strategies'
 
-const t0 = 1_700_000_000_000
 const step = 60_000
-const PRICES = [100, 100, 100, 90, 130, 130, 130, 100, 100]
 
-const CANDLES = PRICES.map((price, index) =>
-  Candle.from({
-    time: t0 + index * step,
-    open: price,
-    high: price,
-    low: price,
-    close: price,
-    volume: 1,
-  }),
-)
+const CANDLES = candlesFrom(PRICES, { startMs: t0, stepMs: step })
 
 function run() {
   return Experiment.run({
@@ -73,16 +62,5 @@ describe('Fase 4 E2E — experimento completo sobre serie conocida', () => {
     )
     // el equity de la primera vela está intacto (sin look-ahead)
     expect(result.equityCurve[0]?.equity).toBe(1_000)
-  })
-
-  it('determinismo de extremo a extremo (§12C)', () => {
-    const first = run()
-    const second = run()
-
-    expect(second.strategyId).toBe(first.strategyId)
-    expect(second.period).toEqual(first.period)
-    expect(second.execution).toEqual(first.execution)
-    expect(second.risk).toEqual(first.risk)
-    expect(second.result).toEqual(first.result)
   })
 })

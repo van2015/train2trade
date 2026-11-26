@@ -1,7 +1,5 @@
-import { evaluatePriceExpr } from '@/domain/strategies/priceExpr'
-import { Strategy, StrategyAction, StrategyDecision } from '@/domain/strategies/strategy'
+import { Strategy, StrategyAction } from '@/domain/strategies/strategy'
 import { Candle } from '@/domain/candles/candle'
-import { MarketContext } from '@/domain/strategies/marketContext'
 
 /**
  * Puntos de confirmación de entrada (§2.1/§2.2): índices de las velas donde
@@ -11,6 +9,10 @@ import { MarketContext } from '@/domain/strategies/marketContext'
  * **aproximación** que usa la sesión para elegir destinos de `jump()`; las
  * pausas reales las decide la sesión con el estado vivo (los puntos reales
  * siempre están contenidos en esta lista).
+ *
+ * La semántica de entrada es la de `Strategy.evaluate(context, false)` — con
+ * la instancia cerrada solo puede salir `RequestEntry`, `Invalidate` (veto)
+ * o `None` — así que este módulo no la replica.
  *
  * O(n²) por reconstruir el contexto en cada prefijo; aceptable con
  * `MAX_CANDLES = 1000` (riesgo §, follow-up: cálculo incremental).
@@ -22,33 +24,7 @@ export function confirmationPoints(
   const points: number[] = []
   for (let index = 0; index < candles.length; index += 1) {
     const context = strategy.buildContext(candles.slice(0, index + 1))
-    if (entryConfirmation(strategy, context) !== null) points.push(index)
+    if (strategy.evaluate(context, false).action === StrategyAction.RequestEntry) points.push(index)
   }
   return points
-}
-
-/**
- * Decisión de entrada que `Strategy.evaluate` devolvería con la instancia
- * cerrada en `context` (veto incluido): `null` si `entry.rule` no dispara o
- * el precio `limit` no resuelve. Fuente única del barrido de arriba.
- */
-function entryConfirmation(strategy: Strategy, context: MarketContext): StrategyDecision | null {
-  // Sin posición → niveles efectivos todos null (misma materialización que
-  // `Strategy.evaluate`: reglas y veto nunca ven entry/sl/tp aquí).
-  const ctx = context.withLevels({ entry: null, sl: null, tp: null })
-
-  if (strategy.invalidationRule !== null && strategy.invalidationRule.evaluate(ctx)) return null
-
-  for (const signal of strategy.signals) {
-    if (signal.action !== StrategyAction.RequestEntry) continue
-    if (!signal.rule.evaluate(ctx)) continue
-
-    let price: number | null = null
-    if (signal.config.price !== undefined) {
-      price = evaluatePriceExpr(signal.config.price, ctx)
-      if (price === null) continue // precio sin resolver → la señal se descarta
-    }
-    return { action: StrategyAction.RequestEntry, fraction: null, price, reason: signal.name }
-  }
-  return null
 }

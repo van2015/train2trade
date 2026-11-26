@@ -11,21 +11,27 @@ export interface CrossStrategyOptions {
   version?: number
   /** Regla de entrada; por defecto el cruce al alza `fast > slow`. */
   entry?: Rule
+  /** Periodo de la media rápida (por defecto 2, la de la serie E2E). */
+  fast?: number
+  /** Periodo de la media lenta (por defecto 3, la de la serie E2E). */
+  slow?: number
 }
 
 /**
- * Estrategia de referencia de los E2E: cruce de SMA(2)/SMA(3) — entra al
+ * Estrategia de referencia de los E2E: cruce de dos SMA — entra al
  * cruzar al alza y sale al cruzar a la baja.
  */
 export function crossStrategy({
   name = 'cross-e2e',
   version,
   entry,
+  fast = 2,
+  slow = 3,
 }: CrossStrategyOptions = {}): Strategy {
   return new Strategy({
     name,
     version,
-    indicators: { fast: new Sma(2), slow: new Sma(3) },
+    indicators: { fast: new Sma(fast), slow: new Sma(slow) },
     signals: [
       new Signal(StrategyAction.RequestEntry, entry ?? new CrossesAbove('fast', 'slow')),
       new Signal(StrategyAction.RequestExit, new CrossesBelow('fast', 'slow')),

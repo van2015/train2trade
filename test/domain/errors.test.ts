@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatValue, invalidMessage } from '@/domain/errors'
+import { describeError, formatValue, invalidMessage } from '@/domain/errors'
 
 describe('formatValue — valores en los mensajes de error de dominio', () => {
   it('formatea primitivas, null, arrays y objetos', () => {
@@ -18,5 +18,18 @@ describe('invalidMessage — formato estándar de validación', () => {
     expect(invalidMessage('X inválido', 'mal', { a: 1 })).toBe(
       'X inválido: mal (recibido: un objeto)',
     )
+  })
+})
+
+describe('describeError — mensaje de un error capturado', () => {
+  it('Error → su message', () => {
+    expect(describeError(new Error('boom'))).toBe('boom')
+    expect(describeError(new TypeError('tipos'))).toBe('tipos')
+  })
+
+  it('valor no Error → su representación', () => {
+    expect(describeError('fallo')).toBe('fallo')
+    expect(describeError(42)).toBe('42')
+    expect(describeError(undefined)).toBe('undefined')
   })
 })

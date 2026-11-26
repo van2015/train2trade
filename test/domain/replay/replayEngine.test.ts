@@ -5,15 +5,11 @@ import { MarketReplayEngine, ReplayError } from '@/domain/replay/replayEngine'
 import { series } from '@/domain/strategies/priceExpr'
 import { Signal, Strategy, StrategyAction } from '@/domain/strategies/strategy'
 import { TradingSessionConfig, TradingSessionError } from '@/domain/trading/tradingSession'
-import { candlesFrom as flatCandles } from '../../support/candles'
+import { candlesFrom as flatCandles, t0, PRICES } from '../../support/candles'
 import { enterOnceStrategy } from '../../support/strategies'
 import { baseConfig } from '../../support/sessions'
 
-const t0 = 1_700_000_000_000
 const stepMs = 60_000
-
-/** Serie del E2E de Fase 3: cruce al alza en i4 (entrada) y salida posterior. */
-const PRICES = [100, 100, 100, 90, 130, 130, 130, 100, 100]
 
 /** Serie plana sobre la base temporal del fichero (t0, paso de 1 min). */
 const candlesFrom = (prices: readonly number[]) => flatCandles(prices, { startMs: t0, stepMs })

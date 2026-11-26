@@ -13,10 +13,9 @@ import { Signal, Strategy, StrategyAction } from '@/domain/strategies/strategy'
 import { StrategyState } from '@/domain/strategies/strategyInstance'
 import { Portfolio } from '@/domain/portfolio/portfolio'
 import { RiskConfig, RiskManager } from '@/domain/portfolio/riskManager'
-import { MarketClockError } from '@/domain/time/marketClock'
+import { MarketClock, MarketClockError } from '@/domain/time/marketClock'
 import { StrategyRunner } from '@/domain/trading/strategyRunner'
-
-const t0 = 1_700_000_000_000
+import { t0 } from '../../support/candles'
 const step = 60_000
 
 interface Flags {
@@ -111,7 +110,7 @@ function setup(
   const strategy = makeStrategy(flags, options)
   const risk = new RiskManager(riskConfig)
   const broker = new HistoricalBroker(portfolio, model ?? new NextOpenExecutionModel())
-  const runner = new StrategyRunner(strategy, broker, portfolio, risk)
+  const runner = new StrategyRunner(strategy, broker, portfolio, risk, new MarketClock())
   return { flags, strategy, portfolio, risk, broker, runner }
 }
 

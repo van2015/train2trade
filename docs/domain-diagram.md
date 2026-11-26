@@ -45,8 +45,6 @@ flowchart TB
     subgraph candles["candles/"]
         Candle["Candle (VO OHLCV)"]
         Timeframe["Timeframe (internado)"]
-        PricePosition["PricePosition"]
-        LevelPosition["LevelPosition"]
         CsvImporter["CsvCandlesImporter"]
     end
 
@@ -153,6 +151,7 @@ flowchart TB
         ExperimentRepository["ExperimentRepository"]
         StrategyRepository["StrategyRepository"]
         CorruptedStorage["CorruptedStorageError"]
+        StoreHelpers["store.ts (claves y parseo)"]
         SidebarState["loadOpenSection / saveOpenSection"]
     end
 
@@ -246,23 +245,23 @@ flowchart TB
 
 ### Detalle de las dependencias (las mismas flechas discontinuas del diagrama)
 
-| Paquete       | Importa de                                                                            | Nota                                                                                                  |
-| ------------- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `errors`      | —                                                                                     | raíz de la jerarquía de errores                                                                       |
-| `numbers`     | —                                                                                     | hoja: `isUnitFraction` compartida sin invertir dependencias                                           |
-| `guards`      | —                                                                                     | hoja: predicados de forma (`isRecord`, `isFiniteNumber`, `isPositiveNumber`) compartidos              |
-| `candles`     | `errors`                                                                              |                                                                                                       |
-| `instruments` | `errors`                                                                              |                                                                                                       |
-| `indicators`  | `candles`, `errors`                                                                   | `Sma`/`Ema`/`Rsi`/`LowestLow`/`Constant`                                                              |
-| `strategies`  | `candles`, `indicators`, `errors`, `numbers`, `guards`                                | incluye `spec/` (tipos + validate + build + aliases) y `priceExpr.ts`                                 |
-| `execution`   | `candles`, `errors`                                                                   | usa el puerto `Account` (sin dependencia de `portfolio`); contiene `Trade` y `RecordingBroker`        |
-| `portfolio`   | `execution`, `errors`, `numbers`                                                      | `Position`/`Fill`/`OrderSide` de `execution`                                                          |
-| `trading`     | `candles`, `strategies`, `execution`, `portfolio`, `time`, `errors`                   | `StrategyRunner` + `TradingSession` (motor común vela a vela, §7) + `logFormat`                       |
-| `time`        | `errors`                                                                              | tiempo de simulación (§12A)                                                                           |
-| `backtest`    | `candles`, `strategies`, `execution`, `instruments`, `portfolio`, `trading`, `errors` | motor + `Experiment` (§7/§9); consume `TradingSession` en `runBacktest`                               |
-| `replay`      | `trading`, `execution`, `candles`, `numbers`, `errors`                                | replay interactivo (§7B): envuelve `TradingSession` con `RecordingBroker`                             |
-| `testforward` | `trading`, `strategies`, `execution`, `candles`, `errors`                             | test-forward interactivo (§2): envuelve `TradingSession` con `TestForwardBroker`                      |
-| `storage`     | `candles`, `instruments`, `execution`, `strategies`, `backtest`, `errors`, `guards`   | adaptadores con `Storage` inyectado: `CandleRepository`, `ExperimentRepository`, `StrategyRepository` |
+| Paquete       | Importa de                                                                            | Nota                                                                                                                                                              |
+| ------------- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `errors`      | —                                                                                     | raíz de la jerarquía de errores                                                                                                                                   |
+| `numbers`     | —                                                                                     | hoja: `isUnitFraction` compartida sin invertir dependencias                                                                                                       |
+| `guards`      | —                                                                                     | hoja: predicados de forma (`isRecord`, `isFiniteNumber`, `isPositiveNumber`) compartidos                                                                          |
+| `candles`     | `errors`                                                                              |                                                                                                                                                                   |
+| `instruments` | `errors`                                                                              |                                                                                                                                                                   |
+| `indicators`  | `candles`, `errors`                                                                   | `Sma`/`Ema`/`Rsi`/`LowestLow`/`Constant`                                                                                                                          |
+| `strategies`  | `candles`, `indicators`, `errors`, `numbers`, `guards`                                | incluye `spec/` (tipos + validate + build + aliases) y `priceExpr.ts`                                                                                             |
+| `execution`   | `candles`, `errors`                                                                   | usa el puerto `Account` (sin dependencia de `portfolio`); contiene `Trade` y `RecordingBroker`                                                                    |
+| `portfolio`   | `execution`, `errors`, `numbers`                                                      | `Position`/`Fill`/`OrderSide` de `execution`                                                                                                                      |
+| `trading`     | `candles`, `strategies`, `execution`, `portfolio`, `time`, `errors`                   | `StrategyRunner` + `TradingSession` (motor común vela a vela, §7) + `logFormat`                                                                                   |
+| `time`        | `errors`                                                                              | tiempo de simulación (§12A)                                                                                                                                       |
+| `backtest`    | `candles`, `strategies`, `execution`, `instruments`, `portfolio`, `trading`, `errors` | motor + `Experiment` (§7/§9); consume `TradingSession` en `runBacktest`                                                                                           |
+| `replay`      | `trading`, `execution`, `candles`, `numbers`, `errors`                                | replay interactivo (§7B): envuelve `TradingSession` con `RecordingBroker`                                                                                         |
+| `testforward` | `trading`, `strategies`, `execution`, `candles`, `errors`                             | test-forward interactivo (§2): envuelve `TradingSession` con `TestForwardBroker`                                                                                  |
+| `storage`     | `candles`, `instruments`, `execution`, `strategies`, `backtest`, `errors`, `guards`   | adaptadores con `Storage` inyectado: `CandleRepository`, `ExperimentRepository`, `StrategyRepository` + `store.ts` (claves por prefijo y parseo JSON compartidos) |
 
 > El ciclo histórico `execution ↔ portfolio` se resolvió con el puerto `Account`
 > (`src/domain/execution/account.ts`): `HistoricalBroker` depende de la interfaz y `Portfolio` la
@@ -288,7 +287,6 @@ classDiagram
             +close: number
             +volume: number
             +from(value) Candle
-            +positionOf(price) PricePosition
         }
         class Timeframe {
             <<interned>>
@@ -296,20 +294,6 @@ classDiagram
             +ms: number
             +from(value) Timeframe
             +equals(other: Timeframe) boolean
-        }
-        class PricePosition {
-            <<enumeration>>
-            Above
-            UpperWick
-            Body
-            LowerWick
-            Below
-        }
-        class LevelPosition {
-            <<enumeration>>
-            Above
-            At
-            Below
         }
         class CsvCandlesImporter {
             +parse(text: string) Candle[]
@@ -596,7 +580,6 @@ classDiagram
             +submitOrder(order: Order) Order
             +cancelOrder(orderId: string)
             +advance(candle: Candle) Fill[]
-            +positions() Position[]
             +pendingOrders() Order[]
         }
         class HistoricalBroker {
@@ -606,7 +589,6 @@ classDiagram
             +submitOrder(order: Order) Order
             +cancelOrder(orderId: string)
             +advance(candle: Candle) Fill[]
-            +positions() Position[]
             +pendingOrders() Order[]
         }
         class RecordingBroker {
@@ -994,14 +976,10 @@ classDiagram
             +save(instrument, timeframe, candles)
             +find(instrument, timeframe, range) Candle[]
             +count(instrument, timeframe) number
-            +remove(instrument, timeframe) boolean
             +listInstruments() Instrument[]
-            +listTimeframes(instrument) Timeframe[]
-            +clear()
         }
         class ExperimentRepository {
             +save(snapshot)
-            +find(id) ExperimentSnapshot
             +list() ExperimentSnapshot[]
             +remove(id) boolean
             +clear()
@@ -1014,7 +992,6 @@ classDiagram
             +corruptedKeys() string[]
             +repair() string[]
             +remove(id: string) boolean
-            +clear()
         }
         class CorruptedStorageError {
             +name: string
@@ -1133,7 +1110,6 @@ classDiagram
     class InvalidCandlesError
     class InvalidTimeframeError
     class InvalidCsvError
-    class InvalidPriceError
     class InvalidInstrumentError
     class InvalidPeriodError
     class InvalidConstantError
@@ -1164,7 +1140,6 @@ classDiagram
     DomainError <|-- InvalidCandlesError
     DomainError <|-- InvalidTimeframeError
     DomainError <|-- InvalidCsvError
-    DomainError <|-- InvalidPriceError
     DomainError <|-- InvalidInstrumentError
     DomainError <|-- InvalidPeriodError
     DomainError <|-- InvalidConstantError
@@ -1196,7 +1171,7 @@ Los 27 del dominio, por paquete:
 
 | Paquete       | Errores                                                                                                            |
 | ------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `candles`     | `InvalidCandlesError`, `InvalidTimeframeError`, `InvalidCsvError`, `InvalidPriceError`                             |
+| `candles`     | `InvalidCandlesError`, `InvalidTimeframeError`, `InvalidCsvError`                                                  |
 | `instruments` | `InvalidInstrumentError`                                                                                           |
 | `indicators`  | `InvalidPeriodError`, `InvalidConstantError`                                                                       |
 | `strategies`  | `InvalidPriceExprError`, `MarketContextError`, `InvalidStrategyDefinitionError`, `InvalidStrategyTransitionError`  |
@@ -1287,34 +1262,35 @@ TP/SL, triggers y veto se ejecutan solos (§2.1.5).
 
 ## 5. Funciones libres y tipos no dibujados
 
-No son clases, pero viven en `src/domain/`:
+No son clases, pero viven en `src/domain/` (y, para el barrido compartido del `Storage`, en
+`src/storage/store.ts`):
 
-| Archivo                             | Exporta                                                                                                                                                                                |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `errors.ts`                         | `formatValue(value)`, `invalidMessage(prefix, reason, raw)`                                                                                                                            |
-| `numbers.ts`                        | `isUnitFraction(value)` — hoja compartida por `strategies`/`portfolio`/`replay`                                                                                                        |
-| `guards.ts`                         | `isRecord(value)`, `isFiniteNumber(value)`, `isPositiveNumber(value)` — predicados de forma compartidos por `strategies` y `storage`                                                   |
-| `candles/normalize.ts`              | `normalizeCandles(raw)` — deduplica y ordena                                                                                                                                           |
-| `candles/pricePosition.ts`          | `assertFinitePrice(price)`                                                                                                                                                             |
-| `indicators/indicator.ts`           | `assertPeriod(period)`, `sortedByTime(candles)`                                                                                                                                        |
-| `strategies/rules.ts`               | `resolveRef(context, ref, back)` — alias o constante                                                                                                                                   |
-| `strategies/priceExpr.ts`           | `series(id)`, `times(a, b)`, `formatPriceExpr(expr)`, `assertPriceExpr(expr)`, `evaluatePriceExpr(expr, context)`                                                                      |
-| `strategies/spec/types.ts`          | formas serializables: `StrategySpec`, `RuleSpec`, `IndicatorSpec`, `EntrySpec`, `TriggerSpec`, `ConditionOp`, `SeriesClass`, `SeriesClasses`, `OperationContext`, `TriggerAction`      |
-| `strategies/spec/validate.ts`       | `assertStrategySpec(value)`, `parseStrategySpec(value)`, `assertRuleSpec(value)` — forma → `InvalidStrategyDefinitionError`                                                            |
-| `strategies/spec/build.ts`          | `buildStrategy(spec)`, `buildRule(spec, classes)`, `buildIndicator(spec)` — semántica → `Strategy`                                                                                     |
-| `strategies/spec/aliases.ts`        | `operationAliases(context)`, `compatibleClasses(a, b)`, `seriesClasses(spec)`, `priceOperandAliases(classes, operations)`, `ruleOperandAliases(...)`, `classOfKind(kind)`              |
-| `strategies/fingerprint.ts`         | `canonicalJson(value)`, `strategyFingerprint(strategy)`, `canonicalHash(value)` (§12C)                                                                                                 |
-| `execution/costs.ts`                | `withSlippage(price, bps)`, `withFee(price, bps)`, `feeFor(notional, bps)`, `BPS`                                                                                                      |
-| `execution/order.ts`                | `createOrder(spec)` — regla de tipo compartida (`null` ⇔ Market)                                                                                                                       |
-| `trading/tradingSession.ts`         | `findConfigProblem(config)` — validación compartida (§7)                                                                                                                               |
-| `trading/logFormat.ts`              | `formatOrderSent(order)`, `formatManualOrderSent(order)`, `formatFill(fill, manual)`, `formatOrderRejected(...)`, `formatOrderCancelled(id)` (además el helper interno `formatAmount`) |
-| `replay/speed.ts`                   | `replayIntervalMs(timeframe, speed)`, `REPLAY_SPEEDS`, `MIN_REPLAY_INTERVAL_MS`, `MAX_REPLAY_INTERVAL_MS`                                                                              |
-| `testforward/confirmationPoints.ts` | `confirmationPoints(strategy, candles)` — índices de pausa posibles (§2.2)                                                                                                             |
-| `backtest/backtest.ts`              | `runBacktest(config)`                                                                                                                                                                  |
-| `backtest/compare.ts`               | `compareExperiments(snapshots)`, `rankBy(rows, metric)` (§9)                                                                                                                           |
-| `backtest/metrics.ts`               | `netProfit`, `roi`, `maxDrawdown`, `sharpe`, `profitFactor`, `winRate`, `avgTrade`, `expectancy`, `computeMetrics(input)`, además `sortByMetricDesc(items, metric)`                    |
-| `backtest/optimization.ts`          | `runOptimization(config)`, `MAX_OPTIMIZATION_RUNS` (§13)                                                                                                                               |
-| `backtest/robustness.ts`            | `analyzeRobustness(result, options)` (§13)                                                                                                                                             |
+| Archivo                             | Exporta                                                                                                                                                                                                   |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `errors.ts`                         | `formatValue(value)`, `invalidMessage(prefix, reason, raw)`, `describeError(error)` — fuente única del mensaje de un error capturado (la reutiliza toda la UI)                                            |
+| `storage/store.ts`                  | `storeKeys(storage)`, `prefixedKeys(storage, prefix)`, `parseStoredJson(raw, key)`, `removeStored(storage, key)`, `clearPrefix(storage, prefix)` — claves/borrado/JSON compartidos por los 3 repositorios |
+| `numbers.ts`                        | `isUnitFraction(value)` — hoja compartida por `strategies`/`portfolio`/`replay`                                                                                                                           |
+| `guards.ts`                         | `isRecord(value)`, `isFiniteNumber(value)`, `isPositiveNumber(value)` — predicados de forma compartidos por `strategies` y `storage`                                                                      |
+| `candles/normalize.ts`              | `normalizeCandles(raw)` — deduplica y ordena                                                                                                                                                              |
+| `indicators/indicator.ts`           | `assertPeriod(period)`, `sortedByTime(candles)`                                                                                                                                                           |
+| `strategies/rules.ts`               | `resolveRef(context, ref, back)` — alias o constante                                                                                                                                                      |
+| `strategies/priceExpr.ts`           | `series(id)`, `times(a, b)`, `formatPriceExpr(expr)`, `assertPriceExpr(expr)`, `evaluatePriceExpr(expr, context)`                                                                                         |
+| `strategies/spec/types.ts`          | formas serializables: `StrategySpec`, `RuleSpec`, `IndicatorSpec`, `EntrySpec`, `TriggerSpec`, `ConditionOp`, `SeriesClass`, `SeriesClasses`, `OperationContext`, `TriggerAction`                         |
+| `strategies/spec/validate.ts`       | `assertStrategySpec(value)`, `parseStrategySpec(value)`, `assertRuleSpec(value)` — forma → `InvalidStrategyDefinitionError`                                                                               |
+| `strategies/spec/build.ts`          | `buildStrategy(spec)`, `buildRule(spec, classes)`, `buildIndicator(spec)` — semántica → `Strategy`                                                                                                        |
+| `strategies/spec/aliases.ts`        | `operationAliases(context)`, `compatibleClasses(a, b)`, `seriesClasses(spec)`, `priceOperandAliases(classes, operations)`, `ruleOperandAliases(...)`, `classOfKind(kind)`                                 |
+| `strategies/fingerprint.ts`         | `canonicalJson(value)`, `strategyFingerprint(strategy)`, `canonicalHash(value)` (§12C)                                                                                                                    |
+| `execution/costs.ts`                | `withSlippage(price, bps)`, `withFee(price, bps)`, `feeFor(notional, bps)`, `BPS`                                                                                                                         |
+| `execution/order.ts`                | `createOrder(spec)` — regla de tipo compartida (`null` ⇔ Market)                                                                                                                                          |
+| `trading/tradingSession.ts`         | `findConfigProblem(config)` — validación compartida (§7)                                                                                                                                                  |
+| `trading/logFormat.ts`              | `formatOrderSent(order)`, `formatManualOrderSent(order)`, `formatFill(fill, manual)`, `formatOrderRejected(...)`, `formatOrderCancelled(id)` (además el helper interno `formatAmount`)                    |
+| `replay/speed.ts`                   | `replayIntervalMs(timeframe, speed)`, `REPLAY_SPEEDS`, `MIN_REPLAY_INTERVAL_MS`, `MAX_REPLAY_INTERVAL_MS`                                                                                                 |
+| `testforward/confirmationPoints.ts` | `confirmationPoints(strategy, candles)` — índices de pausa posibles (§2.2)                                                                                                                                |
+| `backtest/backtest.ts`              | `runBacktest(config)`                                                                                                                                                                                     |
+| `backtest/compare.ts`               | `compareExperiments(snapshots)`, `rankBy(rows, metric)` (§9)                                                                                                                                              |
+| `backtest/metrics.ts`               | `netProfit`, `roi`, `maxDrawdown`, `sharpe`, `profitFactor`, `winRate`, `avgTrade`, `expectancy`, `computeMetrics(input)`, además `sortByMetricDesc(items, metric)`                                       |
+| `backtest/optimization.ts`          | `runOptimization(config)`, `MAX_OPTIMIZATION_RUNS` (§13)                                                                                                                                                  |
+| `backtest/robustness.ts`            | `analyzeRobustness(result, options)` (§13)                                                                                                                                                                |
 
 Tipos (alias/DTO de construcción): `CandleFields`, `TimeframeCode`, `CsvDelimiter`,
 `CsvTimestampFormat`, `CsvColumnRef`, `CsvCandlesImporterOptions`, `SeriesRef`, `PriceSeriesRef`,

@@ -7,39 +7,18 @@ import {
   OptimizationError,
   runOptimization,
 } from '@/domain/backtest/optimization'
-import { Candle } from '@/domain/candles/candle'
 import { Timeframe } from '@/domain/candles/timeframe'
-import { Sma } from '@/domain/indicators/sma'
-import { CrossesAbove, CrossesBelow } from '@/domain/strategies/rules'
-import { Signal, Strategy, StrategyAction } from '@/domain/strategies/strategy'
+import { Strategy } from '@/domain/strategies/strategy'
+import { candlesFrom, t0, PRICES } from '../../support/candles'
+import { crossStrategy } from '../../support/strategies'
 
-const t0 = 1_700_000_000_000
 const stepMs = 60_000
-const PRICES = [100, 100, 100, 90, 130, 130, 130, 100, 100]
 
-const CANDLES = PRICES.map((price, index) =>
-  Candle.from({
-    time: t0 + index * stepMs,
-    open: price,
-    high: price,
-    low: price,
-    close: price,
-    volume: 1,
-  }),
-)
+const CANDLES = candlesFrom(PRICES, { startMs: t0, stepMs })
 
-function buildStrategy(params: Readonly<Record<string, number>>): Strategy {
-  const fast = params.fast ?? 10
-  const slow = params.slow ?? 30
-  return new Strategy({
-    name: 'opt-sma',
-    indicators: { fast: new Sma(fast), slow: new Sma(slow) },
-    signals: [
-      new Signal(StrategyAction.RequestEntry, new CrossesAbove('fast', 'slow')),
-      new Signal(StrategyAction.RequestExit, new CrossesBelow('fast', 'slow')),
-    ],
-  })
-}
+/** La demo sma-cross con los periodos de la rejilla (por defecto 10/30). */
+const buildStrategy = (params: Readonly<Record<string, number>>) =>
+  crossStrategy({ name: 'opt-sma', fast: params.fast ?? 10, slow: params.slow ?? 30 })
 
 const base: Omit<BacktestConfig, 'strategy'> = {
   candles: CANDLES,

@@ -1,7 +1,6 @@
 import { Candle } from '@/domain/candles/candle'
 import { Fill } from '@/domain/execution/fill'
 import { Order } from '@/domain/execution/order'
-import { Position } from '@/domain/execution/position'
 
 /**
  * Intermediario entre las decisiones del trading engine y el mercado (§6).
@@ -12,7 +11,7 @@ import { Position } from '@/domain/execution/position'
  * - `submitOrder`/`cancelOrder`: gestión de órdenes.
  * - `advance(candle)`: alimentación de mercado; devuelve los rellenos de esa
  *   vela (órdenes decididas con anterioridad → sin look-ahead).
- * - `positions`/`pendingOrders`: consulta de estado.
+ * - `pendingOrders`: consulta de estado.
  */
 export interface Broker {
   /** Registra una orden `Pending` y la devuelve. Una orden ya resuelta → error. */
@@ -21,8 +20,6 @@ export interface Broker {
   cancelOrder(orderId: string): void
   /** Evalúa las órdenes pendientes contra `candle` y aplica los rellenos. */
   advance(candle: Candle): Fill[]
-  /** Posiciones abiertas (long-only: 0 ó 1). */
-  positions(): readonly Position[]
   /** Órdenes pendientes de relleno o cancelación. */
   pendingOrders(): readonly Order[]
 }

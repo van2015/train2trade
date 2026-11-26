@@ -7,6 +7,11 @@ export function formatValue(value: unknown): string {
   return String(value)
 }
 
+/** Mensaje de un error capturado: `Error.message` o la representación del valor. */
+export function describeError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
 /** Mensaje estándar de validación: `${prefix}: ${reason} (recibido: ${formatValue(raw)})`. */
 export function invalidMessage(prefix: string, reason: string, raw: unknown): string {
   return `${prefix}: ${reason} (recibido: ${formatValue(raw)})`

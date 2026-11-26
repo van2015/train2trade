@@ -9,6 +9,7 @@ import { useExperimentStore } from '@/components/hooks/useExperimentStore'
 import { useMainView } from '@/components/hooks/useMainView'
 import { useMarketData } from '@/components/hooks/useMarketData'
 import { useStrategyCatalog } from '@/components/hooks/useStrategyCatalog'
+import { useWindows } from '@/components/hooks/useWindows'
 
 export interface AppProps {
   repository: CandleRepository
@@ -20,10 +21,11 @@ export interface AppProps {
 }
 
 /**
- * Raíz de composición: solo conoce los dos contenedores (`templates/`) y las
- * rebanadas de estado de los hooks. La coordinación entre regiones es
- * composición de callbacks: abrir el editor → pestaña Gráfico; iniciar
- * test-forward → corta el replay y abre su pestaña.
+ * Raíz de composición: solo conoce los dos contenedores (`templates/`), las
+ * rebanadas de estado de los hooks y el registry de ventanas (una por vista de
+ * gráfico). La coordinación entre regiones es composición de callbacks: abrir
+ * el editor → pestaña Gráfico; iniciar test-forward → corta el replay y abre
+ * su pestaña.
  */
 export function App({ repository, provider, experiments, strategies, uiStorage }: AppProps) {
   const nav = useMainView()
@@ -31,6 +33,7 @@ export function App({ repository, provider, experiments, strategies, uiStorage }
   const catalog = useStrategyCatalog({ strategies, onEditingOpened: nav.openChart })
   const store = useExperimentStore({ experiments })
   const sessions = useActiveSessions({ onSessionStarted: nav.openTestForward })
+  const windows = useWindows(data.source, sessions.activeCursor)
 
   return (
     <div className="app">
@@ -43,12 +46,20 @@ export function App({ repository, provider, experiments, strategies, uiStorage }
         <AppSidebar
           uiStorage={uiStorage}
           data={data}
+          windows={windows}
           catalog={catalog}
           store={store}
           nav={nav}
           sessions={sessions}
         />
-        <MainArea data={data} catalog={catalog} store={store} nav={nav} sessions={sessions} />
+        <MainArea
+          data={data}
+          windows={windows}
+          catalog={catalog}
+          store={store}
+          nav={nav}
+          sessions={sessions}
+        />
       </div>
     </div>
   )

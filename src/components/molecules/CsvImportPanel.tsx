@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { CsvCandlesImporter, type CsvTimestampFormat } from '@/domain/candles/csv'
 import type { Candle } from '@/domain/candles/candle'
+import { describeError } from '@/domain/errors'
 import { Field } from '@/components/atoms/Field'
 import { Button } from '@/components/atoms/Button'
 
@@ -63,7 +64,7 @@ export function CsvImportPanel({
       setFileName(null)
       input.value = ''
     } catch (error) {
-      onError(error instanceof Error ? error.message : String(error))
+      onError(describeError(error))
     } finally {
       setBusy(false)
     }

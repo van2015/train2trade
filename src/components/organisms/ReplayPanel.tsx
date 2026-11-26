@@ -1,16 +1,19 @@
 import { useEffect, useState } from 'react'
-import { describeError } from '@/components/utils/errorText'
+import { describeError } from '@/domain/errors'
 import { Candle } from '@/domain/candles/candle'
 import { Timeframe } from '@/domain/candles/timeframe'
 import { MarketReplayEngine } from '@/domain/replay/replayEngine'
 import { REPLAY_SPEEDS, replayIntervalMs } from '@/domain/replay/speed'
 import { buildStrategy, StrategySpec } from '@/domain/strategies/spec'
 import { StrategyState } from '@/domain/strategies/strategyInstance'
-import { DEFAULT_PARAMS, Params, validate } from '@/components/utils/backtestForm'
+import { DEFAULT_PARAMS, fundingOf, Params, validate } from '@/components/utils/backtestForm'
 import { formatChartPrice, formatChartTime } from '@/components/utils/chartData'
 import { Field } from '@/components/atoms/Field'
 import { Button } from '@/components/atoms/Button'
-import { Hint } from '@/components/atoms/Hint'
+import { ErrorText } from '@/components/atoms/ErrorText'
+import { ExperimentParamsForm } from '@/components/molecules/ExperimentParamsForm'
+import { NoCandlesHint } from '@/components/molecules/NoCandlesHint'
+import { StrategyHint } from '@/components/molecules/StrategyHint'
 
 export interface ReplayPanelProps {
   candles: readonly Candle[]
@@ -90,8 +93,7 @@ export function ReplayPanel({ candles, timeframe, strategy, onProgress }: Replay
         strategy: buildStrategy(strategy),
         candles,
         timeframe,
-        initialCapital: parsed.capital,
-        execution: { slippageBps: parsed.slippageBps, feeBps: parsed.feeBps },
+        ...fundingOf(parsed),
       })
       setSessionCandles(candles)
       setEngine(next)
@@ -173,60 +175,18 @@ export function ReplayPanel({ candles, timeframe, strategy, onProgress }: Replay
       <h2 className="panel-title">Replay</h2>
 
       {candles.length === 0 && (
-        <p className="replay-panel__hint" data-testid="replay-empty">
-          Sin velas: descarga o importa datos para reproducir el mercado.
-        </p>
+        <NoCandlesHint testId="replay-empty" purpose="reproducir el mercado" />
       )}
 
-      {strategy === null ? (
-        <Hint data-testid="replay-no-strategy">
-          Sin estrategia seleccionada: elige una en "Estrategia".
-        </Hint>
-      ) : (
-        <Hint data-testid="replay-strategy-hint">
-          Estrategia: {strategy.name}@{strategy.version}
-        </Hint>
-      )}
+      <StrategyHint strategy={strategy} prefix="replay" />
 
-      <div className="replay-form">
-        <Field label="Capital inicial">
-          <input
-            type="number"
-            min={0}
-            step="any"
-            value={params.capital}
-            onChange={(event) => update('capital', event.target.value)}
-          />
-        </Field>
-        <Field label="Comisión (bps)">
-          <input
-            type="number"
-            min={0}
-            step="any"
-            value={params.feeBps}
-            onChange={(event) => update('feeBps', event.target.value)}
-          />
-        </Field>
-        <Field label="Slippage (bps)">
-          <input
-            type="number"
-            min={0}
-            step="any"
-            value={params.slippageBps}
-            onChange={(event) => update('slippageBps', event.target.value)}
-          />
-        </Field>
-      </div>
+      <ExperimentParamsForm value={params} onChange={update} />
 
       <Button onClick={handleStart} disabled={candles.length === 0 || strategy === null}>
         {engine === null ? 'Iniciar sesión' : 'Nueva sesión'}
       </Button>
 
-      {error !== null && (
-        <p className="status status--error" role="status" data-testid="replay-error">
-          {error}
-        </p>
-      )}
+      <ErrorText error={error} testId="replay-error" />
 
       {engine !== null && session !== null && lastCandle !== undefined && (
         <>

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { BacktestPanel } from '@/components/organisms/BacktestPanel'
 import { CsvImportPanel } from '@/components/molecules/CsvImportPanel'
 import { DataControls } from '@/components/molecules/DataControls'
@@ -17,12 +17,14 @@ import type { ExperimentStoreSlice } from '@/components/hooks/useExperimentStore
 import type { MainViewSlice } from '@/components/hooks/useMainView'
 import type { MarketDataSlice } from '@/components/hooks/useMarketData'
 import type { StrategyCatalogSlice } from '@/components/hooks/useStrategyCatalog'
+import { type Windows, windowForView } from '@/components/hooks/useWindows'
 import { loadOpenSection, saveOpenSection } from '@/storage/sidebarState'
 import { Button } from '@/components/atoms/Button'
 
 export interface AppSidebarProps {
   uiStorage?: Storage | null
   data: MarketDataSlice
+  windows: Windows
   catalog: StrategyCatalogSlice
   store: ExperimentStoreSlice
   nav: MainViewSlice
@@ -43,14 +45,19 @@ interface SectionShellProps {
   onToggle: (id: SidebarSectionId) => void
 }
 
-function DataSection({ data, open, onToggle }: SectionShellProps & { data: MarketDataSlice }) {
+function DataSection({
+  data,
+  fetching,
+  open,
+  onToggle,
+}: SectionShellProps & { data: MarketDataSlice; fetching: boolean }) {
   return (
     <SidebarSection id="datos" title="Datos" open={open} onToggle={onToggle}>
       <DataControls
         instruments={data.instruments}
         instrument={data.instrument}
         timeframe={data.timeframe}
-        busy={data.busy}
+        busy={fetching}
         onInstrumentChange={data.onInstrumentChange}
         onTimeframeChange={data.onTimeframeChange}
         onFetch={data.onFetch}
@@ -58,7 +65,7 @@ function DataSection({ data, open, onToggle }: SectionShellProps & { data: Marke
 
       <CsvImportPanel
         target={`${data.instrument} · ${data.timeframe}`}
-        disabled={data.busy}
+        disabled={fetching}
         onImport={data.onImport}
         onError={data.onError}
       />
@@ -137,13 +144,28 @@ function StrategiesSection({
 }
 
 /** La sección abierta se persiste aquí: es un detalle de este contenedor, no de App. */
-export function AppSidebar({ uiStorage, data, catalog, store, nav, sessions }: AppSidebarProps) {
+export function AppSidebar({
+  uiStorage,
+  data,
+  windows,
+  catalog,
+  store,
+  nav,
+  sessions,
+}: AppSidebarProps) {
   const storage = uiStorage === undefined ? browserStorage() : uiStorage
 
   const [openSection, setOpenSection] = useState<SidebarSectionId | null>(() => {
     const stored = loadOpenSection(storage)
     return isSidebarSectionId(stored) ? stored : 'datos'
   })
+
+  // Último mensaje de datos + estado de la ventana de la pestaña activa.
+  const activeWindow = windowForView(nav.view, windows)
+  const win = useSyncExternalStore(activeWindow.subscribe, activeWindow.getSnapshot)
+  const message = data.status ?? win.status
+  const retryable = win.status?.kind === 'error'
+  const fetching = data.busy || win.busy
 
   const handleToggleSection = (id: SidebarSectionId) => {
     const next = openSection === id ? null : id
@@ -165,7 +187,12 @@ export function AppSidebar({ uiStorage, data, catalog, store, nav, sessions }: A
         </div>
       )}
 
-      <DataSection data={data} open={openSection === 'datos'} onToggle={handleToggleSection} />
+      <DataSection
+        data={data}
+        fetching={fetching}
+        open={openSection === 'datos'}
+        onToggle={handleToggleSection}
+      />
 
       <ExperimentsSection
         data={data}
@@ -184,9 +211,10 @@ export function AppSidebar({ uiStorage, data, catalog, store, nav, sessions }: A
         onToggle={handleToggleSection}
       />
 
-      {data.status !== null && (
-        <p className={`status status--${data.status.kind}`} role="status" data-testid="status">
-          {data.status.text}
+      {message !== null && (
+        <p className={`status status--${message.kind}`} role="status" data-testid="status">
+          {message.text}
+          {retryable && <Button onClick={() => void win.reload()}>Reintentar</Button>}
         </p>
       )}
     </aside>

@@ -3,68 +3,20 @@ import { compareExperiments, rankBy } from '@/domain/backtest/compare'
 import { Experiment } from '@/domain/backtest/experiment'
 import { runOptimization } from '@/domain/backtest/optimization'
 import { analyzeRobustness } from '@/domain/backtest/robustness'
-import { Candle } from '@/domain/candles/candle'
 import { Timeframe } from '@/domain/candles/timeframe'
-import { Sma } from '@/domain/indicators/sma'
 import { Instrument } from '@/domain/instruments/instrument'
-import { CrossesAbove, CrossesBelow } from '@/domain/strategies/rules'
-import { Signal, Strategy, StrategyAction } from '@/domain/strategies/strategy'
 import { ExperimentRepository } from '@/storage/experimentRepository'
+import { candlesFrom, t0, PRICES } from '../../support/candles'
+import { MemoryStorage } from '../../support/memoryStorage'
 import { crossStrategy } from '../../support/strategies'
 
-const t0 = 1_700_000_000_000
 const stepMs = 60_000
-const PRICES = [100, 100, 100, 90, 130, 130, 130, 100, 100]
 
-const CANDLES = PRICES.map((price, index) =>
-  Candle.from({
-    time: t0 + index * stepMs,
-    open: price,
-    high: price,
-    low: price,
-    close: price,
-    volume: 1,
-  }),
-)
+const CANDLES = candlesFrom(PRICES, { startMs: t0, stepMs })
 
-class MemoryStorage implements Storage {
-  private readonly store = new Map<string, string>()
-
-  get length(): number {
-    return this.store.size
-  }
-
-  clear(): void {
-    this.store.clear()
-  }
-
-  getItem(key: string): string | null {
-    return this.store.get(key) ?? null
-  }
-
-  key(index: number): string | null {
-    return [...this.store.keys()][index] ?? null
-  }
-
-  removeItem(key: string): void {
-    this.store.delete(key)
-  }
-
-  setItem(key: string, value: string): void {
-    this.store.set(key, value)
-  }
-}
-
-function buildStrategy(params: Readonly<Record<string, number>>): Strategy {
-  return new Strategy({
-    name: 'sma-cross',
-    indicators: { fast: new Sma(params.fast ?? 10), slow: new Sma(params.slow ?? 30) },
-    signals: [
-      new Signal(StrategyAction.RequestEntry, new CrossesAbove('fast', 'slow')),
-      new Signal(StrategyAction.RequestExit, new CrossesBelow('fast', 'slow')),
-    ],
-  })
-}
+/** La demo sma-cross con los periodos de la rejilla (por defecto 10/30). */
+const buildStrategy = (params: Readonly<Record<string, number>>) =>
+  crossStrategy({ name: 'sma-cross', fast: params.fast ?? 10, slow: params.slow ?? 30 })
 
 type LabConfig = Partial<Parameters<typeof Experiment.run>[0]>
 
@@ -126,8 +78,7 @@ describe('Laboratorio Fase 6 — E2E (§9/§12C/§13)', () => {
     // re-ejecutar la misma config → mismo id → una sola entrada (§12C)
     repository.save(Experiment.run(base({ instrument: Instrument.of('BTC', 'USDT') })).toSnapshot())
 
-    expect(repository.list()).toHaveLength(1)
-    expect(repository.find(snapshot.id)).toEqual(snapshot)
+    expect(repository.list()).toEqual([snapshot])
   })
 
   it('2. optimización 2×2 y robustez verificadas a mano sobre la misma serie', () => {

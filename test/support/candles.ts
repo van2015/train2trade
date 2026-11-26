@@ -56,3 +56,15 @@ export function candlesFrom(
     }),
   )
 }
+
+/** Timestamp base de los fixtures (idéntico en todos los ficheros). */
+export const t0 = 1_700_000_000_000
+
+/** Paso entre velas de los fixtures (1 minuto). */
+export const STEP_MS = 60_000
+
+/**
+ * Serie de precios de los E2E: cruce SMA(2)/SMA(3) al alza en i4 (130 > 106.67)
+ * y a la baja en i7; los calentamientos no disparan.
+ */
+export const PRICES = [100, 100, 100, 90, 130, 130, 130, 100, 100]

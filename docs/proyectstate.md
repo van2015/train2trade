@@ -3,8 +3,8 @@
 > Resumen de implementado y lo pendiente. Fuente de verdad de requisitos: [`architecture.md`](./architecture.md)
 > (arquitectura y fases) y [`refactors-no-realizados.md`](./refactors-no-realizados.md) (refactors aplazados).
 >
-> Última actualización: 2026-11-18 — `pnpm test && pnpm typecheck && pnpm format:check &&
-pnpm imports:check` en verde (**1229 tests**, 84 archivos). `pnpm build` compila sin errores.
+> Última actualización: 2026-11-26 — `pnpm test && pnpm typecheck && pnpm format:check &&
+pnpm imports:check` en verde (**1222 tests**, 86 archivos). `pnpm build` compila sin errores.
 
 ## Qué hay
 
@@ -44,7 +44,7 @@ src/components/
 ├── molecules/    DataControls · CsvImportPanel · StrategySelect · IndicatorPanel · RuleEditor · PriceExprEditor
 ├── atoms/        SidebarSection · MainTabs · Field · Button · Hint
 ├── hooks/        estado y coordinación (rebanadas de estado para los templates)
-└── utils/        chartData · lineSeries · strategyPreview · backtestForm · errorText
+└── utils/        chartData · lineSeries · strategyPreview · backtestForm
 ```
 
 - **Clasificación por rol** (no por profundidad de imports): `organisms` contienen lógica de
@@ -58,17 +58,16 @@ src/components/
 
 ### Fase 1 — Datos y gráficos (completa)
 
-| Módulo                                                               | Archivos                                       | Tests                 |
-| -------------------------------------------------------------------- | ---------------------------------------------- | --------------------- |
-| Modelo de velas                                                      | `src/domain/candles/candle.ts`, `timeframe.ts` | 39 + 7                |
-| Normalización de respuestas del exchange                             | `src/domain/candles/normalize.ts`              | 7                     |
-| Posición de precio en la vela                                        | `src/domain/candles/pricePosition.ts`          | (en `candle.test.ts`) |
-| Importación de CSV (parser puro texto → `Candle[]`)                  | `src/domain/candles/csv.ts`                    | 18                    |
-| Modelo de instrumentos (`BTC/USDT`, internado, `exchangeSymbol`)     | `src/domain/instruments/instrument.ts`         | 21                    |
-| Almacenamiento y consultas (`CandleRepository`, `Storage` inyectado) | `src/storage/candleRepository.ts`              | 17                    |
-| **Capa de API** (`MarketDataProvider`, `BinanceProvider`)            | `src/api/**`                                   | 15                    |
-| **Gráficos de velas + volumen + indicadores**                        | `src/components/organisms/CandleChart.tsx`     | 14                    |
-| **UI de la Fase 1** (App, controles, importación, panel indicadores) | `src/components/*.tsx`                         | 64                    |
+| Módulo                                                               | Archivos                                       | Tests |
+| -------------------------------------------------------------------- | ---------------------------------------------- | ----- |
+| Modelo de velas                                                      | `src/domain/candles/candle.ts`, `timeframe.ts` | 9 + 7 |
+| Normalización de respuestas del exchange                             | `src/domain/candles/normalize.ts`              | 7     |
+| Importación de CSV (parser puro texto → `Candle[]`)                  | `src/domain/candles/csv.ts`                    | 18    |
+| Modelo de instrumentos (`BTC/USDT`, internado, `exchangeSymbol`)     | `src/domain/instruments/instrument.ts`         | 21    |
+| Almacenamiento y consultas (`CandleRepository`, `Storage` inyectado) | `src/storage/candleRepository.ts`              | 14    |
+| **Capa de API** (`MarketDataProvider`, `BinanceProvider`)            | `src/api/**`                                   | 15    |
+| **Gráficos de velas + volumen + indicadores**                        | `src/components/organisms/CandleChart.tsx`     | 14    |
+| **UI de la Fase 1** (App, controles, importación, panel indicadores) | `src/components/*.tsx`                         | 64    |
 
 ### Fase 1 — detalle de la UI
 
@@ -119,7 +118,7 @@ Plan detallado: [`fase3-plan.md`](./fase3-plan.md). Sin UI (visualización, Fase
 | `RiskManager` (§8) — `entryQty`/`addQty`/`canAdd`, reserva de efectivo, tope de exposición, fee+slippage estimados, qty con 12 decimales | `src/domain/portfolio/riskManager.ts`                                 | 26    |
 | `Broker` (interfaz §6) + `HistoricalBroker` + puerto `Account` — avance por vela, rechazos controlados, cancelación                      | `src/domain/execution/broker.ts`, `historicalBroker.ts`, `account.ts` | 16    |
 | `StrategyRunner` — decide → envía orden → rellena → actualiza instancia; `ExecutionEvent[]`                                              | `src/domain/trading/strategyRunner.ts`                                | 16    |
-| E2E: cruce de SMA con fees/slippage, anti look-ahead explícito, determinismo, veto con orden pendiente                                   | `test/domain/trading/runnerIntegration.test.ts`                       | 5     |
+| E2E: cruce de SMA con fees/slippage, anti look-ahead explícito y determinismo                                                            | `test/domain/trading/runnerIntegration.test.ts`                       | 4     |
 
 **Invariante anti look-ahead** (central, testeado): en cada vela el runner primero avanza el broker
 (rellena órdenes decididas antes) y después evalúa; una orden decidida en la vela N solo rellena en
@@ -149,7 +148,7 @@ memoria (persistencia → Fase 6) y ≤ 1000 velas (sin paginación).
 | Métricas §9 (mínimo): Net Profit, ROI, Max DD, Sharpe, Profit Factor, Win Rate, Avg Trade, Expectancy           | `src/domain/backtest/metrics.ts`                                                                                                                              | 16    |
 | `runBacktest` — ejecución automática (Portfolio + Risk + Broker + Runner + Clock), determinista                 | `src/domain/backtest/backtest.ts`                                                                                                                             | 7     |
 | `Experiment` (§9/§12C) — registro completo: `name@version`, periodo, capital, ejecución y riesgo                | `src/domain/backtest/experiment.ts`                                                                                                                           | 6     |
-| E2E: 8 métricas a mano, invariantes y determinismo de extremo a extremo                                         | `test/domain/backtest/experimentE2E.test.ts`                                                                                                                  | 3     |
+| E2E: 8 métricas a mano e invariantes de extremo a extremo                                                       | `test/domain/backtest/experimentE2E.test.ts`                                                                                                                  | 2     |
 | UI mínima: `BacktestPanel` (parámetros, métricas, trades) + `EquityChart` + mapper de equity + E2E desde la app | `src/components/organisms/BacktestPanel.tsx`, `src/components/organisms/EquityChart.tsx`, `src/components/utils/chartData.ts`, `src/components/pages/App.tsx` | 15    |
 
 **Invariantes de fase:** anti look-ahead heredado del runner (orden de la vela N rellena en N+1);
@@ -174,7 +173,7 @@ estrategias).
 | `RecordingBroker.fills` — payload de rellenos para el log (§12D)                                                                                     | `src/domain/execution/recordingBroker.ts`                                  | +3    |
 | `runBacktest` — refactor a bucle sobre `TradingSession` (mismo comportamiento, sin tocar sus tests)                                                  | `src/domain/backtest/backtest.ts`                                          | —     |
 | UI: `ReplayPanel` (transporte, velocidad, manuales, log) + `App` con `replayCursor` y gráfico recortado                                              | `src/components/organisms/ReplayPanel.tsx`, `src/components/pages/App.tsx` | 16    |
-| E2E: replay paso a paso ≡ backtest, manuales con invariantes, reset §12C, cierre manual                                                              | `test/domain/replay/replayE2E.test.ts`                                     | 4     |
+| E2E: replay paso a paso ≡ backtest (motor compartido, §7)                                                                                            | `test/domain/replay/replayE2E.test.ts`                                     | 1     |
 
 **Invariantes de fase:** anti look-ahead heredado del runner (también para manuales: orden de la
 vela N rellena en N+1); **motor único** — una sesión paso a paso produce los mismos
@@ -195,7 +194,7 @@ runs individuales.
 | Cierre opcional `closePositionAtEnd` + `instrument` en la config del backtest (pendiente de Fase 4)                                                            | `src/domain/backtest/backtest.ts`, `experiment.ts`             | +6    |
 | `Trade.toJSON/from` — roundtrip de persistencia validado                                                                                                       | `src/domain/execution/trade.ts`                                | +3    |
 | `ExperimentSnapshot` + `toSnapshot()` — id = hash del contenido **sin** id, sin orders/events                                                                  | `src/domain/backtest/experiment.ts`                            | +4    |
-| `ExperimentRepository` — `Storage` inyectado, clave `experiments:<id>`, orden determinista; `CorruptedStorageError` compartido                                 | `src/storage/experimentRepository.ts`, `errors.ts`             | 9     |
+| `ExperimentRepository` — `Storage` inyectado, clave `experiments:<id>`, orden determinista; `CorruptedStorageError` compartido                                 | `src/storage/experimentRepository.ts`, `errors.ts`             | 8     |
 | `compareExperiments`/`rankBy` + `sortByMetricDesc` como semántica única de ordenación (§9)                                                                     | `src/domain/backtest/compare.ts`, `metrics.ts`                 | 10    |
 | `runOptimization` — producto cartesiano lexicográfico, cap 1000, `best`/`worst` (§13)                                                                          | `src/domain/backtest/optimization.ts`                          | 11    |
 | `analyzeRobustness` — estadísticas, `plateau`, umbral y `sensitivity` (§13)                                                                                    | `src/domain/backtest/robustness.ts`                            | 11    |
@@ -257,14 +256,14 @@ cuatro paneles (§1.9), editor de **plantilla** (no editor libre de reglas por e
 | `PriceExpr` — árbol series ± * / sin literales, alias de operación (`entry`/`sl`/`tp` por contexto), builders + evaluación                                                                                                    | `src/domain/strategies/priceExpr.ts`                               | 19                   |
 | `RuleSpec` árbol (`condition`/`and`/`or`/`not`/`first_since`) + `buildRule` (validación de clase y de alias de operación por contexto), operador `==`, indicador `Constant`, series builtin `close/open/high/low`             | `src/domain/strategies/spec.ts`                                    | 43                   |
 | `StrategySpec` serializable + `buildStrategy`/`parseStrategySpec` + `Strategy.evaluate` ampliada (prioridad veto→SL→TP→reglas→triggers, niveles efectivos materializados) + `MarketContext.levels`/`withLevels`               | `src/domain/strategies/spec.ts`, `strategy.ts`, `marketContext.ts` | 58 (`strategy.test`) |
-| `StrategyRepository` — `Storage` inyectado, id = hash de contenido, semilla demo, **invariante `name@version` → contenido único**, `nextVersion`                                                                              | `src/storage/strategyRepository.ts`                                | 19                   |
+| `StrategyRepository` — `Storage` inyectado, id = hash de contenido, semilla demo, **invariante `name@version` → contenido único**, `nextVersion`                                                                              | `src/storage/strategyRepository.ts`                                | 23                   |
 | API del editor: `seriesClasses`, `operationAliases`, `priceOperandAliases`, `ruleOperandAliases`, `compatibleClasses`                                                                                                         | `src/domain/strategies/spec.ts`                                    | (en `spec.test`)     |
 | `StrategySelect` — selector único de la estrategia activa para los 4 paneles (§1.9)                                                                                                                                           | `src/components/molecules/StrategySelect.tsx`                      | 4                    |
 | `StrategyPanel` — tercera sección del sidebar: lista `name@version` + huella, Nueva/Editar/Borrar, versión `max+1` conservando la anterior (enmienda 13) y validación `parse`+`buildStrategy` al guardar                      | `src/components/organisms/StrategyPanel.tsx`                       | 12                   |
 | `StrategyEditor` — formulario por bloques (indicadores agrupados por clase, entrada limit/market + precio, TP/SL, triggers con `fraction`, salida y veto) + deshacer + aviso de niveles invertidos                            | `src/components/organisms/StrategyEditor.tsx`                      | 18                   |
 | `RuleEditor` — árbol visual AND/OR/NOT/**first_since** (dos ranuras "desde que" y "se cumple", alta desde condición o grupo), segundo operando filtrado por clase, operador `==`, alias de operación por contexto, atajo "+c" | `src/components/molecules/RuleEditor.tsx`                          | 23                   |
 | `PriceExprEditor` — expresiones en **suma de productos** (forma plana) con aviso "no editable" para árboles fuera de forma (enmienda 15)                                                                                      | `src/components/molecules/PriceExprEditor.tsx`                     | 8                    |
-| Formulario compartido sin periodos (los parámetros viven en la `StrategySpec`)                                                                                                                                                | `src/components/utils/backtestForm.ts`                             | 7                    |
+| Formulario compartido sin periodos (los parámetros viven en la `StrategySpec`)                                                                                                                                                | `src/components/utils/backtestForm.ts`                             | 8                    |
 
 ### Regla `first_since` — secuencia con ancla (2026-11-15)
 

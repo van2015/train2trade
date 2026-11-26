@@ -1,5 +1,4 @@
 import { DomainError, invalidMessage } from '@/domain/errors'
-import { assertFinitePrice, LevelPosition, PricePosition } from '@/domain/candles/pricePosition'
 
 export interface CandleFields {
   /** Timestamp en milisegundos (UTC) */
@@ -91,86 +90,6 @@ export class Candle {
     return this.close > this.open
   }
 
-  get isBearish(): boolean {
-    return this.close < this.open
-  }
-
-  get bodySize(): number {
-    return Math.abs(this.close - this.open)
-  }
-
-  get range(): number {
-    return this.high - this.low
-  }
-
-  /** Dónde cae `price` respecto a la vela (cuerpo cerrado). */
-  positionOf(price: number): PricePosition {
-    assertFinitePrice(price)
-
-    const bodyTop = Math.max(this.open, this.close)
-    const bodyBottom = Math.min(this.open, this.close)
-
-    if (price > this.high) return PricePosition.Above
-    if (price < this.low) return PricePosition.Below
-    if (price < bodyBottom) return PricePosition.LowerWick
-    if (price <= bodyTop) return PricePosition.Body
-    return PricePosition.UpperWick
-  }
-
-  /** true si `price` cae dentro de [low, high] (bordes incluidos). */
-  contains(price: number): boolean {
-    const position = this.positionOf(price)
-    return (
-      position === PricePosition.Body ||
-      position === PricePosition.UpperWick ||
-      position === PricePosition.LowerWick
-    )
-  }
-
-  closePosition(price: number): LevelPosition {
-    return this.levelPositionOf(this.close, price)
-  }
-
-  openPosition(price: number): LevelPosition {
-    return this.levelPositionOf(this.open, price)
-  }
-
-  closesAbove(price: number): boolean {
-    return this.closePosition(price) === LevelPosition.Above
-  }
-
-  closesAt(price: number): boolean {
-    return this.closePosition(price) === LevelPosition.At
-  }
-
-  closesBelow(price: number): boolean {
-    return this.closePosition(price) === LevelPosition.Below
-  }
-
-  opensAbove(price: number): boolean {
-    return this.openPosition(price) === LevelPosition.Above
-  }
-
-  opensAt(price: number): boolean {
-    return this.openPosition(price) === LevelPosition.At
-  }
-
-  opensBelow(price: number): boolean {
-    return this.openPosition(price) === LevelPosition.Below
-  }
-
-  equals(other: Candle): boolean {
-    return (
-      this === other ||
-      (this.time === other.time &&
-        this.open === other.open &&
-        this.high === other.high &&
-        this.low === other.low &&
-        this.close === other.close &&
-        this.volume === other.volume)
-    )
-  }
-
   toJSON(): CandleFields {
     return {
       time: this.time,
@@ -180,12 +99,5 @@ export class Candle {
       close: this.close,
       volume: this.volume,
     }
-  }
-
-  private levelPositionOf(value: number, level: number): LevelPosition {
-    assertFinitePrice(level)
-    if (value > level) return LevelPosition.Above
-    if (value === level) return LevelPosition.At
-    return LevelPosition.Below
   }
 }

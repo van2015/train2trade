@@ -1,4 +1,5 @@
 import { Candle } from '@/domain/candles/candle'
+import { describeError } from '@/domain/errors'
 import { IndicatorValue } from '@/domain/indicators/indicator'
 import { MarketContext } from '@/domain/strategies/marketContext'
 import { evaluatePriceExpr, PriceExpr } from '@/domain/strategies/priceExpr'
@@ -195,7 +196,7 @@ export function buildPreviewLevels(candles: readonly Candle[], spec: StrategySpe
   try {
     context = MarketContext.from({ candles, indicators })
   } catch (error) {
-    issues.push(`contexto: ${messageOf(error)}`)
+    issues.push(`contexto: ${describeError(error)}`)
     return { levels: [], issues }
   }
 
@@ -303,14 +304,14 @@ function evaluateLevel(
     if (price === null) issues.push(`${label} no evaluable en la última vela`)
     return price
   } catch (error) {
-    issues.push(`${label}: ${messageOf(error)}`)
+    issues.push(`${label}: ${describeError(error)}`)
     return null
   }
 }
 
 /** Issue de indicador inválido; alias vacío → posición `#N` (a medio editar). */
 function indicatorIssue(spec: IndicatorSpec, index: number, error: unknown): string {
-  return `indicador ${indicatorName(spec, index)}: ${messageOf(error)}`
+  return `indicador ${indicatorName(spec, index)}: ${describeError(error)}`
 }
 
 function indicatorName(spec: IndicatorSpec, index: number): string {
@@ -353,8 +354,4 @@ function constPane(value: number, candles: readonly Candle[]): ChartLinePane {
 function boundedRange(value: number): { min: number; max: number } {
   const pad = Math.abs(value) * 0.1 || 1
   return { min: value - pad, max: value + pad }
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }

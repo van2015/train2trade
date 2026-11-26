@@ -112,10 +112,6 @@ export class RecordingBroker implements Broker {
     }
   }
 
-  positions(): readonly Position[] {
-    return this.inner.positions()
-  }
-
   pendingOrders(): readonly Order[] {
     return this.inner.pendingOrders()
   }

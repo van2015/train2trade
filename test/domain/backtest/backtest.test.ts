@@ -4,14 +4,10 @@ import { feeFor } from '@/domain/execution/costs'
 import { Timeframe } from '@/domain/candles/timeframe'
 import { MarketContextError } from '@/domain/strategies/marketContext'
 import { Signal, Strategy, StrategyAction } from '@/domain/strategies/strategy'
-import { candlesFrom } from '../../support/candles'
+import { candlesFrom, t0, PRICES } from '../../support/candles'
 import { crossStrategy, enterOnceStrategy } from '../../support/strategies'
 
-const t0 = 1_700_000_000_000
 const step = 60_000
-
-/** Serie del E2E de Fase 3: cruce al alza en i4 (entrada) y a la baja en i7 (salida). */
-const PRICES = [100, 100, 100, 90, 130, 130, 130, 100, 100]
 
 const CANDLES = candlesFrom(PRICES, { startMs: t0, stepMs: step })
 

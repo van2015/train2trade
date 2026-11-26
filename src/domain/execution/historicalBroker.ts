@@ -1,10 +1,9 @@
 import { Candle } from '@/domain/candles/candle'
 import { Account } from '@/domain/execution/account'
 import { Broker } from '@/domain/execution/broker'
-import { ExecutionModel, NextOpenExecutionModel } from '@/domain/execution/executionModel'
+import { ExecutionModel } from '@/domain/execution/executionModel'
 import { Fill } from '@/domain/execution/fill'
 import { InvalidOrderError, Order, OrderSide } from '@/domain/execution/order'
-import { Position } from '@/domain/execution/position'
 
 /**
  * Broker de datos históricos (§6): ejecuta las órdenes pendientes con el
@@ -27,7 +26,7 @@ export class HistoricalBroker implements Broker {
 
   private pending: Order[] = []
 
-  constructor(account: Account, executionModel: ExecutionModel = new NextOpenExecutionModel()) {
+  constructor(account: Account, executionModel: ExecutionModel) {
     this.account = account
     this.executionModel = executionModel
   }
@@ -78,11 +77,6 @@ export class HistoricalBroker implements Broker {
     }
 
     return fills
-  }
-
-  positions(): readonly Position[] {
-    const position = this.account.position
-    return position === null ? [] : [position]
   }
 
   pendingOrders(): readonly Order[] {

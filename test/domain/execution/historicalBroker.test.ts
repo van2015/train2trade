@@ -12,9 +12,8 @@ import { NextOpenExecutionModel } from '@/domain/execution/executionModel'
 import { Account } from '@/domain/execution/account'
 import { Fill } from '@/domain/execution/fill'
 import { Portfolio } from '@/domain/portfolio/portfolio'
-import { rangeCandle, type RangeCandleOptions } from '../../support/candles'
+import { rangeCandle, type RangeCandleOptions, t0 } from '../../support/candles'
 
-const t0 = 1_700_000_000_000
 const step = 60_000
 
 const candleAt = (index: number, overrides: RangeCandleOptions = {}) =>
@@ -44,7 +43,7 @@ describe('HistoricalBroker — envío y avance', () => {
     const submitted = broker.submitOrder(order('o1'))
     expect(submitted).toBeInstanceOf(Order)
     expect(broker.pendingOrders().map((pending) => pending.id)).toEqual(['o1'])
-    expect(broker.positions()).toEqual([])
+    expect(broker.account.position).toBeNull()
     expect(broker.account.cash).toBe(1_000)
   })
 
@@ -69,7 +68,6 @@ describe('HistoricalBroker — envío y avance', () => {
     expect(broker.account.cash).toBe(800)
     expect(broker.account.position?.qty).toBe(2)
     expect(broker.pendingOrders()).toEqual([])
-    expect(broker.positions().map((position) => position.qty)).toEqual([2])
   })
 
   it('advance mantiene pendiente una orden limit que la vela no toca y la rellena después', () => {
@@ -177,14 +175,6 @@ describe('HistoricalBroker — cancelación', () => {
 })
 
 describe('HistoricalBroker — configuración', () => {
-  it('por defecto usa NextOpenExecutionModel sin slippage ni comisión', () => {
-    const broker = new HistoricalBroker(new Portfolio(1_000))
-    broker.submitOrder(order('o1'))
-    const fills = broker.advance(candleAt(0, { open: 100 }))
-    expect(fills[0]?.price).toBe(100)
-    expect(fills[0]?.fee).toBe(0)
-  })
-
   it('con un modelo con comisión la descuenta el portfolio', () => {
     const portfolio = new Portfolio(1_000)
     const broker = new HistoricalBroker(portfolio, new NextOpenExecutionModel({ feeBps: 100 })) // 1%
@@ -200,7 +190,6 @@ describe('HistoricalBroker — configuración', () => {
     expect(typeof broker.submitOrder).toBe('function')
     expect(typeof broker.cancelOrder).toBe('function')
     expect(typeof broker.advance).toBe('function')
-    expect(typeof broker.positions).toBe('function')
     expect(() => broker.advance(candleAt(0))).not.toThrow()
   })
 })
@@ -219,7 +208,6 @@ describe('HistoricalBroker — ciclo entrada/salida', () => {
     expect(broker.account.cash).toBe(1_050)
     expect(broker.account.position).toBeNull()
     expect(portfolio.realizedPnl).toBe(50)
-    expect(broker.positions()).toEqual([])
   })
 })
 
@@ -242,7 +230,6 @@ describe('HistoricalBroker — puerto Account', () => {
     expect(fills).toHaveLength(1)
     expect(applied).toHaveLength(1)
     expect(applied[0]?.price).toBe(100)
-    expect(broker.positions()).toEqual([])
   })
 
   it('lee el efectivo del puerto para el rechazo controlado', () => {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { describeError } from '@/components/utils/errorText'
+import { describeError } from '@/domain/errors'
 import { Candle } from '@/domain/candles/candle'
 import { evaluatePriceExpr } from '@/domain/strategies/priceExpr'
 import { Strategy } from '@/domain/strategies/strategy'
@@ -8,6 +8,7 @@ import { TestForwardSession } from '@/domain/testforward/session'
 import { formatChartPrice, formatChartTime } from '@/components/utils/chartData'
 import { Field } from '@/components/atoms/Field'
 import { Button } from '@/components/atoms/Button'
+import { ErrorText } from '@/components/atoms/ErrorText'
 import { Hint } from '@/components/atoms/Hint'
 
 export interface TestForwardSessionViewProps {
@@ -276,11 +277,7 @@ export function TestForwardSessionView({
         {levelBlock('sl')}
       </div>
 
-      {error !== null && (
-        <p className="status status--error" role="status" data-testid="tf-session-error">
-          {error}
-        </p>
-      )}
+      <ErrorText error={error} testId="tf-session-error" />
 
       <ul className="replay-log" role="log" data-testid="tf-log">
         {entries.slice(logStart).map((entry, index) => (

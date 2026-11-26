@@ -1,14 +1,13 @@
+import { useSyncExternalStore } from 'react'
 import { CandleChart } from '@/components/organisms/CandleChart'
 import { StrategyPreviewChart } from '@/components/organisms/StrategyPreviewChart'
-import type { ChartLine } from '@/components/utils/chartData'
-import { Candle } from '@/domain/candles/candle'
+import type { ChartWindow } from '@/components/hooks/useChartWindow'
 import type { StrategySpec } from '@/domain/strategies/spec'
 
 export interface ChartViewProps {
   active: boolean
-  /** Velas ya recortadas por la sesión activa (§7B/§2.3): el chart no ve el futuro. */
-  candles: readonly Candle[]
-  lines: readonly ChartLine[]
+  /** Ventana de la pestaña Gráfico: viewport persistente y velas/líneas expuestos. */
+  window: ChartWindow
   editingSpec: StrategySpec | null
 }
 
@@ -17,15 +16,16 @@ export interface ChartViewProps {
  * estrategias abierto muestra el preview en lugar del chart normal — se
  * sustituyen, nunca conviven dos instancias de lightweight-charts.
  */
-export function ChartView({ active, candles, lines, editingSpec }: ChartViewProps) {
+export function ChartView({ active, window: store, editingSpec }: ChartViewProps) {
+  const win = useSyncExternalStore(store.subscribe, store.getSnapshot)
   if (!active) return null
 
   return (
     <div className="app__view" id="main-view" role="tabpanel" aria-labelledby="main-tab-chart">
       {editingSpec !== null ? (
-        <StrategyPreviewChart candles={candles} spec={editingSpec} />
+        <StrategyPreviewChart candles={win.candles} spec={editingSpec} />
       ) : (
-        <CandleChart candles={candles} lines={lines} />
+        <CandleChart window={store} />
       )}
     </div>
   )

@@ -2,68 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { StrategyPreviewChart } from '@/components/organisms/StrategyPreviewChart'
 import { Candle } from '@/domain/candles/candle'
-import { series } from '@/domain/strategies/priceExpr'
 import { StrategySpec } from '@/domain/strategies/spec'
 import { bin } from '../../support/priceExpr'
+import { chartMock, seriesMock, timeScaleMock } from '../../support/lightweightChartsMock'
 
-const { chartMock, seriesMock } = vi.hoisted(() => {
-  const makePriceLine = () => ({
-    applyOptions: vi.fn<(options: unknown) => void>(),
-    options: vi.fn(() => ({})),
-  })
-  type PriceLineMock = ReturnType<typeof makePriceLine>
-
-  const priceLines: PriceLineMock[] = []
-
-  const makeSeries = () => ({
-    setData: vi.fn<(data: unknown[]) => void>(),
-    applyOptions: vi.fn<(options: unknown) => void>(),
-    createPriceLine: vi.fn<(options: unknown) => PriceLineMock>(() => {
-      const line = makePriceLine()
-      priceLines.push(line)
-      return line
-    }),
-    removePriceLine: vi.fn<(line: unknown) => void>(),
-    priceScale: vi.fn(() => ({ applyOptions: vi.fn() })),
-  })
-
-  type AddSeriesFn = (
-    definition: unknown,
-    options?: unknown,
-    paneIndex?: number,
-  ) => ReturnType<typeof makeSeries>
-
-  const seriesMock = {
-    make: makeSeries,
-    created: [] as ReturnType<typeof makeSeries>[],
-    priceLines,
-  }
-
-  const timeScaleMock = { fitContent: vi.fn() }
-
-  const chartMock = {
-    addSeries: vi.fn<AddSeriesFn>(() => {
-      const series = makeSeries()
-      seriesMock.created.push(series)
-      return series
-    }),
-    removeSeries: vi.fn<(series: unknown) => void>(),
-    remove: vi.fn(),
-    timeScale: vi.fn(() => timeScaleMock),
-    timeScaleMock,
-    subscribeCrosshairMove: vi.fn(),
-  }
-
-  return { chartMock, seriesMock }
-})
-
-vi.mock('lightweight-charts', () => ({
-  createChart: vi.fn(() => chartMock),
-  CandlestickSeries: 'CandlestickSeries',
-  LineSeries: 'LineSeries',
-  ColorType: { Solid: 'solid', VerticalGradient: 'gradient' },
-  LineStyle: { Solid: 0, Dotted: 1, Dashed: 2 },
-}))
+vi.mock('lightweight-charts', () => import('../../support/lightweightChartsMock'))
 
 function candle(index: number, close = 100): Candle {
   return Candle.from({

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import { Candle } from '@/domain/candles/candle'
-import { Timeframe } from '@/domain/candles/timeframe'
 import { Constant } from '@/domain/indicators/constant'
 import { Sma } from '@/domain/indicators/sma'
 import { OrderStatus } from '@/domain/execution/order'
@@ -10,30 +9,13 @@ import { Signal, Strategy, StrategyAction } from '@/domain/strategies/strategy'
 import { StrategyState } from '@/domain/strategies/strategyInstance'
 import { TradingSessionConfig } from '@/domain/trading/tradingSession'
 import { TestForwardError, TestForwardSession } from '@/domain/testforward/session'
+import { candlesFrom, t0, PRICES } from '../../support/candles'
+import { baseConfig } from '../../support/sessions'
 import { crossStrategy, type CrossStrategyOptions } from '../../support/strategies'
 
-const t0 = 1_700_000_000_000
 const stepMs = 60_000
 
-/** Serie de los E2E: cruce SMA(2)/SMA(3) al alza en i4 y a la baja en i7. */
-const PRICES = [100, 100, 100, 90, 130, 130, 130, 100, 100]
-
-/** Cierre de `close > SMA(3)` en [4, 5] (misma serie de los E2E). */
-const ABOVE_PRICES = PRICES
-
-/** Velas planas a partir de una serie de cierres (open = high = low = close). */
-function flat(closes: number[]): Candle[] {
-  return closes.map((close, index) =>
-    Candle.from({
-      time: t0 + index * stepMs,
-      open: close,
-      high: close,
-      low: close,
-      close,
-      volume: 1,
-    }),
-  )
-}
+const flat = (closes: number[]): Candle[] => candlesFrom(closes, { startMs: t0, stepMs })
 
 const CANDLES: Candle[] = flat(PRICES)
 
@@ -221,7 +203,7 @@ function tpPendingExitStrategy(): Strategy {
 }
 
 function config(strategy: Strategy, candles: Candle[] = CANDLES): TradingSessionConfig {
-  return { strategy, candles, timeframe: Timeframe.HOUR, initialCapital: 1_000 }
+  return baseConfig(candles, { strategy })
 }
 
 /** Variante real: la entrada es `close > fast` (dispara en i4), no el cruce al alza. */

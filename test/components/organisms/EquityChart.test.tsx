@@ -2,45 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render } from '@testing-library/react'
 import { EquityChart } from '@/components/organisms/EquityChart'
 import { createChart } from 'lightweight-charts'
+import { chartMock, seriesMock, timeScaleMock } from '../../support/lightweightChartsMock'
 
-const { chartMock, seriesMock } = vi.hoisted(() => {
-  const makeSeries = () => ({
-    setData: vi.fn<(data: unknown[]) => void>(),
-    applyOptions: vi.fn<(options: unknown) => void>(),
-    priceScale: vi.fn(() => ({ applyOptions: vi.fn() })),
-    removePriceLine: vi.fn(),
-    createPriceLine: vi.fn<(options: unknown) => { removePriceLine: () => void }>(() => ({
-      removePriceLine: vi.fn(),
-    })),
-  })
-
-  const timeScaleMock = { fitContent: vi.fn() }
-  const seriesMock = { created: [] as ReturnType<typeof makeSeries>[] }
-
-  const chartMock = {
-    addSeries: vi.fn<(definition: unknown, options?: unknown) => ReturnType<typeof makeSeries>>(
-      () => {
-        const series = makeSeries()
-        seriesMock.created.push(series)
-        return series
-      },
-    ),
-    removeSeries: vi.fn(),
-    remove: vi.fn(),
-    timeScale: vi.fn(() => timeScaleMock),
-    timeScaleMock,
-    subscribeCrosshairMove: vi.fn(),
-    panes: vi.fn(() => []),
-  }
-
-  return { chartMock, seriesMock }
-})
-
-vi.mock('lightweight-charts', () => ({
-  createChart: vi.fn(() => chartMock),
-  AreaSeries: 'AreaSeries',
-  ColorType: { Solid: 'solid', VerticalGradient: 'gradient' },
-}))
+vi.mock('lightweight-charts', () => import('../../support/lightweightChartsMock'))
 
 const POINTS = [
   { time: 1_700_000_000_000, equity: 1_000 },

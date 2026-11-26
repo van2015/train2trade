@@ -17,6 +17,7 @@ import { PriceExprEditor } from '@/components/molecules/PriceExprEditor'
 import { RuleEditor, defaultCondition } from '@/components/molecules/RuleEditor'
 import { Field } from '@/components/atoms/Field'
 import { Button } from '@/components/atoms/Button'
+import { ErrorText } from '@/components/atoms/ErrorText'
 
 export interface StrategyEditorProps {
   title: string
@@ -515,11 +516,7 @@ export function StrategyEditor({
         />
       )}
 
-      {error !== null && (
-        <p className="status status--error" role="status" data-testid="strategy-editor-error">
-          {error}
-        </p>
-      )}
+      <ErrorText error={error} testId="strategy-editor-error" />
 
       <div className="panel-actions">
         <Button disabled={past.length === 0} onClick={undo}>

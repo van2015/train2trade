@@ -16,8 +16,7 @@ import {
   winRate,
 } from '@/domain/backtest/metrics'
 import { Timeframe } from '@/domain/candles/timeframe'
-
-const t0 = 1_700_000_000_000
+import { t0 } from '../../support/candles'
 const step = 60_000
 
 function equityCurve(...values: number[]): EquityPoint[] {

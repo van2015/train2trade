@@ -3,6 +3,7 @@ import { normalizeCandles } from '@/domain/candles/normalize'
 import { Timeframe } from '@/domain/candles/timeframe'
 import { Instrument } from '@/domain/instruments/instrument'
 import { CorruptedStorageError } from '@/storage/errors'
+import { parseStoredJson, prefixedKeys } from '@/storage/store'
 
 // La API pública sigue residiendo aquí; la definición vive en `storage/errors`
 // para compartirla con el repositorio de experimentos (Fase 6).
@@ -59,31 +60,11 @@ export class CandleRepository {
     return this.read(this.keyOf(instrument, timeframe)).length
   }
 
-  /** Borra la clave. `true` si había datos. */
-  remove(instrument: Instrument, timeframe: Timeframe): boolean {
-    const key = this.keyOf(instrument, timeframe)
-    const existed = this.storage.getItem(key) !== null
-    this.storage.removeItem(key)
-    return existed
-  }
-
-  /** Timeframes con datos para un instrumento, ordenados por ms ascendente. */
-  listTimeframes(instrument: Instrument): Timeframe[] {
-    const prefix = `${KEY_PREFIX}${instrument.toString()}:`
-    const codes = new Set(
-      this.keys()
-        .filter((key) => key.startsWith(prefix))
-        .map((key) => key.slice(prefix.length)),
-    )
-    return Timeframe.ALL.filter((timeframe) => codes.has(timeframe.code))
-  }
-
   /** Instrumentos con datos almacenados, ordenados por `toString()`. */
   listInstruments(): Instrument[] {
     const symbols = new Set<string>()
 
-    for (const key of this.keys()) {
-      if (!key.startsWith(KEY_PREFIX)) continue
+    for (const key of prefixedKeys(this.storage, KEY_PREFIX)) {
       const rest = key.slice(KEY_PREFIX.length)
       const separator = rest.lastIndexOf(':')
       if (separator <= 0) continue
@@ -97,32 +78,11 @@ export class CandleRepository {
     return [...symbols].map((symbol) => Instrument.from(symbol)).sort((a, b) => this.bySymbol(a, b))
   }
 
-  /** Elimina todas las claves de velas (solo las nuestras). */
-  clear(): void {
-    for (const key of this.keys()) {
-      if (key.startsWith(KEY_PREFIX)) this.storage.removeItem(key)
-    }
-  }
-
-  private keys(): string[] {
-    const keys: string[] = []
-    for (let index = 0; index < this.storage.length; index += 1) {
-      const key = this.storage.key(index)
-      if (key !== null) keys.push(key)
-    }
-    return keys
-  }
-
   private read(key: string): Candle[] {
     const raw = this.storage.getItem(key)
     if (raw === null) return []
 
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(raw)
-    } catch (error) {
-      throw new CorruptedStorageError('el JSON no es válido', key, error)
-    }
+    const parsed = parseStoredJson(raw, key)
 
     if (!Array.isArray(parsed)) {
       throw new CorruptedStorageError('se esperaba un array de velas', key, parsed)

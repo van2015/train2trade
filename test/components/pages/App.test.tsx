@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from '@/components/pages/App'
 import { BinanceProvider, type FetchLike } from '@/api/binanceProvider'
 import type { MarketDataProvider } from '@/api/marketDataProvider'
@@ -11,83 +11,11 @@ import { ExperimentRepository } from '@/storage/experimentRepository'
 import { StrategyRepository } from '@/storage/strategyRepository'
 import type { StrategySpec } from '@/domain/strategies/spec'
 import { jsonResponse, kline } from '../../support/api'
+import { MemoryStorage } from '../../support/memoryStorage'
 import { smaCrossSpec } from '../../support/specs'
+import { chartMock, seriesMock, timeScaleMock } from '../../support/lightweightChartsMock'
 
-const { chartMock, seriesMock } = vi.hoisted(() => {
-  const makeSeries = () => ({
-    setData: vi.fn<(data: unknown[]) => void>(),
-    applyOptions: vi.fn<(options: unknown) => void>(),
-    createPriceLine: vi.fn<(options: unknown) => { removePriceLine: () => void }>(() => ({
-      removePriceLine: vi.fn(),
-    })),
-    priceScale: vi.fn(() => ({ applyOptions: vi.fn() })),
-    removePriceLine: vi.fn(),
-  })
-
-  type AddSeriesFn = (
-    definition: unknown,
-    options?: unknown,
-    paneIndex?: number,
-  ) => ReturnType<typeof makeSeries>
-
-  const seriesMock = { created: [] as ReturnType<typeof makeSeries>[] }
-  const timeScaleMock = { fitContent: vi.fn() }
-
-  const chartMock = {
-    addSeries: vi.fn<AddSeriesFn>(() => {
-      const series = makeSeries()
-      seriesMock.created.push(series)
-      return series
-    }),
-    removeSeries: vi.fn<(series: unknown) => void>(),
-    remove: vi.fn(),
-    timeScale: vi.fn(() => timeScaleMock),
-    timeScaleMock,
-    subscribeCrosshairMove: vi.fn<(handler: unknown) => void>(),
-    unsubscribeCrosshairMove: vi.fn(),
-    addPane: vi.fn(),
-    removePane: vi.fn(),
-    panes: vi.fn(() => []),
-  }
-
-  return { chartMock, seriesMock }
-})
-
-vi.mock('lightweight-charts', () => ({
-  createChart: vi.fn(() => chartMock),
-  AreaSeries: 'AreaSeries',
-  CandlestickSeries: 'CandlestickSeries',
-  HistogramSeries: 'HistogramSeries',
-  LineSeries: 'LineSeries',
-  ColorType: { Solid: 'solid', VerticalGradient: 'gradient' },
-  CrosshairMode: { Normal: 0, Magnet: 1 },
-  LineStyle: { Solid: 0, Dotted: 1, Dashed: 2 },
-  PriceLineSource: { LastBar: 0, LastValue: 1 },
-}))
-
-/** Almacén en memoria para no depender de localStorage entre tests. */
-class MemoryStorage implements Storage {
-  private readonly store = new Map<string, string>()
-
-  get length(): number {
-    return this.store.size
-  }
-  clear(): void {
-    this.store.clear()
-  }
-  getItem(key: string): string | null {
-    return this.store.get(key) ?? null
-  }
-  key(index: number): string | null {
-    return [...this.store.keys()][index] ?? null
-  }
-  removeItem(key: string): void {
-    this.store.delete(key)
-  }
-  setItem(key: string, value: string): void {
-    this.store.set(key, value)
-  }
-}
+vi.mock('lightweight-charts', () => import('../../support/lightweightChartsMock'))
 
 function candle(time: number, close = 100): Candle {
   return Candle.from({ time, open: 90, high: 110, low: 80, close, volume: 42 })
@@ -635,6 +563,110 @@ describe('App', () => {
 
       expect(screen.getByRole('tab', { name: 'Backtest' })).toHaveAttribute('aria-selected', 'true')
       expect(screen.queryByTestId('strategy-preview')).not.toBeInTheDocument()
+    })
+  })
+
+  describe('viewport de la ventana (zoom persistente, T3)', () => {
+    /** Handler del rango visible del chart recién montado. */
+    function rangeHandler(): (visible: { from: number; to: number } | null) => void {
+      return chartMock.timeScaleMock.subscribeVisibleTimeRangeChange.mock.calls.at(-1)?.[0] as never
+    }
+
+    /** Rango en segundos (como lo emite lightweight-charts) sobre la serie sembrada. */
+    function visibleRange(fromIndex: number, toIndex: number) {
+      const base = 1_700_000_000_000 + fromIndex * 3_600_000
+      const end = 1_700_000_000_000 + toIndex * 3_600_000
+      return { from: base / 1000, to: end / 1000 }
+    }
+
+    it('el zoom de la pestaña Gráfico sobrevive a cambiar de pestaña y volver', () => {
+      seedCandles()
+      renderApp()
+      const handler = rangeHandler()
+      expect(handler).toBeDefined()
+      const fitBefore = chartMock.timeScaleMock.fitContent.mock.calls.length
+
+      act(() => handler(visibleRange(3, 6)))
+
+      fireEvent.click(screen.getByRole('tab', { name: 'Backtest' }))
+      fireEvent.click(screen.getByRole('tab', { name: 'Gráfico' }))
+
+      // Chart remontado: aplica el rango guardado en lugar de fitContent.
+      expect(chartMock.timeScaleMock.setVisibleRange).toHaveBeenLastCalledWith({
+        from: 1_700_010_800,
+        to: 1_700_021_600,
+      })
+      expect(chartMock.timeScaleMock.fitContent.mock.calls.length).toBe(fitBefore)
+    })
+
+    it('cambiar de indicador no resetea el zoom (invariante existente)', () => {
+      seedCandles()
+      renderApp()
+      const handler = rangeHandler()
+      const fitBefore = chartMock.timeScaleMock.fitContent.mock.calls.length
+
+      act(() => handler(visibleRange(2, 5)))
+      const zoomed = chartMock.timeScaleMock.setVisibleRange.mock.calls.length
+
+      fireEvent.click(screen.getByRole('checkbox', { name: /RSI/ }))
+
+      // El zoom se reaplica (setVisibleRange) pero ni el eco ni el indicador re-hacen fitContent.
+      expect(chartMock.timeScaleMock.setVisibleRange.mock.calls.length).toBe(zoomed)
+      expect(chartMock.timeScaleMock.fitContent.mock.calls.length).toBe(fitBefore)
+    })
+  })
+
+  describe('auto-fetch de la ventana (T4)', () => {
+    /** Handler del rango visible del chart recién montado. */
+    function rangeHandler(): (visible: { from: number; to: number } | null) => void {
+      return chartMock.timeScaleMock.subscribeVisibleTimeRangeChange.mock.calls.at(-1)?.[0] as never
+    }
+
+    it('sobre un hueco descarga solo ese rango y lo refleja en el sidebar', async () => {
+      seedCandles([100, 100, 100, 90]) // 4 velas: el rango ampliado incluye el hueco
+      const { fetchImpl } = renderApp()
+
+      // El usuario amplía el viewport hasta la vela 8 (solo existen 0–3).
+      act(() =>
+        rangeHandler()({
+          from: 1_700_000_000_000 / 1000,
+          to: (1_700_000_000_000 + 8 * 3_600_000) / 1000,
+        }),
+      )
+
+      await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1))
+      const url = new URL(String(fetchImpl.mock.calls[0]?.[0]))
+      expect(url.searchParams.get('startTime')).toBe(String(1_700_000_000_000 + 4 * 3_600_000))
+      expect(url.searchParams.get('endTime')).toBe(String(1_700_000_000_000 + 8 * 3_600_000))
+      await waitFor(() =>
+        expect(screen.getByTestId('status')).toHaveTextContent('velas cargadas de BTC/USDT'),
+      )
+    })
+
+    it('un fallo de auto-carga muestra el error y el botón Reintentar', async () => {
+      seedCandles([100, 100, 100, 90])
+      const getCandles = vi
+        .fn<MarketDataProvider['getCandles']>()
+        .mockRejectedValueOnce(new Error('boom'))
+        .mockResolvedValueOnce([])
+      renderApp({ getCandles })
+
+      act(() =>
+        rangeHandler()({
+          from: 1_700_000_000_000 / 1000,
+          to: (1_700_000_000_000 + 8 * 3_600_000) / 1000,
+        }),
+      )
+
+      const status = await screen.findByTestId('status')
+      expect(status).toHaveTextContent('boom')
+      expect(status).toHaveClass('status--error')
+
+      fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }))
+
+      await waitFor(() => expect(getCandles).toHaveBeenCalledTimes(2))
+      await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('velas cargadas'))
+      expect(screen.queryByRole('button', { name: 'Reintentar' })).not.toBeInTheDocument()
     })
   })
 

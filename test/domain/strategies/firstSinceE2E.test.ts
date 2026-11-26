@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { Candle } from '@/domain/candles/candle'
 import { NextOpenExecutionModel } from '@/domain/execution/executionModel'
 import { HistoricalBroker } from '@/domain/execution/historicalBroker'
 import { Portfolio } from '@/domain/portfolio/portfolio'
@@ -7,9 +6,10 @@ import { RiskManager } from '@/domain/portfolio/riskManager'
 import { buildStrategy, StrategySpec } from '@/domain/strategies/spec'
 import { StrategyAction } from '@/domain/strategies/strategy'
 import { confirmationPoints } from '@/domain/testforward/confirmationPoints'
+import { MarketClock } from '@/domain/time/marketClock'
 import { ExecutionEvent, StrategyRunner } from '@/domain/trading/strategyRunner'
+import { candlesFrom, t0 } from '../../support/candles'
 
-const t0 = 1_700_000_000_000
 const step = 60_000
 
 /**
@@ -42,17 +42,10 @@ function closeAt(index: number): number {
 
 const TOTAL = 170
 
-const CANDLES: Candle[] = Array.from({ length: TOTAL }, (_, index) => {
-  const close = closeAt(index)
-  return Candle.from({
-    time: t0 + index * step,
-    open: close,
-    high: close,
-    low: close,
-    close,
-    volume: 1,
-  })
-})
+const CANDLES = candlesFrom(
+  Array.from({ length: TOTAL }, (_, index) => closeAt(index)),
+  { startMs: t0, stepMs: step },
+)
 
 /** La spec exacta del plan §6 (más `exitRule` para que el runner cierre). */
 const SPEC: StrategySpec = {
@@ -79,7 +72,7 @@ function runScenario(): ExecutionEvent[][] {
   const model = new NextOpenExecutionModel({ slippageBps: 10, feeBps: 10 })
   const risk = new RiskManager({ slippageBps: 10, feeBps: 10 })
   const broker = new HistoricalBroker(portfolio, model)
-  const runner = new StrategyRunner(buildStrategy(SPEC), broker, portfolio, risk)
+  const runner = new StrategyRunner(buildStrategy(SPEC), broker, portfolio, risk, new MarketClock())
 
   const perCandle: ExecutionEvent[][] = []
   for (let index = 0; index < CANDLES.length; index += 1) {

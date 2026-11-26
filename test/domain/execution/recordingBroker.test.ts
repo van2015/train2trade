@@ -12,9 +12,8 @@ import {
   OrderType,
 } from '@/domain/execution/order'
 import { Portfolio } from '@/domain/portfolio/portfolio'
-import { rangeCandle, type RangeCandleOptions } from '../../support/candles'
+import { rangeCandle, type RangeCandleOptions, t0 } from '../../support/candles'
 
-const t0 = 1_700_000_000_000
 const step = 60_000
 
 const candleAt = (index: number, overrides: RangeCandleOptions = {}) =>
@@ -46,12 +45,12 @@ describe('RecordingBroker — delegación', () => {
     const a = setup(100)
     const b = setup(100)
 
-    const results = [a, b].map(({ broker }) => {
+    const results = [a, b].map(({ broker, portfolio }) => {
       broker.submitOrder(order('entry', { qty: 2 }))
       const first = broker.advance(candleAt(0, { open: 100 }))
       broker.submitOrder(order('exit', { side: OrderSide.Sell, qty: 2 }))
       const second = broker.advance(candleAt(1, { open: 110 }))
-      return { first, second, positions: broker.positions().length }
+      return { first, second, position: portfolio.position?.qty ?? null }
     })
     expect(results[0]).toEqual(results[1])
     expect(a.portfolio.cash).toBe(b.portfolio.cash)
@@ -65,7 +64,6 @@ describe('RecordingBroker — delegación', () => {
     expect(typeof asInterface.submitOrder).toBe('function')
     expect(typeof asInterface.cancelOrder).toBe('function')
     expect(typeof asInterface.advance).toBe('function')
-    expect(typeof asInterface.positions).toBe('function')
     expect(typeof asInterface.pendingOrders).toBe('function')
   })
 })

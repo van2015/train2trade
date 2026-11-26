@@ -90,8 +90,8 @@ export class StrategyRunner {
     strategy: Strategy,
     broker: Broker,
     portfolio: Portfolio,
-    risk: RiskManager = new RiskManager(),
-    clock: MarketClock = new MarketClock(),
+    risk: RiskManager,
+    clock: MarketClock,
   ) {
     this.strategy = strategy
     this.instance = new StrategyInstance(strategy)

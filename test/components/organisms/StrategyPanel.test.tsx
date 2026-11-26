@@ -4,55 +4,10 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { StrategyPanel } from '@/components/organisms/StrategyPanel'
 import { StrategySpec } from '@/domain/strategies/spec'
 import { StrategyRepository } from '@/storage/strategyRepository'
+import { MemoryStorage } from '../../support/memoryStorage'
 
 // El panel monta el editor, que monta el minichart (lightweight-charts no corre en jsdom).
-vi.mock('lightweight-charts', () => ({
-  createChart: vi.fn(() => ({
-    addSeries: vi.fn(() => ({
-      setData: vi.fn(),
-      applyOptions: vi.fn(),
-      createPriceLine: vi.fn(() => ({ applyOptions: vi.fn(), options: vi.fn(() => ({})) })),
-      removePriceLine: vi.fn(),
-      priceScale: vi.fn(() => ({ applyOptions: vi.fn() })),
-    })),
-    removeSeries: vi.fn(),
-    remove: vi.fn(),
-    timeScale: vi.fn(() => ({ fitContent: vi.fn() })),
-    subscribeCrosshairMove: vi.fn(),
-  })),
-  CandlestickSeries: 'CandlestickSeries',
-  LineSeries: 'LineSeries',
-  ColorType: { Solid: 'solid' },
-  LineStyle: { Solid: 0, Dotted: 1, Dashed: 2 },
-}))
-
-class MemoryStorage implements Storage {
-  private readonly store = new Map<string, string>()
-
-  get length(): number {
-    return this.store.size
-  }
-
-  clear(): void {
-    this.store.clear()
-  }
-
-  getItem(key: string): string | null {
-    return this.store.get(key) ?? null
-  }
-
-  key(index: number): string | null {
-    return [...this.store.keys()][index] ?? null
-  }
-
-  removeItem(key: string): void {
-    this.store.delete(key)
-  }
-
-  setItem(key: string, value: string): void {
-    this.store.set(key, value)
-  }
-}
+vi.mock('lightweight-charts', () => import('../../support/lightweightChartsMock'))
 
 const ALPHA: StrategySpec = {
   name: 'alpha',

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { describeError } from '@/components/utils/errorText'
+import { describeError } from '@/domain/errors'
 import { Candle } from '@/domain/candles/candle'
 import { canonicalHash, strategyFingerprint } from '@/domain/strategies/fingerprint'
 import { buildStrategy, StrategySpec } from '@/domain/strategies/spec'

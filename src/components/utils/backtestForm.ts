@@ -25,6 +25,16 @@ export const DEFAULT_PARAMS: Params = {
 export type ValidationResult =
   { ok: true; capital: number; feeBps: number; slippageBps: number } | { ok: false; error: string }
 
+export type ValidParams = Extract<ValidationResult, { ok: true }>
+
+/** Capital y costes ya validados, en la forma que esperan las configs del dominio. */
+export function fundingOf(parsed: ValidParams) {
+  return {
+    initialCapital: parsed.capital,
+    execution: { slippageBps: parsed.slippageBps, feeBps: parsed.feeBps },
+  }
+}
+
 export function validate(params: Params): ValidationResult {
   const capital = Number(params.capital)
   if (params.capital.trim() === '' || !Number.isFinite(capital) || capital <= 0) {

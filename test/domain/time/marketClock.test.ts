@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { MarketClock, MarketClockError } from '@/domain/time/marketClock'
-
-const t0 = 1_700_000_000_000
+import { t0 } from '../../support/candles'
 const step = 60_000
 
 describe('MarketClock — construcción', () => {

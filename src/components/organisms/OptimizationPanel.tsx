@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { describeError } from '@/components/utils/errorText'
+import { describeError } from '@/domain/errors'
 import {
   MAX_OPTIMIZATION_RUNS,
   runOptimization,
@@ -14,7 +14,9 @@ import { METRIC_ROWS } from '@/components/utils/backtestForm'
 import type { OptimizationViewState } from '@/components/organisms/OptimizationResults'
 import { Field } from '@/components/atoms/Field'
 import { Button } from '@/components/atoms/Button'
+import { ErrorText } from '@/components/atoms/ErrorText'
 import { Hint } from '@/components/atoms/Hint'
+import { NoCandlesHint } from '@/components/molecules/NoCandlesHint'
 
 export interface OptimizationPanelProps {
   candles: readonly Candle[]
@@ -170,9 +172,7 @@ export function OptimizationPanel({
       <h2 className="panel-title">Optimización</h2>
 
       {candles.length === 0 && (
-        <Hint data-testid="opt-empty">
-          Sin velas: descarga o importa datos para ejecutar una optimización.
-        </Hint>
+        <NoCandlesHint testId="opt-empty" purpose="ejecutar una optimización" />
       )}
 
       {strategy === null && (
@@ -257,11 +257,7 @@ export function OptimizationPanel({
         Ejecutar optimización
       </Button>
 
-      {error !== null && (
-        <p className="status status--error" role="status" data-testid="opt-error">
-          {error}
-        </p>
-      )}
+      <ErrorText error={error} testId="opt-error" />
     </section>
   )
 }

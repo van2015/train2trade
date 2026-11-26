@@ -3,6 +3,7 @@ import { Trade, TradeData } from '@/domain/execution/trade'
 import { Timeframe } from '@/domain/candles/timeframe'
 import { isFiniteNumber, isPositiveNumber, isRecord } from '@/domain/guards'
 import { CorruptedStorageError } from '@/storage/errors'
+import { clearPrefix, parseStoredJson, prefixedKeys, removeStored } from '@/storage/store'
 
 /** Prefijo de claves (convive con `candles:` en el mismo Storage). */
 const KEY_PREFIX = 'experiments:'
@@ -41,19 +42,10 @@ export class ExperimentRepository {
     this.storage.setItem(`${KEY_PREFIX}${snapshot.id}`, JSON.stringify(snapshot))
   }
 
-  /** Snapshot por id; inexistente → `null`; corrupto → `CorruptedStorageError`. */
-  find(id: string): ExperimentSnapshot | null {
-    const key = `${KEY_PREFIX}${id}`
-    const raw = this.storage.getItem(key)
-    if (raw === null) return null
-    return this.parseSnapshot(raw, key)
-  }
-
   /** Todos los snapshots: `period.from` descendente; empate por `id` ascendente. */
   list(): ExperimentSnapshot[] {
     const snapshots: ExperimentSnapshot[] = []
-    for (const key of this.keys()) {
-      if (!key.startsWith(KEY_PREFIX)) continue
+    for (const key of prefixedKeys(this.storage, KEY_PREFIX)) {
       const raw = this.storage.getItem(key)
       if (raw === null) continue
       snapshots.push(this.parseSnapshot(raw, key))
@@ -63,26 +55,12 @@ export class ExperimentRepository {
 
   /** Borra la clave. `true` si había un snapshot. */
   remove(id: string): boolean {
-    const key = `${KEY_PREFIX}${id}`
-    const existed = this.storage.getItem(key) !== null
-    this.storage.removeItem(key)
-    return existed
+    return removeStored(this.storage, `${KEY_PREFIX}${id}`)
   }
 
   /** Elimina todas las claves de experimentos (solo las nuestras). */
   clear(): void {
-    for (const key of this.keys()) {
-      if (key.startsWith(KEY_PREFIX)) this.storage.removeItem(key)
-    }
-  }
-
-  private keys(): string[] {
-    const keys: string[] = []
-    for (let index = 0; index < this.storage.length; index += 1) {
-      const key = this.storage.key(index)
-      if (key !== null) keys.push(key)
-    }
-    return keys
+    clearPrefix(this.storage, KEY_PREFIX)
   }
 
   /** Orden determinista: `period.from` descendente; empate por `id` ascendente. */
@@ -94,12 +72,7 @@ export class ExperimentRepository {
 
   /** Parsea y valida un snapshot del storage; cualquier problema → `CorruptedStorageError`. */
   private parseSnapshot(raw: string, key: string): ExperimentSnapshot {
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(raw)
-    } catch (error) {
-      throw new CorruptedStorageError('el JSON no es válido', key, error)
-    }
+    const parsed = parseStoredJson(raw, key)
 
     if (!this.isSnapshotShape(parsed)) {
       throw new CorruptedStorageError('el snapshot no tiene la forma esperada', key, parsed)

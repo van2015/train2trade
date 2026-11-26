@@ -7,15 +7,11 @@ import {
   TradingSessionConfig,
   TradingSessionError,
 } from '@/domain/trading/tradingSession'
-import { candlesFrom } from '../../support/candles'
+import { candlesFrom, t0, PRICES } from '../../support/candles'
 import { enterOnceStrategy } from '../../support/strategies'
 import { baseConfig } from '../../support/sessions'
 
-const t0 = 1_700_000_000_000
 const stepMs = 60_000
-
-/** Serie del E2E de Fase 3: cruce al alza en i4 (entrada) y a la baja en i7 (salida). */
-const PRICES = [100, 100, 100, 90, 130, 130, 130, 100, 100]
 
 const CANDLES = candlesFrom(PRICES, { startMs: t0, stepMs })
 
@@ -63,7 +59,7 @@ describe('TradingSession — construcción y validación', () => {
   it('sin decorador, el broker es un broker histórico plano sin registro de trades', () => {
     const session = new TradingSession(baseConfig(CANDLES))
     expect(session.broker.pendingOrders()).toEqual([])
-    expect(session.broker.positions()).toEqual([])
+    expect(session.position).toBeNull()
   })
 })
 

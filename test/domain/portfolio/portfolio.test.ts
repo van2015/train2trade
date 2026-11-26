@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { InvalidPortfolioError, Portfolio } from '@/domain/portfolio/portfolio'
 import { buy, sell } from '../../support/fills'
-
-const t0 = 1_700_000_000_000
+import { t0 } from '../../support/candles'
 const t1 = t0 + 60_000
 const t2 = t0 + 120_000
 

@@ -4,10 +4,10 @@ import { ExperimentHistoryPanel } from '@/components/organisms/ExperimentHistory
 import { ExperimentSnapshot } from '@/domain/backtest/experiment'
 import { Metrics } from '@/domain/backtest/metrics'
 import { formatChartTime } from '@/components/utils/chartData'
+import { snapshot as baseSnapshot } from '../../support/snapshots'
+import { t0 } from '../../support/candles'
 
-const t0 = 1_700_000_000_000
-const stepMs = 60_000
-
+/** Métricas de este fichero (equity 1_100: la de sus aserciones de diferencia). */
 const BASE_METRICS: Metrics = {
   netProfit: 100,
   roi: 0.1,
@@ -19,24 +19,8 @@ const BASE_METRICS: Metrics = {
   expectancy: 5,
 }
 
-function snapshot(overrides: Partial<ExperimentSnapshot> = {}): ExperimentSnapshot {
-  return {
-    id: 'aaa',
-    strategyId: 'sma-cross@1',
-    fingerprint: 'deadbeef',
-    instrument: 'BTC/USDT',
-    timeframe: '1h',
-    period: { from: t0, to: t0 + 8 * stepMs },
-    initialCapital: 1_000,
-    execution: { slippageBps: 0, feeBps: 0 },
-    risk: { maxPositionFraction: 1, minCashReserve: 0, feeBps: 0, slippageBps: 0 },
-    metrics: { ...BASE_METRICS },
-    finalEquity: 1_100,
-    equityCurve: [{ time: t0, equity: 1_000 }],
-    trades: [],
-    ...overrides,
-  }
-}
+const snapshot = (overrides: Partial<ExperimentSnapshot> = {}): ExperimentSnapshot =>
+  baseSnapshot({ finalEquity: 1_100, metrics: { ...BASE_METRICS }, ...overrides })
 
 function renderPanel(
   snapshots: readonly ExperimentSnapshot[] = [snapshot()],

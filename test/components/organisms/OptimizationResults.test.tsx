@@ -9,32 +9,21 @@ import { runOptimization } from '@/domain/backtest/optimization'
 import { analyzeRobustness } from '@/domain/backtest/robustness'
 import { Candle } from '@/domain/candles/candle'
 import { Timeframe } from '@/domain/candles/timeframe'
-import { Sma } from '@/domain/indicators/sma'
-import { CrossesAbove, CrossesBelow } from '@/domain/strategies/rules'
-import { Signal, Strategy, StrategyAction } from '@/domain/strategies/strategy'
-import { candlesFrom } from '../../support/candles'
+import { candlesFrom, t0, PRICES } from '../../support/candles'
+import { crossStrategy } from '../../support/strategies'
 
-const t0 = 1_700_000_000_000
 const stepMs = 60_000
-const PRICES = [100, 100, 100, 90, 130, 130, 130, 100, 100]
 
 const CANDLES: Candle[] = candlesFrom(PRICES, { startMs: t0, stepMs: stepMs })
 
-/** Misma construcción que el formulario de `OptimizationPanel`. */
+/** Misma semántica que el formulario de `OptimizationPanel`: SMA(fast)/SMA(slow) por combinación. */
 function buildView(
   grid: Readonly<Record<string, readonly number[]>>,
   metric: 'netProfit' | 'winRate',
 ): OptimizationViewState {
   const optimization = runOptimization({
     buildStrategy: (params) =>
-      new Strategy({
-        name: 'sma-cross',
-        indicators: { fast: new Sma(params.fast ?? 10), slow: new Sma(params.slow ?? 30) },
-        signals: [
-          new Signal(StrategyAction.RequestEntry, new CrossesAbove('fast', 'slow')),
-          new Signal(StrategyAction.RequestExit, new CrossesBelow('fast', 'slow')),
-        ],
-      }),
+      crossStrategy({ name: 'sma-cross', fast: params.fast ?? 10, slow: params.slow ?? 30 }),
     grid,
     metric,
     base: { candles: CANDLES, timeframe: Timeframe.HOUR, initialCapital: 1_000 },

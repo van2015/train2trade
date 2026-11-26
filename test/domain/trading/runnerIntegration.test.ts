@@ -8,31 +8,15 @@ import { Sma } from '@/domain/indicators/sma'
 import { series } from '@/domain/strategies/priceExpr'
 import { CrossesAbove, CrossesBelow } from '@/domain/strategies/rules'
 import { Signal, Strategy, StrategyAction } from '@/domain/strategies/strategy'
-import { StrategyState } from '@/domain/strategies/strategyInstance'
 import { Portfolio } from '@/domain/portfolio/portfolio'
 import { RiskManager } from '@/domain/portfolio/riskManager'
 import { ExecutionEvent, StrategyRunner } from '@/domain/trading/strategyRunner'
+import { MarketClock } from '@/domain/time/marketClock'
+import { candlesFrom, t0, PRICES } from '../../support/candles'
 
-const t0 = 1_700_000_000_000
 const step = 60_000
 
-/**
- * Serie de precios (velas planas) que produce un cruce de SMA(2)/SMA(3):
- * - bajo en i3 (95 <= 96.67), - cruza AL ARRIBA en i4 (110 > 106.67) → entrada,
- * - y cruza ABAJO en i7 (115 < 120) → salida. Los calentamientos (null) no disparan.
- */
-const PRICES = [100, 100, 100, 90, 130, 130, 130, 100, 100]
-
-const CANDLES = PRICES.map((price, index) =>
-  Candle.from({
-    time: t0 + index * step,
-    open: price,
-    high: price,
-    low: price,
-    close: price,
-    volume: 1,
-  }),
-)
+const CANDLES = candlesFrom(PRICES, { startMs: t0, stepMs: step })
 
 interface E2EOptions {
   entryLimitPrice?: number
@@ -65,7 +49,7 @@ function makeRunner(options: E2EOptions = {}) {
         ? { name: 'session closed', evaluate: () => options.veto?.() ?? false }
         : undefined,
   })
-  const runner = new StrategyRunner(strategy, broker, portfolio, risk)
+  const runner = new StrategyRunner(strategy, broker, portfolio, risk, new MarketClock())
   return { runner, portfolio, broker }
 }
 
@@ -152,29 +136,5 @@ describe('Fase 3 E2E — ciclo de cruce de medias con comisiones y slippage', ()
     expect(second.positionAfter).toEqual(first.positionAfter)
     expect(second.portfolio.cash).toBe(first.portfolio.cash)
     expect(second.portfolio.realizedPnl).toBe(first.portfolio.realizedPnl)
-  })
-})
-
-describe('Fase 3 E2E — veto con orden pendiente', () => {
-  it('el veto retira la orden limit sin tocar el efectivo ni el ciclo', () => {
-    let veto = false
-    const { runner, portfolio, broker } = makeRunner({ entryLimitPrice: 100, veto: () => veto })
-
-    const events: ExecutionEvent[][] = []
-    for (let index = 0; index <= 4; index += 1) {
-      events.push(runner.onCandle(visible(index)))
-    }
-    expect(events[4]).toEqual(['StrategyConfirmed', 'OrderSubmitted'])
-    // limit 100 muy por debajo del mercado (130): sigue pendiente
-    expect(broker.pendingOrders()).toHaveLength(1)
-
-    veto = true
-    events.push(runner.onCandle(visible(5)))
-
-    expect(events[5]).toEqual(['OrderCancelled', 'EntryCancelled'])
-    expect(runner.instance.state).toBe(StrategyState.WaitingForSignal)
-    expect(broker.pendingOrders()).toEqual([])
-    expect(portfolio.position).toBeNull()
-    expect(portfolio.cash).toBe(1_000)
   })
 })

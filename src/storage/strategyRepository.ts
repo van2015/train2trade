@@ -5,6 +5,7 @@ import {
   StrategySpec,
 } from '@/domain/strategies/spec'
 import { CorruptedStorageError } from '@/storage/errors'
+import { parseStoredJson, prefixedKeys, removeStored } from '@/storage/store'
 
 /** Prefijo de claves (convive con `experiments:` y `candles:` en el mismo Storage). */
 const KEY_PREFIX = 'strategies:'
@@ -101,8 +102,7 @@ export class StrategyRepository {
    */
   list(): StrategySnapshot[] {
     const snapshots: StrategySnapshot[] = []
-    for (const key of this.keys()) {
-      if (!key.startsWith(KEY_PREFIX)) continue
+    for (const key of prefixedKeys(this.storage, KEY_PREFIX)) {
       const raw = this.storage.getItem(key)
       if (raw === null) continue
       try {
@@ -117,8 +117,7 @@ export class StrategyRepository {
   /** Claves de estrategias ilegibles (JSON o forma), en orden de storage. */
   corruptedKeys(): string[] {
     const corrupted: string[] = []
-    for (const key of this.keys()) {
-      if (!key.startsWith(KEY_PREFIX)) continue
+    for (const key of prefixedKeys(this.storage, KEY_PREFIX)) {
       const raw = this.storage.getItem(key)
       if (raw === null) continue
       try {
@@ -144,17 +143,7 @@ export class StrategyRepository {
 
   /** Borra la clave. `true` si había un snapshot. */
   remove(id: string): boolean {
-    const key = `${KEY_PREFIX}${id}`
-    const existed = this.storage.getItem(key) !== null
-    this.storage.removeItem(key)
-    return existed
-  }
-
-  /** Elimina todas las claves de estrategias (solo las nuestras). */
-  clear(): void {
-    for (const key of this.keys()) {
-      if (key.startsWith(KEY_PREFIX)) this.storage.removeItem(key)
-    }
+    return removeStored(this.storage, `${KEY_PREFIX}${id}`)
   }
 
   /**
@@ -162,28 +151,14 @@ export class StrategyRepository {
    * sembró: la UI nunca arranca con la lista vacía.
    */
   seedIfEmpty(): boolean {
-    if (this.keys().some((key) => key.startsWith(KEY_PREFIX))) return false
+    if (prefixedKeys(this.storage, KEY_PREFIX).length > 0) return false
     this.save(DEMO_STRATEGY_SPEC)
     return true
   }
 
-  private keys(): string[] {
-    const keys: string[] = []
-    for (let index = 0; index < this.storage.length; index += 1) {
-      const key = this.storage.key(index)
-      if (key !== null) keys.push(key)
-    }
-    return keys
-  }
-
   /** Parsea y valida un spec del storage; cualquier problema → `CorruptedStorageError`. */
   private parseSpec(raw: string, key: string): StrategySpec {
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(raw)
-    } catch (error) {
-      throw new CorruptedStorageError('el JSON no es válido', key, error)
-    }
+    const parsed = parseStoredJson(raw, key)
 
     try {
       return parseStrategySpec(parsed)

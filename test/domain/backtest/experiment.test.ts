@@ -1,44 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { Experiment, ExperimentError } from '@/domain/backtest/experiment'
-import { Candle } from '@/domain/candles/candle'
 import { Timeframe } from '@/domain/candles/timeframe'
 import { Instrument } from '@/domain/instruments/instrument'
-import { Rule } from '@/domain/strategies/rules'
 import { strategyFingerprint, canonicalHash } from '@/domain/strategies/fingerprint'
-import { Signal, Strategy, StrategyAction } from '@/domain/strategies/strategy'
-import { crossStrategy } from '../../support/strategies'
+import { candlesFrom, t0, PRICES } from '../../support/candles'
+import { crossStrategy, enterOnceStrategy } from '../../support/strategies'
 
-const t0 = 1_700_000_000_000
 const step = 60_000
-const PRICES = [100, 100, 100, 90, 130, 130, 130, 100, 100]
 
-const CANDLES = PRICES.map((price, index) =>
-  Candle.from({
-    time: t0 + index * step,
-    open: price,
-    high: price,
-    low: price,
-    close: price,
-    volume: 1,
-  }),
-)
-
-/** Entrada única sin salida: deja la posición abierta al final (para probar el cierre). */
-function enterOnceStrategy(): Strategy {
-  let fired = false
-  const rule: Rule = {
-    name: 'enter once',
-    evaluate: () => {
-      if (fired) return false
-      fired = true
-      return true
-    },
-  }
-  return new Strategy({
-    name: 'enter-once',
-    signals: [new Signal(StrategyAction.RequestEntry, rule)],
-  })
-}
+const CANDLES = candlesFrom(PRICES, { startMs: t0, stepMs: step })
 
 function config(overrides: Partial<Parameters<typeof Experiment.run>[0]> = {}) {
   return {

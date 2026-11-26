@@ -2,41 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { lineOptions, LOWER_PANE_INDEX, syncLineSeries } from '@/components/utils/lineSeries'
 import type { ChartLine } from '@/components/utils/chartData'
 import type { IChartApi, ISeriesApi } from 'lightweight-charts'
+import { chartMock, seriesMock } from '../../support/lightweightChartsMock'
 
-const { chartMock, seriesMock } = vi.hoisted(() => {
-  const makeSeries = () => ({
-    setData: vi.fn<(data: unknown[]) => void>(),
-    applyOptions: vi.fn<(options: unknown) => void>(),
-    createPriceLine: vi.fn<(options: unknown) => void>(),
-  })
-
-  type AddSeriesFn = (
-    definition: unknown,
-    options?: unknown,
-    paneIndex?: number,
-  ) => ReturnType<typeof makeSeries>
-
-  const seriesMock = {
-    make: makeSeries,
-    created: [] as ReturnType<typeof makeSeries>[],
-  }
-
-  const chartMock = {
-    addSeries: vi.fn<AddSeriesFn>(() => {
-      const series = makeSeries()
-      seriesMock.created.push(series)
-      return series
-    }),
-    removeSeries: vi.fn<(series: unknown) => void>(),
-  }
-
-  return { chartMock, seriesMock }
-})
-
-vi.mock('lightweight-charts', () => ({
-  LineSeries: 'LineSeries',
-  LineStyle: { Solid: 0, Dotted: 1, Dashed: 2 },
-}))
+vi.mock('lightweight-charts', () => import('../../support/lightweightChartsMock'))
 
 function line(overrides: Partial<ChartLine> = {}): ChartLine {
   return {

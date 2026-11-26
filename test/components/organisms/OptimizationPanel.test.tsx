@@ -15,11 +15,9 @@ import { Timeframe } from '@/domain/candles/timeframe'
 import { buildStrategy, StrategySpec } from '@/domain/strategies/spec'
 import { formatMetric } from '@/components/utils/backtestForm'
 import { smaCrossSpec } from '../../support/specs'
-import { candlesFrom } from '../../support/candles'
+import { candlesFrom, t0, PRICES } from '../../support/candles'
 
-const t0 = 1_700_000_000_000
 const stepMs = 60_000
-const PRICES = [100, 100, 100, 90, 130, 130, 130, 100, 100]
 
 const CANDLES: Candle[] = candlesFrom(PRICES, { startMs: t0, stepMs: stepMs })
 

@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { MarketDataProvider, TimeRange } from '@/api/marketDataProvider'
 import { DEFAULT_INDICATOR_SETTINGS, type IndicatorSettings } from '@/components/utils/chartData'
-import { describeError } from '@/components/utils/errorText'
+import { describeError } from '@/domain/errors'
 import { Candle } from '@/domain/candles/candle'
 import { Timeframe } from '@/domain/candles/timeframe'
 import { Instrument } from '@/domain/instruments/instrument'
@@ -9,6 +9,25 @@ import type { CandleRepository } from '@/storage/candleRepository'
 
 /** Mensaje de la última operación de datos (éxito o error). */
 export type Status = { kind: 'success' | 'error'; text: string } | null
+
+/**
+ * Rebanada que consumen las ventanas (`useWindows`): instrumento/timeframe,
+ * settings y el pipeline de datos. El sidebar sigue escribiendo en `useMarketData`.
+ */
+export interface MarketDataSource {
+  instrument: Instrument
+  timeframe: Timeframe
+  /** Velas globales del par activo (lo que hay en el repositorio). */
+  candles: readonly Candle[]
+  /** Indicadores: la ventana los calcula sobre la serie completa. */
+  settings: IndicatorSettings
+  repository: CandleRepository
+  provider: MarketDataProvider
+  /** Vuelve a leer el repositorio → nueva serie global (las ventanas la adoptan). */
+  reload(): void
+  /** Mensaje de una operación de datos (manual o auto-carga de una ventana). */
+  onStatus(status: Status): void
+}
 
 /** Rebanada de datos de mercado que comparten el sidebar y el área principal. */
 export interface MarketDataSlice {
@@ -21,6 +40,8 @@ export interface MarketDataSlice {
   settings: IndicatorSettings
   busy: boolean
   status: Status
+  /** Lo que necesitan las ventanas para exponer datos y rellenar huecos. */
+  source: MarketDataSource
   onInstrumentChange: (instrument: Instrument) => void
   onTimeframeChange: (timeframe: Timeframe) => void
   onSettingsChange: (settings: IndicatorSettings) => void
@@ -91,6 +112,20 @@ export function useMarketData({ repository, provider }: UseMarketDataOptions): M
 
   const onError = (message: string) => setStatus({ kind: 'error', text: message })
 
+  const source = useMemo<MarketDataSource>(
+    () => ({
+      instrument,
+      timeframe,
+      candles,
+      settings,
+      repository,
+      provider,
+      reload,
+      onStatus: setStatus,
+    }),
+    [instrument, timeframe, candles, settings, repository, provider, reload],
+  )
+
   return {
     instrument,
     timeframe,
@@ -99,6 +134,7 @@ export function useMarketData({ repository, provider }: UseMarketDataOptions): M
     settings,
     busy,
     status,
+    source,
     onInstrumentChange: setInstrument,
     onTimeframeChange: setTimeframe,
     onSettingsChange: setSettings,

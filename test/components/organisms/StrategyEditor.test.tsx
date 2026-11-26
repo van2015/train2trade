@@ -5,29 +5,10 @@ import { Candle } from '@/domain/candles/candle'
 import { series } from '@/domain/strategies/priceExpr'
 import { StrategySpec } from '@/domain/strategies/spec'
 import { bin } from '../../support/priceExpr'
+import { t0 } from '../../support/candles'
 
 // El editor monta el minichart (lightweight-charts no corre en jsdom).
-vi.mock('lightweight-charts', () => ({
-  createChart: vi.fn(() => ({
-    addSeries: vi.fn(() => ({
-      setData: vi.fn(),
-      applyOptions: vi.fn(),
-      createPriceLine: vi.fn(() => ({ applyOptions: vi.fn(), options: vi.fn(() => ({})) })),
-      removePriceLine: vi.fn(),
-      priceScale: vi.fn(() => ({ applyOptions: vi.fn() })),
-    })),
-    removeSeries: vi.fn(),
-    remove: vi.fn(),
-    timeScale: vi.fn(() => ({ fitContent: vi.fn() })),
-    subscribeCrosshairMove: vi.fn(),
-  })),
-  CandlestickSeries: 'CandlestickSeries',
-  LineSeries: 'LineSeries',
-  ColorType: { Solid: 'solid' },
-  LineStyle: { Solid: 0, Dotted: 1, Dashed: 2 },
-}))
-
-const t0 = 1_700_000_000_000
+vi.mock('lightweight-charts', () => import('../../support/lightweightChartsMock'))
 const stepMs = 60_000
 
 /** Velas crecientes: la media (SMA) queda por debajo del último cierre. */

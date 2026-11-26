@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_PARAMS, validate } from '@/components/utils/backtestForm'
+import { DEFAULT_PARAMS, fundingOf, validate } from '@/components/utils/backtestForm'
 
 describe('validate — formulario compartido de parámetros', () => {
   it('los defaults parsean a números válidos', () => {
@@ -30,5 +30,19 @@ describe('validate — formulario compartido de parámetros', () => {
       feeBps: 0,
       slippageBps: 10,
     })
+  })
+})
+
+describe('fundingOf — params parseados → config del dominio', () => {
+  it('mapea capital y costes (fee/slippage) al formato de las configs del dominio', () => {
+    const parsed = validate({ capital: '2500', feeBps: '5', slippageBps: '10' })
+
+    expect(parsed.ok).toBe(true)
+    if (parsed.ok) {
+      expect(fundingOf(parsed)).toEqual({
+        initialCapital: 2500,
+        execution: { slippageBps: 10, feeBps: 5 },
+      })
+    }
   })
 })

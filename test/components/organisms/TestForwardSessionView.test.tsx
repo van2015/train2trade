@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { TestForwardSessionView } from '@/components/organisms/TestForwardSessionView'
 import { Candle } from '@/domain/candles/candle'
-import { Timeframe } from '@/domain/candles/timeframe'
 import { Sma } from '@/domain/indicators/sma'
 import { series } from '@/domain/strategies/priceExpr'
 import { CrossesAbove, CrossesBelow, Greater } from '@/domain/strategies/rules'
@@ -10,13 +9,10 @@ import { Signal, Strategy, StrategyAction } from '@/domain/strategies/strategy'
 import { TradingSessionConfig } from '@/domain/trading/tradingSession'
 import { TestForwardSession } from '@/domain/testforward/session'
 import { crossStrategy } from '../../support/strategies'
-import { candlesFrom } from '../../support/candles'
+import { candlesFrom, t0, PRICES } from '../../support/candles'
+import { baseConfig } from '../../support/sessions'
 
-const t0 = 1_700_000_000_000
 const stepMs = 60_000
-
-/** Serie de los E2E: cruce SMA(2)/SMA(3) al alza en i4 y a la baja en i7. */
-const PRICES = [100, 100, 100, 90, 130, 130, 130, 100, 100]
 
 const CANDLES: Candle[] = candlesFrom(PRICES, { startMs: t0, stepMs: stepMs })
 
@@ -51,7 +47,7 @@ function neverStrategy(): Strategy {
 }
 
 function config(strategy: Strategy): TradingSessionConfig {
-  return { strategy, candles: CANDLES, timeframe: Timeframe.HOUR, initialCapital: 1_000 }
+  return baseConfig(CANDLES, { strategy })
 }
 
 function makeSession(

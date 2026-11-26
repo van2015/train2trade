@@ -4,40 +4,11 @@ import { Trade } from '@/domain/execution/trade'
 import { Timeframe } from '@/domain/candles/timeframe'
 import { ExperimentRepository } from '@/storage/experimentRepository'
 import { CorruptedStorageError } from '@/storage/errors'
-import { candlesFrom } from '../support/candles'
+import { candlesFrom, t0, PRICES } from '../support/candles'
+import { MemoryStorage } from '../support/memoryStorage'
 import { crossStrategy } from '../support/strategies'
 
-class MemoryStorage implements Storage {
-  private readonly store = new Map<string, string>()
-
-  get length(): number {
-    return this.store.size
-  }
-
-  clear(): void {
-    this.store.clear()
-  }
-
-  getItem(key: string): string | null {
-    return this.store.get(key) ?? null
-  }
-
-  key(index: number): string | null {
-    return [...this.store.keys()][index] ?? null
-  }
-
-  removeItem(key: string): void {
-    this.store.delete(key)
-  }
-
-  setItem(key: string, value: string): void {
-    this.store.set(key, value)
-  }
-}
-
-const t0 = 1_700_000_000_000
 const stepMs = 60_000
-const PRICES = [100, 100, 100, 90, 130, 130, 130, 100, 100]
 
 function experiment(overrides: Partial<Parameters<typeof Experiment.run>[0]> = {}): Experiment {
   return Experiment.run({
@@ -58,18 +29,14 @@ beforeEach(() => {
 })
 
 describe('ExperimentRepository — roundtrip (§9/§12C)', () => {
-  it('save → find devuelve el mismo snapshot (trades reconstruidos como Trade)', () => {
+  it('save → list devuelve el mismo snapshot (trades reconstruidos como Trade)', () => {
     const snapshot = experiment().toSnapshot()
     repository.save(snapshot)
 
-    const found = repository.find(snapshot.id)
+    const [found] = repository.list()
     expect(found).toEqual(snapshot)
     expect(found?.trades[0]).toBeInstanceOf(Trade)
     expect(found?.trades).toHaveLength(1)
-  })
-
-  it('find de id inexistente → null', () => {
-    expect(repository.find('nope')).toBeNull()
   })
 
   it('mismo experimento dos veces → mismo id y una sola entrada (dedupe)', () => {
@@ -122,17 +89,16 @@ describe('ExperimentRepository — remove y clear', () => {
 })
 
 describe('ExperimentRepository — datos corruptos', () => {
-  it('JSON inválido → CorruptedStorageError (list y find)', () => {
+  it('JSON inválido → CorruptedStorageError', () => {
     storage.setItem('experiments:bad', '{oops')
 
-    expect(() => repository.find('bad')).toThrow(CorruptedStorageError)
     expect(() => repository.list()).toThrow(CorruptedStorageError)
   })
 
   it('snapshot con forma inválida → CorruptedStorageError', () => {
     storage.setItem('experiments:shape', JSON.stringify({ id: 'shape' }))
 
-    expect(() => repository.find('shape')).toThrow(CorruptedStorageError)
+    expect(() => repository.list()).toThrow(CorruptedStorageError)
   })
 
   it('trades inválidos dentro de un snapshot válido → CorruptedStorageError', () => {
@@ -143,6 +109,6 @@ describe('ExperimentRepository — datos corruptos', () => {
     corrupted.trades[0]!.qty = -1
     storage.setItem(`experiments:${snapshot.id}`, JSON.stringify(corrupted))
 
-    expect(() => repository.find(snapshot.id)).toThrow(CorruptedStorageError)
+    expect(() => repository.list()).toThrow(CorruptedStorageError)
   })
 })

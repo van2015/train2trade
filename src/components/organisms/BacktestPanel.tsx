@@ -2,12 +2,16 @@ import { useState } from 'react'
 import { Experiment } from '@/domain/backtest/experiment'
 import { Candle } from '@/domain/candles/candle'
 import { Timeframe } from '@/domain/candles/timeframe'
+import { describeError } from '@/domain/errors'
 import { Instrument } from '@/domain/instruments/instrument'
 import { buildStrategy, StrategySpec } from '@/domain/strategies/spec'
-import { DEFAULT_PARAMS, Params, validate } from '@/components/utils/backtestForm'
+import { DEFAULT_PARAMS, fundingOf, Params, validate } from '@/components/utils/backtestForm'
 import { Field } from '@/components/atoms/Field'
 import { Button } from '@/components/atoms/Button'
-import { Hint } from '@/components/atoms/Hint'
+import { ErrorText } from '@/components/atoms/ErrorText'
+import { ExperimentParamsForm } from '@/components/molecules/ExperimentParamsForm'
+import { NoCandlesHint } from '@/components/molecules/NoCandlesHint'
+import { StrategyHint } from '@/components/molecules/StrategyHint'
 
 export interface BacktestPanelProps {
   candles: readonly Candle[]
@@ -59,8 +63,7 @@ export function BacktestPanel({
         strategy: buildStrategy(strategy),
         candles,
         timeframe,
-        initialCapital: parsed.capital,
-        execution: { slippageBps: parsed.slippageBps, feeBps: parsed.feeBps },
+        ...fundingOf(parsed),
         instrument,
         closePositionAtEnd,
       })
@@ -68,7 +71,7 @@ export function BacktestPanel({
       onExperiment?.(next)
       onResult?.(next)
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught))
+      setError(describeError(caught))
     }
   }
 
@@ -77,50 +80,12 @@ export function BacktestPanel({
       <h2 className="panel-title">Backtest</h2>
 
       {candles.length === 0 && (
-        <p className="backtest-panel__hint" data-testid="backtest-empty">
-          Sin velas: descarga o importa datos para ejecutar un backtest.
-        </p>
+        <NoCandlesHint testId="backtest-empty" purpose="ejecutar un backtest" />
       )}
 
-      {strategy === null ? (
-        <Hint data-testid="backtest-no-strategy">
-          Sin estrategia seleccionada: elige una en "Estrategia".
-        </Hint>
-      ) : (
-        <Hint data-testid="backtest-strategy-hint">
-          Estrategia: {strategy.name}@{strategy.version}
-        </Hint>
-      )}
+      <StrategyHint strategy={strategy} prefix="backtest" />
 
-      <div className="backtest-form">
-        <Field label="Capital inicial">
-          <input
-            type="number"
-            min={0}
-            step="any"
-            value={params.capital}
-            onChange={(event) => update('capital', event.target.value)}
-          />
-        </Field>
-        <Field label="Comisión (bps)">
-          <input
-            type="number"
-            min={0}
-            step="any"
-            value={params.feeBps}
-            onChange={(event) => update('feeBps', event.target.value)}
-          />
-        </Field>
-        <Field label="Slippage (bps)">
-          <input
-            type="number"
-            min={0}
-            step="any"
-            value={params.slippageBps}
-            onChange={(event) => update('slippageBps', event.target.value)}
-          />
-        </Field>
-      </div>
+      <ExperimentParamsForm value={params} onChange={update} />
 
       <Field check label="Cerrar posición al final">
         <input
@@ -134,11 +99,7 @@ export function BacktestPanel({
         Ejecutar backtest
       </Button>
 
-      {error !== null && (
-        <p className="status status--error" role="status" data-testid="backtest-error">
-          {error}
-        </p>
-      )}
+      <ErrorText error={error} testId="backtest-error" />
     </section>
   )
 }

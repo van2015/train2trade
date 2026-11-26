@@ -5,9 +5,10 @@
 > ventana, la ventana **es la que pide los datos de precios** y los charts solo pintan lo que la
 > ventana expone. La vista solo informa de su tipo (`MainViewId`) y recibe la instancia adecuada.
 >
-> **Estado: estudio de viabilidad cerrado (2026-11-25) — sin implementar.** Decisiones cerradas
-> con el usuario: instrumento/timeframe **globales y compartidos**, carga **auto-fetch con techo**
-> y este documento como destino. Requisitos: [`architecture.md`](./architecture.md) §2/§3A;
+> **Estado: implementado (2026-11-26).** Estudio de viabilidad cerrado el 2026-11-25; las
+> decisiones cerradas con el usuario siguen siendo las de abajo y las diferencias de la
+> implementación están al final, en «Notas de implementación». Requisitos:
+> [`architecture.md`](./architecture.md) §2/§3A;
 > flujo actual: [`charts-data-flow.md`](./charts-data-flow.md); estructura:
 > [`domain-diagram.md`](./domain-diagram.md).
 >
@@ -175,6 +176,33 @@ timeframe, `settings` y el par repository+provider); el sidebar sigue escribiend
 - Clamp anti-futuro en la ventana de replay/test-forward; estado vacío/leyenda de rango por
   vista; sidebar mostrando el status de la ventana activa.
 - Actualizar `docs/charts-data-flow.md` (+ este fichero a «implementado»).
+
+## Notas de implementación (2026-11-26)
+
+T1–T5 completados. Tests: `test/api/windowFetch.test.ts` (10),
+`test/components/hooks/useChartWindow.test.tsx` (15), `test/components/organisms/CandleChart.test.tsx`
+(18, con bloque de viewport) y `test/components/pages/App.test.tsx` (36, con los bloques de zoom
+persistente y auto-fetch). Diferencias respecto a los contratos propuestos de arriba:
+
+- **`ChartWindow` añade `getSnapshot()`**: la instancia es un almacén **estable por vista** (no un
+  objeto nuevo por render) y los consumidores (`CandleChart`, `ChartView`, `MainArea`,
+  `AppSidebar`) lo leen con `useSyncExternalStore(window.subscribe, window.getSnapshot)` — ese es el
+  papel de `subscribe`.
+- **`candles` no se filtra por `range`**: la ventana expone la serie bajo su política
+  anti-futuro (todo, o hasta el cursor), igual que calculaba `MainArea`. El `range` gobierna el
+  viewport (restaurar zoom) y **qué** se rellena; filtrar por el rango visible recortaría el
+  contexto y rompería el paneo.
+- **Anti-futuro en las tres ventanas**: la propiedad del tipo sigue existiendo (cada ventana tiene
+  su clampa), pero hoy la del gráfico también acota al cursor mientras hay sesión: es la
+  invariante §7B/§2.3 que ya cumplía el `slice` único de `MainArea`.
+- **`useWindows(source, cursor)`**: toma además el cursor de sesión (`useActiveSessions`), que no
+  forma parte de `MarketDataSource`.
+- **Status en el sidebar**: la ventana conserva su `busy`/`status` y, además, escribe el mensaje en
+  el área global (`source.onStatus`), así el sidebar muestra siempre el último mensaje sin
+  envejecer. `AppSidebar` usa `busy` de la ventana activa para `DataControls` y ofrece
+  «Reintentar» (`window.reload()`) cuando el último status de esa ventana es un error.
+- **Cambio de instrumento/timeframe**: el rango vuelve a `{}` (hoy era `fitContent` al recargar) y
+  una auto-carga en vuelo del par anterior se descarta (contador de generación), no pisa el estado.
 
 ## Riesgos y trampas
 

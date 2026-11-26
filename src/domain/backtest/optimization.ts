@@ -1,6 +1,6 @@
 import { BacktestConfig, runBacktest } from '@/domain/backtest/backtest'
 import { Metrics, sortByMetricDesc } from '@/domain/backtest/metrics'
-import { DomainError, invalidMessage } from '@/domain/errors'
+import { describeError, DomainError, invalidMessage } from '@/domain/errors'
 import { Strategy } from '@/domain/strategies/strategy'
 import { canonicalJson } from '@/domain/strategies/fingerprint'
 
@@ -89,9 +89,8 @@ function runOne(
       tradeCount: result.trades.length,
     }
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
     throw new OptimizationError(
-      `la combinación ${canonicalJson(params)} falló: ${message}`,
+      `la combinación ${canonicalJson(params)} falló: ${describeError(error)}`,
       params,
       error,
     )

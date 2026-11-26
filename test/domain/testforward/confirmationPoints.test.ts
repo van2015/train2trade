@@ -5,24 +5,12 @@ import { Greater, Rule } from '@/domain/strategies/rules'
 import { series } from '@/domain/strategies/priceExpr'
 import { Signal, Strategy, StrategyAction } from '@/domain/strategies/strategy'
 import { confirmationPoints } from '@/domain/testforward/confirmationPoints'
+import { candlesFrom, t0, PRICES } from '../../support/candles'
 import { crossStrategy } from '../../support/strategies'
 
-const t0 = 1_700_000_000_000
 const stepMs = 60_000
 
-/** Serie de los E2E: cruce SMA(2)/SMA(3) al alza en i4 y a la baja en i7. */
-const PRICES = [100, 100, 100, 90, 130, 130, 130, 100, 100]
-
-const CANDLES: Candle[] = PRICES.map((price, index) =>
-  Candle.from({
-    time: t0 + index * stepMs,
-    open: price,
-    high: price,
-    low: price,
-    close: price,
-    volume: 1,
-  }),
-)
+const CANDLES: Candle[] = candlesFrom(PRICES, { startMs: t0, stepMs })
 
 /** Velas con open ≠ close: i3 es roja (veto) pero con cierre en tendencia. */
 const MIXED: Candle[] = [

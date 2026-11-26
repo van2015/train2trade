@@ -1,16 +1,16 @@
 import { CandleChart } from '@/components/organisms/CandleChart'
 import { ReplayPanel } from '@/components/organisms/ReplayPanel'
-import type { ChartLine } from '@/components/utils/chartData'
+import type { ChartWindow } from '@/components/hooks/useChartWindow'
 import { Candle } from '@/domain/candles/candle'
 import { Timeframe } from '@/domain/candles/timeframe'
 import type { StrategySpec } from '@/domain/strategies/spec'
 
 export interface ReplayViewProps {
   active: boolean
+  /** Ventana de la pestaña Replay: el chart pinta sus velas (recortadas al cursor). */
+  window: ChartWindow
   /** Velas completas: el panel las reproduce desde el principio. */
   candles: readonly Candle[]
-  visible: readonly Candle[]
-  lines: readonly ChartLine[]
   timeframe: Timeframe
   strategy: StrategySpec | null
   onProgress: (cursor: number | null) => void
@@ -23,9 +23,8 @@ export interface ReplayViewProps {
  */
 export function ReplayView({
   active,
+  window: store,
   candles,
-  visible,
-  lines,
   timeframe,
   strategy,
   onProgress,
@@ -44,7 +43,7 @@ export function ReplayView({
         strategy={strategy}
         onProgress={onProgress}
       />
-      {active && <CandleChart candles={visible} lines={lines} />}
+      {active && <CandleChart window={store} />}
     </div>
   )
 }

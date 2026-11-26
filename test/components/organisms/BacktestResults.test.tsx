@@ -4,61 +4,19 @@ import { BacktestResults } from '@/components/organisms/BacktestResults'
 import { Experiment } from '@/domain/backtest/experiment'
 import { Candle } from '@/domain/candles/candle'
 import { Timeframe } from '@/domain/candles/timeframe'
-import { Sma } from '@/domain/indicators/sma'
-import { CrossesAbove, CrossesBelow } from '@/domain/strategies/rules'
-import { Signal, Strategy, StrategyAction } from '@/domain/strategies/strategy'
-import { candlesFrom } from '../../support/candles'
+import { candlesFrom, t0, PRICES } from '../../support/candles'
+import { crossStrategy } from '../../support/strategies'
+import { seriesMock } from '../../support/lightweightChartsMock'
 
-const { chartMock, seriesMock } = vi.hoisted(() => {
-  const makeSeries = () => ({
-    setData: vi.fn<(data: unknown[]) => void>(),
-    applyOptions: vi.fn<(options: unknown) => void>(),
-    priceScale: vi.fn(() => ({ applyOptions: vi.fn() })),
-  })
+vi.mock('lightweight-charts', () => import('../../support/lightweightChartsMock'))
 
-  const timeScaleMock = { fitContent: vi.fn() }
-  const seriesMock = { created: [] as ReturnType<typeof makeSeries>[] }
-
-  const chartMock = {
-    addSeries: vi.fn<() => ReturnType<typeof makeSeries>>(() => {
-      const series = makeSeries()
-      seriesMock.created.push(series)
-      return series
-    }),
-    removeSeries: vi.fn(),
-    remove: vi.fn(),
-    timeScale: vi.fn(() => timeScaleMock),
-    timeScaleMock,
-  }
-
-  return { chartMock, seriesMock }
-})
-
-vi.mock('lightweight-charts', () => ({
-  createChart: vi.fn(() => chartMock),
-  AreaSeries: 'AreaSeries',
-  ColorType: { Solid: 'solid', VerticalGradient: 'gradient' },
-  PriceLineSource: { LastBar: 0, LastValue: 1 },
-}))
-
-const t0 = 1_700_000_000_000
 const step = 60_000
-
-/** Mismo cruce que los E2E: SMA(2) cruza al alza en i4 y a la baja en i7. */
-const PRICES = [100, 100, 100, 90, 130, 130, 130, 100, 100]
 
 const CANDLES: Candle[] = candlesFrom(PRICES, { startMs: t0, stepMs: step })
 
 /** Ejecuta el mismo backtest que el formulario del panel (parámetros por defecto: fee/slippage 0). */
 function runExperiment(fast: number, slow: number, capital = 1000): Experiment {
-  const strategy = new Strategy({
-    name: 'sma-cross',
-    indicators: { fast: new Sma(fast), slow: new Sma(slow) },
-    signals: [
-      new Signal(StrategyAction.RequestEntry, new CrossesAbove('fast', 'slow')),
-      new Signal(StrategyAction.RequestExit, new CrossesBelow('fast', 'slow')),
-    ],
-  })
+  const strategy = crossStrategy({ name: 'sma-cross', fast, slow })
   return Experiment.run({
     strategy,
     candles: CANDLES,

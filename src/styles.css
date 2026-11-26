@@ -606,18 +606,6 @@ input[aria-invalid='true'] {
   padding: 12px;
 }
 
-.backtest-panel__hint {
-  margin: 0 0 10px;
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
-.backtest-form {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0 8px;
-}
-
 .backtest-summary {
   margin: 10px 0 6px;
   font-size: 12px;
@@ -742,9 +730,11 @@ input[aria-invalid='true'] {
   text-align: center;
 }
 
-.lab-results .panel-summary {
-  margin: 0;
+.lab-results__empty {
+  margin: auto;
+  color: var(--text-muted);
   font-size: 13px;
+  text-align: center;
 }
 
 .replay-panel {
@@ -752,18 +742,6 @@ input[aria-invalid='true'] {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 12px;
-}
-
-.replay-panel__hint {
-  margin: 0 0 10px;
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
-.replay-form {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0 8px;
 }
 
 .replay-controls {
@@ -881,13 +859,6 @@ input[aria-invalid='true'] {
   border-radius: var(--radius);
   color: var(--text-muted);
   font-size: 12px;
-}
-
-.panel-summary {
-  margin: 10px 0 6px;
-  font-size: 12px;
-  color: var(--text-muted);
-  word-break: break-word;
 }
 
 .panel-scroll {

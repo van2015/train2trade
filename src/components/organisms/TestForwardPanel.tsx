@@ -1,13 +1,15 @@
 import { useState } from 'react'
-import { describeError } from '@/components/utils/errorText'
+import { describeError } from '@/domain/errors'
 import { Candle } from '@/domain/candles/candle'
 import { Timeframe } from '@/domain/candles/timeframe'
 import { buildStrategy, StrategySpec } from '@/domain/strategies/spec'
 import { TestForwardSession } from '@/domain/testforward/session'
-import { DEFAULT_PARAMS, Params, validate } from '@/components/utils/backtestForm'
-import { Field } from '@/components/atoms/Field'
+import { DEFAULT_PARAMS, fundingOf, Params, validate } from '@/components/utils/backtestForm'
 import { Button } from '@/components/atoms/Button'
-import { Hint } from '@/components/atoms/Hint'
+import { ErrorText } from '@/components/atoms/ErrorText'
+import { ExperimentParamsForm } from '@/components/molecules/ExperimentParamsForm'
+import { NoCandlesHint } from '@/components/molecules/NoCandlesHint'
+import { StrategyHint } from '@/components/molecules/StrategyHint'
 
 export interface TestForwardPanelProps {
   candles: readonly Candle[]
@@ -47,8 +49,7 @@ export function TestForwardPanel({ candles, timeframe, strategy, onStart }: Test
         strategy: buildStrategy(strategy),
         candles,
         timeframe,
-        initialCapital: parsed.capital,
-        execution: { slippageBps: parsed.slippageBps, feeBps: parsed.feeBps },
+        ...fundingOf(parsed),
       })
       session.start() // salto inicial a un punto aleatorio (§2.1.2)
       setError(null)
@@ -63,60 +64,18 @@ export function TestForwardPanel({ candles, timeframe, strategy, onStart }: Test
       <h2 className="panel-title">Test-Forward</h2>
 
       {candles.length === 0 && (
-        <Hint data-testid="tf-empty">
-          Sin velas: descarga o importa datos para ejecutar un test-forward.
-        </Hint>
+        <NoCandlesHint testId="tf-empty" purpose="ejecutar un test-forward" />
       )}
 
-      {strategy === null ? (
-        <Hint data-testid="tf-no-strategy">
-          Sin estrategia seleccionada: elige una en "Estrategia".
-        </Hint>
-      ) : (
-        <Hint data-testid="tf-strategy-hint">
-          Estrategia: {strategy.name}@{strategy.version}
-        </Hint>
-      )}
+      <StrategyHint strategy={strategy} prefix="tf" />
 
-      <div className="panel-form">
-        <Field label="Capital inicial">
-          <input
-            type="number"
-            min={0}
-            step="any"
-            value={params.capital}
-            onChange={(event) => update('capital', event.target.value)}
-          />
-        </Field>
-        <Field label="Comisión (bps)">
-          <input
-            type="number"
-            min={0}
-            step="any"
-            value={params.feeBps}
-            onChange={(event) => update('feeBps', event.target.value)}
-          />
-        </Field>
-        <Field label="Slippage (bps)">
-          <input
-            type="number"
-            min={0}
-            step="any"
-            value={params.slippageBps}
-            onChange={(event) => update('slippageBps', event.target.value)}
-          />
-        </Field>
-      </div>
+      <ExperimentParamsForm value={params} onChange={update} />
 
       <Button onClick={handleStart} disabled={candles.length === 0 || strategy === null}>
         Iniciar sesión
       </Button>
 
-      {error !== null && (
-        <p className="status status--error" role="status" data-testid="tf-error">
-          {error}
-        </p>
-      )}
+      <ErrorText error={error} testId="tf-error" />
     </section>
   )
 }

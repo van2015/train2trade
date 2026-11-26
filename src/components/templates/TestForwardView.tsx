@@ -1,16 +1,16 @@
 import { CandleChart } from '@/components/organisms/CandleChart'
 import { TestForwardSessionView } from '@/components/organisms/TestForwardSessionView'
-import type { ChartLine } from '@/components/utils/chartData'
+import type { ChartWindow } from '@/components/hooks/useChartWindow'
 import { Candle } from '@/domain/candles/candle'
 import type { TestForwardSession } from '@/domain/testforward/session'
 
 export interface TestForwardViewProps {
   active: boolean
+  /** Ventana de la pestaña Test-Forward: el chart pinta sus velas (recortadas al cursor). */
+  window: ChartWindow
   session: TestForwardSession | null
   /** Velas completas: si cambian, la sesión se descarta (patrón Replay). */
   candles: readonly Candle[]
-  visible: readonly Candle[]
-  lines: readonly ChartLine[]
   onProgress: (cursor: number | null) => void
 }
 
@@ -21,10 +21,9 @@ export interface TestForwardViewProps {
  */
 export function TestForwardView({
   active,
+  window: store,
   session,
   candles,
-  visible,
-  lines,
   onProgress,
 }: TestForwardViewProps) {
   return (
@@ -36,7 +35,7 @@ export function TestForwardView({
       hidden={!active}
     >
       <TestForwardSessionView session={session} candles={candles} onProgress={onProgress} />
-      {active && <CandleChart candles={visible} lines={lines} />}
+      {active && <CandleChart window={store} />}
     </div>
   )
 }

@@ -7,34 +7,7 @@ import {
   StrategyRepository,
   StrategySnapshot,
 } from '@/storage/strategyRepository'
-
-class MemoryStorage implements Storage {
-  private readonly store = new Map<string, string>()
-
-  get length(): number {
-    return this.store.size
-  }
-
-  clear(): void {
-    this.store.clear()
-  }
-
-  getItem(key: string): string | null {
-    return this.store.get(key) ?? null
-  }
-
-  key(index: number): string | null {
-    return [...this.store.keys()][index] ?? null
-  }
-
-  removeItem(key: string): void {
-    this.store.delete(key)
-  }
-
-  setItem(key: string, value: string): void {
-    this.store.set(key, value)
-  }
-}
+import { MemoryStorage } from '../support/memoryStorage'
 
 /** Spec válida de referencia (entrada a mercado + salida por cruce). */
 function spec(overrides: Partial<StrategySpec> = {}): StrategySpec {
@@ -107,25 +80,13 @@ describe('StrategyRepository — list', () => {
   })
 })
 
-describe('StrategyRepository — remove y clear', () => {
+describe('StrategyRepository — remove', () => {
   it('remove devuelve true si existía y false si no', () => {
     const id = repository.save(spec())
 
     expect(repository.remove(id)).toBe(true)
     expect(repository.remove(id)).toBe(false)
     expect(repository.list()).toHaveLength(0)
-  })
-
-  it('clear elimina solo las claves de estrategias', () => {
-    storage.setItem('candles:BTC/USDT:1h', '[]')
-    storage.setItem('experiments:other', '{}')
-    repository.save(spec())
-
-    repository.clear()
-
-    expect(repository.list()).toHaveLength(0)
-    expect(storage.getItem('candles:BTC/USDT:1h')).toBe('[]')
-    expect(storage.getItem('experiments:other')).toBe('{}')
   })
 })
 

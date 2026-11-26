@@ -4,61 +4,10 @@ import { Candle } from '@/domain/candles/candle'
 import { CandleChart } from '@/components/organisms/CandleChart'
 import { createChart } from 'lightweight-charts'
 import type { ChartLine } from '@/components/utils/chartData'
+import { chartWindowStub } from '../../support/windows'
+import { chartMock, seriesMock, timeScaleMock } from '../../support/lightweightChartsMock'
 
-const { chartMock, seriesMock } = vi.hoisted(() => {
-  const makeSeries = () => ({
-    setData: vi.fn<(data: unknown[]) => void>(),
-    applyOptions: vi.fn<(options: unknown) => void>(),
-    createPriceLine: vi.fn<(options: unknown) => { removePriceLine: () => void }>(() => ({
-      removePriceLine: vi.fn(),
-    })),
-    priceScale: vi.fn(() => ({ applyOptions: vi.fn() })),
-    removePriceLine: vi.fn(),
-  })
-
-  type AddSeriesFn = (
-    definition: unknown,
-    options?: unknown,
-    paneIndex?: number,
-  ) => ReturnType<typeof makeSeries>
-
-  const seriesMock = {
-    make: makeSeries,
-    created: [] as ReturnType<typeof makeSeries>[],
-  }
-
-  const timeScaleMock = { fitContent: vi.fn() }
-
-  const chartMock = {
-    addSeries: vi.fn<AddSeriesFn>(() => {
-      const series = makeSeries()
-      seriesMock.created.push(series)
-      return series
-    }),
-    removeSeries: vi.fn<(series: unknown) => void>(),
-    remove: vi.fn(),
-    timeScale: vi.fn(() => timeScaleMock),
-    timeScaleMock,
-    subscribeCrosshairMove: vi.fn<(handler: unknown) => void>(),
-    unsubscribeCrosshairMove: vi.fn(),
-    addPane: vi.fn(),
-    removePane: vi.fn(),
-    panes: vi.fn(() => []),
-  }
-
-  return { chartMock, seriesMock }
-})
-
-vi.mock('lightweight-charts', () => ({
-  createChart: vi.fn(() => chartMock),
-  CandlestickSeries: 'CandlestickSeries',
-  HistogramSeries: 'HistogramSeries',
-  LineSeries: 'LineSeries',
-  ColorType: { Solid: 'solid', VerticalGradient: 'gradient' },
-  CrosshairMode: { Normal: 0, Magnet: 1 },
-  LineStyle: { Solid: 0, Dotted: 1, Dashed: 2 },
-  PriceLineSource: { LastBar: 0, LastValue: 1 },
-}))
+vi.mock('lightweight-charts', () => import('../../support/lightweightChartsMock'))
 
 function candle(time: number, close = 100): Candle {
   return Candle.from({ time, open: 90, high: 110, low: 80, close, volume: 42 })
@@ -78,6 +27,11 @@ function line(overrides: Partial<ChartLine> = {}): ChartLine {
   }
 }
 
+/** Handler de rango visible registrado por el chart (si lo hay). */
+function rangeHandler(): (visible: { from: number; to: number } | null) => void {
+  return timeScaleMock.subscribeVisibleTimeRangeChange.mock.calls[0]?.[0] as never
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
   seriesMock.created.length = 0
@@ -85,7 +39,7 @@ beforeEach(() => {
 
 describe('CandleChart', () => {
   it('crea el gráfico en el contenedor al montar y lo destruye al desmontar', () => {
-    const { unmount } = render(<CandleChart candles={[]} lines={[]} />)
+    const { unmount } = render(<CandleChart window={chartWindowStub()} />)
 
     expect(createChart).toHaveBeenCalledTimes(1)
     expect(vi.mocked(createChart).mock.calls[0]?.[0]).toBeInstanceOf(HTMLDivElement)
@@ -95,7 +49,7 @@ describe('CandleChart', () => {
   })
 
   it('añade las series de velas y volumen al crear el gráfico', () => {
-    render(<CandleChart candles={[]} lines={[]} />)
+    render(<CandleChart window={chartWindowStub()} />)
 
     expect(chartMock.addSeries).toHaveBeenCalledTimes(2)
     expect(chartMock.addSeries.mock.calls[0]?.[0]).toBe('CandlestickSeries')
@@ -106,7 +60,7 @@ describe('CandleChart', () => {
 
   it('pasa los datos de velas y volumen a sus series y hace fitContent', () => {
     const candles = [candle(1_000), candle(2_000, 120)]
-    render(<CandleChart candles={candles} lines={[]} />)
+    render(<CandleChart window={chartWindowStub({ candles })} />)
 
     const [candleSeries, volumeSeries] = seriesMock.created
     expect(candleSeries?.setData).toHaveBeenCalledWith([
@@ -119,10 +73,13 @@ describe('CandleChart', () => {
       expect.objectContaining({ time: 2, value: 42 }),
     ])
     expect(chartMock.timeScaleMock.fitContent).toHaveBeenCalledTimes(1)
+    expect(chartMock.timeScaleMock.setVisibleRange).not.toHaveBeenCalled()
   })
 
   it('actualiza el formato de precio según el último cierre', () => {
-    const { rerender } = render(<CandleChart candles={[candle(1_000, 0.0000123)]} lines={[]} />)
+    const { rerender } = render(
+      <CandleChart window={chartWindowStub({ candles: [candle(1_000, 0.0000123)] })} />,
+    )
 
     const [candleSeries] = seriesMock.created
     expect(candleSeries?.applyOptions).toHaveBeenCalledWith(
@@ -131,14 +88,14 @@ describe('CandleChart', () => {
       }),
     )
 
-    rerender(<CandleChart candles={[candle(1_000, 75_000)]} lines={[]} />)
+    rerender(<CandleChart window={chartWindowStub({ candles: [candle(1_000, 75_000)] })} />)
     expect(candleSeries?.applyOptions).toHaveBeenLastCalledWith(
       expect.objectContaining({ priceFormat: { type: 'price', precision: 2, minMove: 0.01 } }),
     )
   })
 
   it('crea una serie por línea de indicador en el panel principal', () => {
-    render(<CandleChart candles={[]} lines={[line()]} />)
+    render(<CandleChart window={chartWindowStub({ lines: [line()] })} />)
 
     // Índices 0 y 1: velas y volumen; el 2 es la línea del indicador.
     expect(chartMock.addSeries).toHaveBeenCalledTimes(3)
@@ -153,10 +110,11 @@ describe('CandleChart', () => {
   it('las líneas de panel inferior se añaden al panel 1 con rango fijo', () => {
     render(
       <CandleChart
-        candles={[]}
-        lines={[
-          line({ id: 'rsi', label: 'RSI 14', pane: 'lower', fixedRange: { min: 0, max: 100 } }),
-        ]}
+        window={chartWindowStub({
+          lines: [
+            line({ id: 'rsi', label: 'RSI 14', pane: 'lower', fixedRange: { min: 0, max: 100 } }),
+          ],
+        })}
       />,
     )
 
@@ -173,8 +131,9 @@ describe('CandleChart', () => {
   it('dibuja las líneas de referencia de un indicador', () => {
     render(
       <CandleChart
-        candles={[]}
-        lines={[line({ id: 'rsi', pane: 'lower', referenceLines: [30, 70] })]}
+        window={chartWindowStub({
+          lines: [line({ id: 'rsi', pane: 'lower', referenceLines: [30, 70] })],
+        })}
       />,
     )
 
@@ -185,20 +144,24 @@ describe('CandleChart', () => {
   })
 
   it('elimina la serie cuando la línea desaparece de las props', () => {
-    const { rerender } = render(<CandleChart candles={[]} lines={[line()]} />)
+    const { rerender } = render(<CandleChart window={chartWindowStub({ lines: [line()] })} />)
     expect(chartMock.addSeries).toHaveBeenCalledTimes(3)
 
-    rerender(<CandleChart candles={[]} lines={[]} />)
+    rerender(<CandleChart window={chartWindowStub()} />)
 
     expect(chartMock.removeSeries).toHaveBeenCalledTimes(1)
     expect(chartMock.removeSeries.mock.calls[0]?.[0]).toBe(seriesMock.created[2])
   })
 
   it('actualiza los datos de una línea existente sin recrear la serie', () => {
-    const { rerender } = render(<CandleChart candles={[]} lines={[line()]} />)
+    const { rerender } = render(<CandleChart window={chartWindowStub({ lines: [line()] })} />)
     const created = chartMock.addSeries.mock.calls.length
 
-    rerender(<CandleChart candles={[]} lines={[line({ values: [{ time: 3_000, value: 99 }] })]} />)
+    rerender(
+      <CandleChart
+        window={chartWindowStub({ lines: [line({ values: [{ time: 3_000, value: 99 }] })] })}
+      />,
+    )
 
     expect(chartMock.addSeries).toHaveBeenCalledTimes(created)
     expect(seriesMock.created[2]?.setData).toHaveBeenLastCalledWith([{ time: 3, value: 99 }])
@@ -208,7 +171,7 @@ describe('CandleChart', () => {
   })
 
   it('muestra la última vela en la leyenda por defecto', () => {
-    render(<CandleChart candles={[candle(1_000, 123.45)]} lines={[]} />)
+    render(<CandleChart window={chartWindowStub({ candles: [candle(1_000, 123.45)] })} />)
 
     const legend = screen.getByTestId('chart-legend')
     expect(legend).toHaveTextContent('1970-01-01 00:00')
@@ -218,7 +181,7 @@ describe('CandleChart', () => {
 
   it('la leyenda sigue al cursor mediante subscribeCrosshairMove', () => {
     const candles = [candle(1_000, 100), candle(2_000, 200)]
-    render(<CandleChart candles={candles} lines={[]} />)
+    render(<CandleChart window={chartWindowStub({ candles })} />)
 
     const handler = chartMock.subscribeCrosshairMove.mock.calls[0]?.[0] as (param: {
       time?: number
@@ -236,27 +199,86 @@ describe('CandleChart', () => {
   })
 
   it('muestra el estado vacío cuando no hay velas', () => {
-    render(<CandleChart candles={[]} lines={[]} />)
+    render(<CandleChart window={chartWindowStub()} />)
 
     expect(screen.getByTestId('chart-empty')).toHaveTextContent('Sin datos para mostrar')
     expect(screen.queryByTestId('chart-legend')).not.toBeInTheDocument()
   })
 
   it('oculta el estado vacío en cuanto hay velas', () => {
-    const { rerender } = render(<CandleChart candles={[]} lines={[]} />)
+    const { rerender } = render(<CandleChart window={chartWindowStub()} />)
     expect(screen.getByTestId('chart-empty')).toBeInTheDocument()
 
-    rerender(<CandleChart candles={[candle(1_000)]} lines={[]} />)
+    rerender(<CandleChart window={chartWindowStub({ candles: [candle(1_000)] })} />)
     expect(screen.queryByTestId('chart-empty')).not.toBeInTheDocument()
   })
 
   it('sincroniza varias líneas a la vez y las elimina todas juntas', () => {
     const { rerender } = render(
-      <CandleChart candles={[]} lines={[line(), line({ id: 'ema', label: 'EMA 20' })]} />,
+      <CandleChart
+        window={chartWindowStub({ lines: [line(), line({ id: 'ema', label: 'EMA 20' })] })}
+      />,
     )
     expect(chartMock.addSeries).toHaveBeenCalledTimes(4)
 
-    rerender(<CandleChart candles={[]} lines={[]} />)
+    rerender(<CandleChart window={chartWindowStub()} />)
     expect(chartMock.removeSeries).toHaveBeenCalledTimes(2)
+  })
+
+  describe('viewport (ventana ↔ chart)', () => {
+    it('aplica el rango guardado de la ventana en lugar de fitContent', () => {
+      render(
+        <CandleChart
+          window={chartWindowStub({ candles: [candle(1_000)], range: { from: 1_000, to: 4_000 } })}
+        />,
+      )
+
+      expect(timeScaleMock.setVisibleRange).toHaveBeenCalledWith({ from: 1, to: 4 })
+      expect(timeScaleMock.fitContent).not.toHaveBeenCalled()
+    })
+
+    it('un rango nuevo de la ventana se aplica al chart', () => {
+      const { rerender } = render(
+        <CandleChart window={chartWindowStub({ candles: [candle(1_000)] })} />,
+      )
+      expect(timeScaleMock.fitContent).toHaveBeenCalledTimes(1)
+
+      rerender(
+        <CandleChart
+          window={chartWindowStub({ candles: [candle(1_000)], range: { from: 2_000, to: 5_000 } })}
+        />,
+      )
+
+      expect(timeScaleMock.setVisibleRange).toHaveBeenCalledWith({ from: 2, to: 5 })
+    })
+
+    it('cambiar solo las líneas no vuelve a aplicar el rango', () => {
+      const candles = [candle(1_000)]
+      const range = { from: 1_000, to: 3_000 }
+      const { rerender } = render(<CandleChart window={chartWindowStub({ candles, range })} />)
+      expect(timeScaleMock.setVisibleRange).toHaveBeenCalledTimes(1)
+
+      rerender(<CandleChart window={chartWindowStub({ candles, range, lines: [line()] })} />)
+
+      expect(timeScaleMock.setVisibleRange).toHaveBeenCalledTimes(1)
+      expect(timeScaleMock.fitContent).not.toHaveBeenCalled()
+    })
+
+    it('devuelve el rango visible a la ventana con subscribeVisibleTimeRangeChange', () => {
+      const setVisibleRange = vi.fn()
+      render(
+        <CandleChart window={chartWindowStub({ candles: [candle(1_000)], setVisibleRange })} />,
+      )
+
+      const handler = rangeHandler()
+      expect(handler).toBeDefined()
+
+      act(() => handler({ from: 1, to: 3 }))
+      expect(setVisibleRange).toHaveBeenCalledWith({ from: 1_000, to: 3_000 })
+
+      // Sin datos visibles (null) → no hay rango que comunicar.
+      act(() => handler(null))
+      expect(setVisibleRange).toHaveBeenCalledTimes(1)
+    })
   })
 })

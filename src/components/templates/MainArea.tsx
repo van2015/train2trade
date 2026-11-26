@@ -1,45 +1,40 @@
-import { useMemo } from 'react'
+import { useSyncExternalStore } from 'react'
 import { BacktestResults } from '@/components/organisms/BacktestResults'
 import { ExperimentHistoryPanel } from '@/components/organisms/ExperimentHistoryPanel'
 import { MainTabs, type MainViewId } from '@/components/atoms/MainTabs'
 import { OptimizationResults } from '@/components/organisms/OptimizationResults'
-import { type ChartLine, buildLines } from '@/components/utils/chartData'
 import type { ActiveSessionsSlice } from '@/components/hooks/useActiveSessions'
 import type { ExperimentStoreSlice } from '@/components/hooks/useExperimentStore'
 import type { MainViewSlice } from '@/components/hooks/useMainView'
 import type { MarketDataSlice } from '@/components/hooks/useMarketData'
 import type { StrategyCatalogSlice } from '@/components/hooks/useStrategyCatalog'
+import { type Windows, windowForView } from '@/components/hooks/useWindows'
 import { ChartView } from './ChartView'
 import { ReplayView } from './ReplayView'
 import { TestForwardView } from './TestForwardView'
 
 export interface MainAreaProps {
   data: MarketDataSlice
+  windows: Windows
   catalog: StrategyCatalogSlice
   store: ExperimentStoreSlice
   nav: MainViewSlice
   sessions: ActiveSessionsSlice
 }
 
-export function MainArea({ data, catalog, store, nav, sessions }: MainAreaProps) {
-  const { instrument, timeframe, candles, settings } = data
+export function MainArea({ data, windows, catalog, store, nav, sessions }: MainAreaProps) {
+  const { instrument, timeframe, candles } = data
 
-  // Con una sesión activa, el gráfico (velas e indicadores) solo ve lo
-  // consumido: ni la UI ni la estrategia miran al futuro (§7B/§2.3).
-  const activeCursor = sessions.activeCursor
-  const visible = activeCursor === null ? candles : candles.slice(0, activeCursor)
-
-  const lines: readonly ChartLine[] = useMemo(
-    () => buildLines(visible, settings),
-    [visible, settings],
-  )
+  // La ventana de la pestaña activa decide qué ve cada vista (recorte anti-futuro, §7B/§2.3).
+  const activeWindow = windowForView(nav.view, windows)
+  const active = useSyncExternalStore(activeWindow.subscribe, activeWindow.getSnapshot)
 
   const range =
     candles.length === 0
       ? 'sin datos'
-      : activeCursor === null
-        ? `${candles.length} velas`
-        : `${visible.length}/${candles.length} velas`
+      : sessions.activeCursor === null
+        ? `${active.candles.length} velas`
+        : `${active.candles.length}/${candles.length} velas`
 
   const results: Partial<Record<MainViewId, boolean>> = {
     backtest: nav.lastExperiment !== null,
@@ -61,8 +56,7 @@ export function MainArea({ data, catalog, store, nav, sessions }: MainAreaProps)
 
       <ChartView
         active={nav.view === 'chart'}
-        candles={visible}
-        lines={lines}
+        window={windows.chart}
         editingSpec={catalog.editingSpec}
       />
 
@@ -79,9 +73,8 @@ export function MainArea({ data, catalog, store, nav, sessions }: MainAreaProps)
 
       <ReplayView
         active={nav.view === 'replay'}
+        window={windows.replay}
         candles={candles}
-        visible={visible}
-        lines={lines}
         timeframe={timeframe}
         strategy={catalog.selected}
         onProgress={sessions.onReplayProgress}
@@ -89,10 +82,9 @@ export function MainArea({ data, catalog, store, nav, sessions }: MainAreaProps)
 
       <TestForwardView
         active={nav.view === 'testforward'}
+        window={windows.testforward}
         session={sessions.tfSession}
         candles={candles}
-        visible={visible}
-        lines={lines}
         onProgress={sessions.onTfProgress}
       />
 
