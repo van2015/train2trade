@@ -30,6 +30,14 @@ export const CHART_COLORS = {
   lowestLow: '#26c6da',
   constant: '#787b86',
   equity: '#7e57c2',
+  vpTotal: '#2962ff',
+  vpUp: '#26a69a',
+  vpDown: '#ef5350',
+  vpPoc: '#ef5350',
+  vpVah: '#42a5f5',
+  vpVal: '#42a5f5',
+  vpBox: 'rgba(66, 165, 245, 0.08)',
+  vpDraft: 'rgba(66, 165, 245, 0.15)',
 } as const
 
 export const INDICATOR_KIND_NAMES: Record<IndicatorSpec['kind'], string> = {

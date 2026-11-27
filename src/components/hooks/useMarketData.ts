@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { MarketDataProvider, TimeRange } from '@/api/marketDataProvider'
 import { DEFAULT_INDICATOR_SETTINGS, type IndicatorSettings } from '@/components/utils/chartData'
+import {
+  DEFAULT_VOLUME_PROFILE_SETTINGS,
+  type VolumeProfileSettings,
+  type VolumeProfileSpec,
+} from '@/components/utils/volumeProfileData'
 import { describeError } from '@/domain/errors'
 import { Candle } from '@/domain/candles/candle'
 import { Timeframe } from '@/domain/candles/timeframe'
@@ -38,6 +43,12 @@ export interface MarketDataSlice {
   instruments: readonly Instrument[]
   /** Indicadores del gráfico: los ajusta el sidebar, los dibuja el chart. */
   settings: IndicatorSettings
+  /** Perfiles FRVP dibujados en la pestaña Gráfico (rangos temporales). */
+  profiles: readonly VolumeProfileSpec[]
+  /** Ajustes globales del FRVP (filas, modo, value area, estilo). */
+  profileSettings: VolumeProfileSettings
+  /** Modo "añadir rango" armado desde el panel. */
+  drawing: boolean
   busy: boolean
   status: Status
   /** Lo que necesitan las ventanas para exponer datos y rellenar huecos. */
@@ -45,6 +56,9 @@ export interface MarketDataSlice {
   onInstrumentChange: (instrument: Instrument) => void
   onTimeframeChange: (timeframe: Timeframe) => void
   onSettingsChange: (settings: IndicatorSettings) => void
+  onProfilesChange: (profiles: VolumeProfileSpec[]) => void
+  onProfileSettingsChange: (settings: VolumeProfileSettings) => void
+  onDrawingChange: (drawing: boolean) => void
   onFetch: (range: TimeRange | undefined) => Promise<void>
   onImport: (candles: readonly Candle[]) => void
   /** Error de un panel (p. ej. el importador CSV) → mensaje en el sidebar. */
@@ -62,6 +76,11 @@ export function useMarketData({ repository, provider }: UseMarketDataOptions): M
   const [candles, setCandles] = useState<readonly Candle[]>([])
   const [instruments, setInstruments] = useState<readonly Instrument[]>([])
   const [settings, setSettings] = useState<IndicatorSettings>(DEFAULT_INDICATOR_SETTINGS)
+  const [profiles, setProfiles] = useState<readonly VolumeProfileSpec[]>([])
+  const [profileSettings, setProfileSettings] = useState<VolumeProfileSettings>(
+    DEFAULT_VOLUME_PROFILE_SETTINGS,
+  )
+  const [drawing, setDrawing] = useState(false)
   const [status, setStatus] = useState<Status>(null)
   const [busy, setBusy] = useState(false)
 
@@ -132,12 +151,18 @@ export function useMarketData({ repository, provider }: UseMarketDataOptions): M
     candles,
     instruments,
     settings,
+    profiles,
+    profileSettings,
+    drawing,
     busy,
     status,
     source,
     onInstrumentChange: setInstrument,
     onTimeframeChange: setTimeframe,
     onSettingsChange: setSettings,
+    onProfilesChange: setProfiles,
+    onProfileSettingsChange: setProfileSettings,
+    onDrawingChange: setDrawing,
     onFetch,
     onImport,
     onError,

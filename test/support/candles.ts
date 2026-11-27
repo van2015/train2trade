@@ -63,6 +63,33 @@ export const t0 = 1_700_000_000_000
 /** Paso entre velas de los fixtures (1 minuto). */
 export const STEP_MS = 60_000
 
+/** Timestamp de la vela `index` de un fixture de perfil de volumen (1 min de paso). */
+export function profileTime(index: number): number {
+  return 1_000_000 + index * STEP_MS
+}
+
+/**
+ * Vela para fixtures de perfil de volumen: rango `[low, high]` y volumen dados.
+ * Por defecto alcista (`close > open`); `bullish: false` la hace bajista, lo
+ * que reparte su volumen a `downVolume`.
+ */
+export function profileCandle(
+  index: number,
+  low: number,
+  high: number,
+  volume: number,
+  bullish = true,
+): Candle {
+  return Candle.from({
+    time: profileTime(index),
+    open: bullish ? low : high,
+    high,
+    low,
+    close: bullish ? high : low,
+    volume,
+  })
+}
+
 /**
  * Serie de precios de los E2E: cruce SMA(2)/SMA(3) al alza en i4 (130 > 106.67)
  * y a la baja en i7; los calentamientos no disparan.

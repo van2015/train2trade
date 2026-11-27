@@ -1,8 +1,30 @@
-import type { IndicatorSettings, IndicatorToggle } from '@/components/utils/chartData'
+import { Button } from '@/components/atoms/Button'
+import { Field } from '@/components/atoms/Field'
+import { Hint } from '@/components/atoms/Hint'
+import {
+  formatChartTime,
+  type IndicatorSettings,
+  type IndicatorToggle,
+} from '@/components/utils/chartData'
+import {
+  DEFAULT_VOLUME_PROFILE_SETTINGS,
+  type VolumeProfileMode,
+  type VolumeProfilePlacement,
+  type VolumeProfileSettings,
+  type VolumeProfileSpec,
+} from '@/components/utils/volumeProfileData'
 
 export interface IndicatorPanelProps {
   settings: IndicatorSettings
   onChange: (settings: IndicatorSettings) => void
+  /** Perfiles FRVP dibujados (sección nueva; ausente → solo los 4 indicadores). */
+  profiles?: readonly VolumeProfileSpec[]
+  profileSettings?: VolumeProfileSettings
+  /** Modo "añadir rango" armado. */
+  drawing?: boolean
+  onProfilesChange?: (profiles: VolumeProfileSpec[]) => void
+  onProfileSettingsChange?: (settings: VolumeProfileSettings) => void
+  onDrawingChange?: (drawing: boolean) => void
 }
 
 interface IndicatorRow {
@@ -24,13 +46,34 @@ function clampPeriod(raw: string): number | null {
   return value
 }
 
+/** Entero dentro de `[min, max]`; cualquier otra entrada se ignora (campo controlado). */
+function clampInt(raw: string, min: number, max: number): number | null {
+  const value = Number(raw)
+  if (!Number.isInteger(value) || value < min || value > max) return null
+  return value
+}
+
 /**
  * Activación y configuración de indicadores. Los periodos se validan aquí
- * (entero >= 1) para que `buildLines` nunca reciba un valor inválido.
+ * (entero >= 1) para que `buildLines` nunca reciba un valor inválido; lo
+ * mismo con los ajustes del Fixed Range Volume Profile (filas, value area…).
  */
-export function IndicatorPanel({ settings, onChange }: IndicatorPanelProps) {
+export function IndicatorPanel({
+  settings,
+  onChange,
+  profiles = [],
+  profileSettings = DEFAULT_VOLUME_PROFILE_SETTINGS,
+  drawing = false,
+  onProfilesChange,
+  onProfileSettingsChange,
+  onDrawingChange,
+}: IndicatorPanelProps) {
   const update = (key: keyof IndicatorSettings, patch: Partial<IndicatorToggle>) => {
     onChange({ ...settings, [key]: { ...settings[key], ...patch } })
+  }
+
+  const updateProfile = (patch: Partial<VolumeProfileSettings>) => {
+    onProfileSettingsChange?.({ ...profileSettings, ...patch })
   }
 
   return (
@@ -66,6 +109,133 @@ export function IndicatorPanel({ settings, onChange }: IndicatorPanelProps) {
           </div>
         )
       })}
+
+      <div className="profile-panel" aria-label="Fixed Range Volume Profile">
+        <div className="indicator-row">
+          <span className="indicator-row__name">Fixed Range VP</span>
+          <Button variant="ghost" onClick={() => onDrawingChange?.(!drawing)}>
+            {drawing ? 'Cancelar' : 'Añadir rango'}
+          </Button>
+        </div>
+
+        {drawing && (
+          <Hint>
+            Haz clic en el gráfico para fijar el inicio y otro para cerrar el rango (Esc cancela).
+          </Hint>
+        )}
+
+        {profiles.length === 0 ? (
+          <Hint>Sin rangos dibujados.</Hint>
+        ) : (
+          <ul className="profile-list" data-testid="profile-list">
+            {profiles.map((profile) => (
+              <li key={profile.id} className="profile-list__item">
+                <span>
+                  {formatChartTime(profile.from)} → {formatChartTime(profile.to)}
+                </span>
+                <Button
+                  variant="ghost"
+                  aria-label="Borrar rango"
+                  onClick={() =>
+                    onProfilesChange?.(profiles.filter((other) => other.id !== profile.id))
+                  }
+                >
+                  ✕
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <Field label="Filas">
+          <input
+            type="number"
+            min={1}
+            max={1000}
+            step={1}
+            value={profileSettings.rows}
+            onChange={(event) => {
+              const rows = clampInt(event.target.value, 1, 1000)
+              if (rows !== null) updateProfile({ rows })
+            }}
+          />
+        </Field>
+        <Field label="Value area %">
+          <input
+            type="number"
+            min={0}
+            max={100}
+            step={1}
+            value={profileSettings.valueAreaPct}
+            onChange={(event) => {
+              const valueAreaPct = clampInt(event.target.value, 0, 100)
+              if (valueAreaPct !== null) updateProfile({ valueAreaPct })
+            }}
+          />
+        </Field>
+        <Field label="Modo">
+          <select
+            value={profileSettings.mode}
+            onChange={(event) => updateProfile({ mode: event.target.value as VolumeProfileMode })}
+          >
+            <option value="total">Total</option>
+            <option value="updown">Sube/Baja</option>
+            <option value="delta">Delta</option>
+          </select>
+        </Field>
+        <Field label="Ancho %">
+          <input
+            type="number"
+            min={1}
+            max={100}
+            step={1}
+            value={profileSettings.widthPct}
+            onChange={(event) => {
+              const widthPct = clampInt(event.target.value, 1, 100)
+              if (widthPct !== null) updateProfile({ widthPct })
+            }}
+          />
+        </Field>
+        <Field label="Lado">
+          <select
+            value={profileSettings.placement}
+            onChange={(event) =>
+              updateProfile({ placement: event.target.value as VolumeProfilePlacement })
+            }
+          >
+            <option value="left">Izquierda</option>
+            <option value="right">Derecha</option>
+          </select>
+        </Field>
+        <Field check label="POC">
+          <input
+            type="checkbox"
+            checked={profileSettings.showPoc}
+            onChange={(event) => updateProfile({ showPoc: event.target.checked })}
+          />
+        </Field>
+        <Field check label="VAH">
+          <input
+            type="checkbox"
+            checked={profileSettings.showVah}
+            onChange={(event) => updateProfile({ showVah: event.target.checked })}
+          />
+        </Field>
+        <Field check label="VAL">
+          <input
+            type="checkbox"
+            checked={profileSettings.showVal}
+            onChange={(event) => updateProfile({ showVal: event.target.checked })}
+          />
+        </Field>
+        <Field check label="Caja">
+          <input
+            type="checkbox"
+            checked={profileSettings.showBox}
+            onChange={(event) => updateProfile({ showBox: event.target.checked })}
+          />
+        </Field>
+      </div>
     </section>
   )
 }

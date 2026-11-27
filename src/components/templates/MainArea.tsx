@@ -58,6 +58,11 @@ export function MainArea({ data, windows, catalog, store, nav, sessions }: MainA
         active={nav.view === 'chart'}
         window={windows.chart}
         editingSpec={catalog.editingSpec}
+        profiles={data.profiles}
+        profileSettings={data.profileSettings}
+        drawing={data.drawing}
+        onProfilesChange={data.onProfilesChange}
+        onDrawingChange={data.onDrawingChange}
       />
 
       {nav.view === 'backtest' && (

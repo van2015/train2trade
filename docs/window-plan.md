@@ -203,6 +203,10 @@ persistente y auto-fetch). Diferencias respecto a los contratos propuestos de ar
   «Reintentar» (`window.reload()`) cuando el último status de esa ventana es un error.
 - **Cambio de instrumento/timeframe**: el rango vuelve a `{}` (hoy era `fitContent` al recargar) y
   una auto-carga en vuelo del par anterior se descarta (contador de generación), no pisa el estado.
+- **Viewport (T3)**: el rango de la ventana se aplica **al montar y cuando cambia el rango** — no
+  en cada `setData` (la librería conserva el rango lógico) — y el rango que emite el propio chart
+  se marca como _ya aplicado_: su `to` viene recortado a la última vela y re-aplicarlo
+  recalcularía `barSpacing`, cerrando el hueco (zoom automático al panear hacia el futuro).
 
 ## Riesgos y trampas
 

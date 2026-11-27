@@ -185,7 +185,7 @@ flowchart TB
     subgraph Out["Salidas"]
         Legend["Leyenda OHLCV<br/>hover ?? última vela"]
         Empty["Estado vacío"]
-        View["applyViewport(range)<br/>setVisibleRange · o fitContent si no hay rango"]
+        View["applyViewport(range)<br/>al montar o si cambia el rango"]
     end
 
     InW --> CSD --> CS
@@ -202,9 +202,12 @@ flowchart TB
   actualiza color/título/data de las existentes.
 - La leyenda no vuelve a leer el DOM: `CandleChart` mantiene `Map<segundo, Candle>` y resuelve el
   timestamp que le devuelve el crosshair.
-- **Guarda anti-eco**: `applyViewport` no repite un rango equivalente al último aplicado, y la
+- **Guarda anti-eco**: el rango que emite el propio chart se marca como _ya aplicado_ antes de
+  llegar a la ventana, `applyViewport` no repite un rango equivalente al último aplicado y la
   ventana ignora un `setVisibleRange` equivalente al que ya expone — el ciclo
-  `setData` → evento de rango → `setVisibleRange` → `setData` se corta en los dos extremos.
+  `setData` → evento de rango → `setVisibleRange` → `setData` se corta en los dos extremos. Sin
+  esa marca, re-aplicar el rango (que la librería recorta a la última vela) cerraría el hueco y
+  recalcularía `barSpacing`: zoom automático al panear hacia el futuro.
 
 ## 4. Quién consume las velas y con qué recorte
 
@@ -235,9 +238,11 @@ desmonta su estado, así que el rango de cada vista se conserva.
   de la **serie completa** y se recorta a lo expuesto (SMA/EMA/RSI conservan su calentamiento); el
   dominio (`Sma`, `Ema`, `Rsi`, `LowestLow`) es puro y no conoce React ni el gráfico, así que un
   RSI dibujado y uno consultado por una estrategia son idénticos.
-- **El viewport vive en la ventana**: el chart aplica `window.range` al montar y al recibir datos
-  (sin rango decidido, `fitContent`); cambiar un indicador no lo resetea, y cambiar de pestaña y
-  volver lo recupera.
+- **El viewport solo lo cambia el usuario**: el chart aplica `window.range` al montar y cuando la
+  ventana cambia de rango (sin rango decidido, `fitContent`); los datos nuevos **no** lo tocan (la
+  librería conserva el rango lógico) y el rango que reporta el propio chart ya está aplicado. Así
+  se conservan la escala y el hueco al panear hacia el futuro, cambiar un indicador no lo
+  resetea, y cambiar de pestaña y volver lo recupera.
 - **La ventana es la única que pide datos en diferido**: el rango visible pasa por
   `planWindowRequests` (huecos + techo) antes de tocar al proveedor; `DataControls` sigue siendo el
   atajo manual.

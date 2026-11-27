@@ -26,6 +26,10 @@ export const makeSeries = () => ({
   }),
   removePriceLine: vi.fn<(line: unknown) => void>(),
   priceScale: vi.fn(() => ({ applyOptions: vi.fn() })),
+  attachPrimitive: vi.fn<(primitive: unknown) => void>(),
+  detachPrimitive: vi.fn<(primitive: unknown) => void>(),
+  priceToCoordinate: vi.fn<(price: number) => number | null>(() => null),
+  coordinateToPrice: vi.fn<(coordinate: number) => number | null>(() => null),
 })
 export type SeriesMock = ReturnType<typeof makeSeries>
 
@@ -41,6 +45,8 @@ export const timeScaleMock = {
   fitContent: vi.fn(),
   setVisibleRange: vi.fn<(range: { from: number; to: number }) => void>(),
   subscribeVisibleTimeRangeChange: vi.fn<(handler: unknown) => void>(),
+  timeToCoordinate: vi.fn<(time: number) => number | null>(() => null),
+  coordinateToTime: vi.fn<(x: number) => number | null>(() => null),
 }
 
 export const chartMock = {
@@ -57,6 +63,8 @@ export const chartMock = {
   timeScaleMock,
   subscribeCrosshairMove: vi.fn<(handler: unknown) => void>(),
   unsubscribeCrosshairMove: vi.fn(),
+  subscribeClick: vi.fn<(handler: unknown) => void>(),
+  unsubscribeClick: vi.fn(),
   addPane: vi.fn(),
   removePane: vi.fn(),
   panes: vi.fn(() => []),

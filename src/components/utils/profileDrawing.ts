@@ -1,0 +1,56 @@
+import { Candle } from '@/domain/candles/candle'
+
+/** Estado del modo dibujo: sin ancla, o con el primer punto fijado. */
+export type DrawingState = { phase: 'idle' } | { phase: 'anchored'; from: number }
+
+export type DrawingEvent = { kind: 'click'; time: number } | { kind: 'cancel' }
+
+export interface DrawingOutcome {
+  state: DrawingState
+  /** Rango cerrado al producirse (segundo clic), normalizado `from <= to`. */
+  committed?: { from: number; to: number }
+}
+
+/**
+ * Máquina del modo "añadir rango" (estilo herramienta de dibujo de TV): el
+ * primer clic ancla y el segundo cierra el rango (normalizado, de modo que un
+ * doble clic en la misma vela produce un perfil de una sola vela). `cancel`
+ * (Escape o el botón del panel) vuelve a `idle`.
+ */
+export function nextDrawing(state: DrawingState, event: DrawingEvent): DrawingOutcome {
+  if (event.kind === 'cancel') return { state: { phase: 'idle' } }
+  if (state.phase === 'idle') return { state: { phase: 'anchored', from: event.time } }
+
+  return {
+    state: { phase: 'idle' },
+    committed: {
+      from: Math.min(state.from, event.time),
+      to: Math.max(state.from, event.time),
+    },
+  }
+}
+
+/** Timestamp (ms) de la vela más cercana a `time`; `null` si no hay velas. */
+export function snapToCandle(candles: readonly Candle[], time: number): number | null {
+  let best: number | null = null
+  let bestDistance = Infinity
+  for (const candle of candles) {
+    const distance = Math.abs(candle.time - time)
+    if (distance < bestDistance) {
+      bestDistance = distance
+      best = candle.time
+    }
+  }
+  return best
+}
+
+let profileSequence = 0
+
+/**
+ * Id de perfil único para la sesión (los perfiles no se persisten; el
+ * contador evita depender de `crypto.randomUUID` en jsdom).
+ */
+export function nextProfileId(): string {
+  profileSequence += 1
+  return `vp${profileSequence}`
+}

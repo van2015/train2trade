@@ -1,6 +1,11 @@
 # Plan: Fixed Range Volume Profile (FRVP)
 
-> **Estado: propuesta (sin implementar).**
+> **Estado: implementado (2026-11-27) — T1…T6 completados con TDD.**
+> `pnpm test && pnpm typecheck && pnpm format:check && pnpm imports:check` en verde (**1301
+> tests**, 91 archivos; **+77** del FRVP); `proyectstate.md` y `domain-diagram.md` actualizados.
+> Pendiente: aplicar los mensajes de commit sugeridos por tarea (AGENTS.md §Git: el agente no hace
+> commits).
+>
 > Objetivo: añadir el indicador **Fixed Range Volume Profile**, tal como está implementado en
 > TradingView: el usuario marca **dos puntos** en el gráfico (rango temporal fijo) y sobre ese
 > rango se dibuja un **histograma horizontal precio → volumen** con POC, VAH y VAL.
@@ -12,6 +17,12 @@
 > 2. **Datos = volumen por vela repartido uniformemente en su rango `high–low`**. No se piden datos
 >    de timeframe inferior a la API (que es como calcula TV): con velas OHLCV el perfil es una
 >    aproximación que se vuelve exacta a medida que baja el timeframe de la serie.
+>
+> Deltas de implementación respecto a este borrador (documentados en su sección): **primitive único**
+> para todos los perfiles (no uno por id), `layoutProfile` vive en el fichero del primitive, el
+> snapeo usa solo el **tiempo** del clic (el rango es temporal: no hace falta `coordinateToPrice`),
+> un doble clic en la misma vela **sí cierra** un perfil de una vela (como en TV) y los perfiles se
+> pintan **solo en la pestaña Gráfico** (replay/test-forward no los muestran).
 
 ## 1. Qué replica de TradingView
 
@@ -100,6 +111,7 @@ export interface VolumeProfile {
 export function buildVolumeProfile(candles, params): VolumeProfile
 export class InvalidProfileRangeError extends DomainError   // from > to · 0 velas en el rango
 export class InvalidRowsError extends DomainError           // rows no entero ≥ 1
+export class InvalidValueAreaPctError extends DomainError   // valueAreaPct fuera de [0, 100]
 ```
 
 ### 2.2 Cómo se reparte el volumen (binning)
@@ -108,8 +120,8 @@ export class InvalidRowsError extends DomainError           // rows no entero �
 - Por vela: índice de fila de `low` y de `high` (`floor((p - min) / rowHeight)` clampado a
   `[0, rows-1]`) y solo se itera sobre las filas **solapadas** → coste `O(Σ velas × filas solapadas)`,
   no `O(n × rows)`.
-- Invariante testeada: `Σ rows.volume === Σ candle.volume` del rango (con `upVolume + downVolume =
-volume` por fila).
+- Invariante testeada: `Σ rows.volume ≈ Σ candle.volume` del rango (closeTo por redondeos de punto
+  flotante; `upVolume + downVolume = volume` por fila).
 
 ### 2.3 Modelo de datos en la UI
 
@@ -134,7 +146,8 @@ export interface VolumeProfileSettings {
 export const DEFAULT_VOLUME_PROFILE_SETTINGS: VolumeProfileSettings
 export function buildProfileRender(candles, spec, settings): ProfileRender | null
 // try/catch por perfil (patrón strategyPreview): rango sin velas → null + silencio en el render
-export function profileRowRects(profile, settings, box): Rect[] // ancho, placement, color por modo
+// ProfileRender: barras (priceFrom/priceTo + weight 0–1 ya normalizado + upShare) + líneas
+// (poc/vah/val con flags) + copia de estilo (mode, widthPct, placement, showBox)
 ```
 
 - `mode` **no** entra en el dominio: `ProfileRow` lleva `volume/upVolume/downVolume` y el modo
@@ -149,13 +162,13 @@ export function profileRowRects(profile, settings, box): Rect[] // ancho, placem
 | --------------------------- | --------------------------------------------------------------------------------------------------- |
 | `profiles` (rangos)         | `useMarketData`, junto a `settings` de indicadores (se resetea al recargar la app, igual que ellos) |
 | `profileSettings` (ajustes) | `useMarketData`, junto a `settings`                                                                 |
+| `drawing` (modo armado)     | `useMarketData` (lo comparten el panel y el chart)                                                  |
 | Estado de dibujo (ancla)    | Dentro de `CandleChart` (solo existe al interactuar)                                                |
 | Cálculo                     | `CandleChart` sobre `win.candles` (`useMemo`), **no** en `useChartWindow`                           |
 
-- Props nuevas: `ChartView → CandleChart { profiles, onProfilesChange, profileSettings }`.
-  `ChartView` las recibe de `App` (desde `data`). Las tres ventanas (`chart`, `replay`,
-  `testforward`) comparten la misma lista: en replay/test-forward el perfil se calcula sobre
-  `win.candles` **ya recortadas por cursor** ⇒ anti-futuro gratis.
+- Props nuevas: `MainArea → ChartView → CandleChart { profiles, profileSettings, drawing,
+onProfilesChange, onDrawingChange }`; `AppSidebar → IndicatorPanel` recibe los mismos datos del
+  slice. **Alcance**: solo la pestaña Gráfico (replay/test-forward no reciben las props).
 - **Diferencia con las líneas**: `buildLines` se calcula sobre la serie completa y se recorta
   (memoria de EMA/RSI). Un perfil **no tiene memoria**: es función pura del prefijo visible, así
   que calcularlo sobre `win.candles` es exactamente equivalente a "calcular completo y recortar".
@@ -180,59 +193,57 @@ con la leyenda/viewport.
 ```ts
 // src/components/utils/volumeProfilePrimitive.ts
 export class VolumeProfilePrimitive implements ISeriesPrimitive<Time> {
-  constructor(private spec: { profile: ProfileRender | null; draft: DraftRender | null }) {}
   attached(params: SeriesAttachedParameter<Time>) {
     /* guarda chart/series/requestUpdate */
   }
-  update(next) {
-    /* datos nuevos → requestUpdate */
+  setRenders(renders: readonly ProfileRender[]) {
+    /* lista completa de perfiles → requestUpdate */
   }
-  updateAllViews() {
-    /* recalcula px: timeToCoordinate(from/to), priceToCoordinate(priceFrom/To) */
+  setDraft(draft: ProfileDraft | null) {
+    /* caja de previsualización → requestUpdate */
   }
   paneViews() {
-    return [this.view]
+    return [this.view] // vista estable (cacheada); renderer solo con contenido
   }
 }
 ```
 
-- **Lógica de layout separada y pura**: `layoutProfile(profilePx): Shape[]` (rects + líneas ya en
-  px, con clipping horizontal al rango visible) — testeable sin canvas; el renderer solo pinta los
-  `Shape[]` con `useMediaCoordinateSpace`.
-- Orden de pintado: caja → filas → VAH/VAL → POC (encima).
-- Si `timeToCoordinate` devuelve `null` (rango fuera de pantalla) → no se pinta ese elemento.
+- **Lógica de layout separada y pura**: `layoutProfile(render, coords): ProfileShape[]` y
+  `layoutDraft(draft, coords)` (rects + líneas en px, con coordenadas inyectadas) — testeables sin
+  canvas; el renderer solo pinta los `Shape[]` con `useMediaCoordinateSpace`. No hace falta
+  clipping manual: el canvas del panel recorta lo que sale del área.
+- Orden de pintado: caja → barras → VAH/VAL → POC (encima).
+- Si `timeToX`/`priceToY` devuelve `null` → no se pinta ese elemento (nunca se lanza).
 - **Sin `priceValueRange`/autoscale extra**: el rango de precios del perfil es el de las velas del
   rango ⇒ ya está en la escala.
-- Reconciliación con el patrón `syncLineSeries`: `syncVolumeProfiles(series, ref, renders)`
-  (mapa `useRef<Map<id, VolumeProfilePrimitive>>`; attach al aparecer, `update` al cambiar datos,
-  `detach` al borrar).
-- El **preview de dibujo** (caja temporal entre el primer clic y el crosshair) es el mismo primitive
-  con el campo `draft`.
+- **Un único primitive** adjunto a la serie de velas (`candleSeries.attachPrimitive`), con
+  `setRenders(lista)` en un effect de React (en vez de un primitive por id como se planteó): la
+  lista se reemplaza entera y el primitive reordena él solo. El **preview de dibujo** es el mismo
+  primitive con `setDraft`.
 
 ### 2.7 Interacción de dibujo
 
 Máquina de estados **pura** en `src/components/utils/profileDrawing.ts` (testeable sin React):
 
 ```ts
-type DrawingState = { phase: 'idle' } | { phase: 'anchored'; from: ProfilePoint }
-type DrawingEvent =
-  | { kind: 'click'; point: ProfilePoint }
-  | { kind: 'move'; point: ProfilePoint }
-  | { kind: 'cancel' }
+type DrawingState = { phase: 'idle' } | { phase: 'anchored'; from: number }
+type DrawingEvent = { kind: 'click'; time: number } | { kind: 'cancel' }
 function nextDrawing(
   state,
   event,
 ): { state: DrawingState; committed?: { from: number; to: number } }
+function snapToCandle(candles, time): number | null // vela más cercana (empate → la primera)
+function nextProfileId(): string // id por sesión (sin crypto en jsdom)
 ```
 
-- `click` en `idle` → ancla; `click` en `anchored` → cierra (intercambia si `to < from`;
-  mismo timestamp ⇒ descarta). `cancel` (Escape o botón) → `idle`.
-- Eventos del chart: `chart.subscribeClick` (nuevo en el mock: `param.time` +
-  `candleSeries.coordinateToPrice(param.point.y)`) y `subscribeCrosshairMove` (ya usado) para el
-  preview. **Snapeo a vela**: el tiempo resultante se mapea a la apertura de la vela existente más
-  cercana (`candlesBySecondRef`); si el precio es `null` o no hay vela → clic ignorado.
+- `click` en `idle` → ancla; `click` en `anchored` → cierra **normalizado** `from <= to` (un doble
+  clic en la misma vela cierra un perfil de una vela, como en TV). `cancel` (Escape o el botón del
+  panel) → `idle`.
+- Eventos del chart: `chart.subscribeClick` y `subscribeCrosshairMove` (ambos en el mock). Como el
+  rango es **temporal**, solo se usa `param.time` (snapeado a la vela más cercana): no hace falta
+  `coordinateToPrice`. El preview es una caja temporal a altura completa del panel.
 - Activación desde `IndicatorPanel` (sección nueva **Fixed Range Volume Profile**):
-  - botón **Añadir rango** (arma el modo; mientras está armado los clics dibujan),
+  - botón **Añadir rango** (arma el modo; al cerrar el rango se desarma solo),
   - **lista de perfiles** añadidos con botón ✕ (borrado; en TV se borra seleccionando el dibujo —
     aquí, desde el panel, mucho más simple),
   - controles de los ajustes globales (filas, modo, %VA, width, placement, POC/VAH/VAL/box).
@@ -248,50 +259,53 @@ function nextDrawing(
 | Pedir datos de timeframe inferior (como TV)     | Descartado por el usuario: peticiones extra, límites de `MAX_CANDLES` y paginación; con reparto uniforme por vela el resultado ya es útil (y exacto en 1m).   |
 | State de dibujo en `ChartWindow`                | El dibujo es interacción pura del chart (no viaja por la cadena de datos); meterlo en el store obligaría a tocar `useChartWindow`/`useWindows` sin necesidad. |
 
-## 4. Rondas TDD
+## 4. Rondas TDD (completadas)
 
 Convención: rojo → verde → `pnpm test && pnpm typecheck && pnpm format:check && pnpm imports:check`.
+Tests nuevos del FRVP: **+77** (60 en ficheros nuevos + 7 en `CandleChart`, +9 en `IndicatorPanel`
+y +1 en `App`).
 
 - **T1 — Dominio** (`src/domain/volumeProfile/`): `buildVolumeProfile` + `valueArea`.
-  Tests `test/domain/volumeProfile/volumeProfile.test.ts` y `valueArea.test.ts`: reparto uniforme
-  (vela solapando 2 filas), `high === low`, `Σ filas = Σ volumen`, POC (+ empate), VA con 70%,
-  desempates (cercana al POC / de arriba), `valueAreaPct` 0 y 100, errores (`InvalidRowsError`,
-  `InvalidRangeError`), determinismo, `upVolume/downVolume` por `close > open`.
+  Tests `test/domain/volumeProfile/volumeProfile.test.ts` (19) y `valueArea.test.ts` (7): reparto
+  uniforme (vela solapando 2 filas), `high === low`, `Σ filas = Σ volumen`, POC (+ empate), VA con
+  70%, desempates (cercana al POC / de arriba), `valueAreaPct` 0 y 100, errores (`InvalidRowsError`,
+  `InvalidProfileRangeError`, `InvalidValueAreaPctError`), determinismo + orden irrelevante,
+  `upVolume/downVolume` por `close > open`.
 - **T2 — Mapeo de render puro** (`src/components/utils/volumeProfileData.ts`): `buildProfileRender`
-  (try/catch → `null`), `profileRowRects` (width %, placement, colores por modo), settings
-  default, `CHART_COLORS.vp*`. Tests `test/components/utils/volumeProfileData.test.ts`.
-- **T3 — Primitive** (`src/components/utils/volumeProfilePrimitive.ts`): `layoutProfile` puro
-  (px + clipping) + renderer. Ampliar `test/support/lightweightChartsMock.ts`
-  (`attachPrimitive`/`detachPrimitive`, `priceToCoordinate`, `coordinateToPrice`,
-  `timeScale().timeToCoordinate`, `subscribeClick`). Tests de `layout` y de la clase.
-- **T4 — Integración en `CandleChart`**: `syncVolumeProfiles` + props
-  (`profiles`/`profileSettings`/`onProfilesChange`) + máquina de dibujo enlazada a
-  `subscribeClick`/`subscribeCrosshairMove` (+ tecla Escape). Tests en
-  `test/components/organisms/CandleChart.test.tsx`: attach/detach por id, click1+click2 →
-  `onProfilesChange` saneado (orden e intercambio), clic sin vela → no-op, preview `draft`.
-- **T5 — UI y estado**: sección FRVP en `IndicatorPanel` (añadir/lista/borrar/ajustes) + estado en
-  `useMarketData` + plumbing `App → ChartView → CandleChart`. Tests de `IndicatorPanel` y, si
-  procede, flujo en `App.test`.
-- **T6 — Documentación**: actualizar `proyectstate.md`, `domain-diagram.md` (**paquete nuevo**
-  `src/domain/volumeProfile/` con su flecha `volumeProfile → candles`), `pnpm docs:check`,
-  `pnpm format`.
+  (try/catch → `null`), normalización de barras (`weight` según modo + `upShare`), settings
+  default, `CHART_COLORS.vp*` (+`vpDraft`). Tests (10). Los helpers de fixture se extrajeron a
+  `test/support/candles.ts` (`profileCandle`, `profileTime` — usados por 3 ficheros).
+- **T3 — Primitive** (`src/components/utils/volumeProfilePrimitive.ts`): `layoutProfile`/
+  `layoutDraft` puros (px) + renderer + clase (`setRenders`/`setDraft`). Ampliar
+  `test/support/lightweightChartsMock.ts` (`attachPrimitive`/`detachPrimitive`, `priceToCoordinate`,
+  `coordinateToPrice`, `timeScale().timeToCoordinate`, `subscribeClick`). Tests (16).
+- **T4 — Integración en `CandleChart`**: `profileDrawing.ts` (máquina + snap + id), primitive
+  adjunto a la serie, props (`profiles`/`profileSettings`/`drawing`/`onProfilesChange`/
+  `onDrawingChange`), handlers `subscribeClick`/`subscribeCrosshairMove` y tecla Escape. Tests en
+  `CandleChart.test.tsx` (+7) y `profileDrawing.test.ts` (+8).
+- **T5 — UI y estado**: sección FRVP en `IndicatorPanel` (+9), estado en `useMarketData`, plumbing
+  `MainArea → ChartView → CandleChart` y `AppSidebar → IndicatorPanel`, estilos
+  (`.profile-panel`/`.profile-list`), E2E en `App.test` (+1).
+- **T6 — Documentación**: `proyectstate.md`, `domain-diagram.md` (**paquete nuevo**
+  `src/domain/volumeProfile/` con su flecha `volumeProfile → candles`, 3 errores nuevos) y
+  `pnpm docs:check`.
 
 ## 5. Invariantes
 
-- **Conservación de volumen**: `Σ rows.volume === Σ candle.volume` del rango y
-  `upVolume + downVolume === volume` por fila.
-- **Determinismo** (§12C): mismas velas + mismos params ⇒ mismo perfil (empates con regla fija).
-- **Anti-futuro**: el perfil se calcula sobre `win.candles` (recortadas por cursor en
-  replay/test-forward); un rango con `to` futura solo ve velas ya expuestas.
+- **Conservación de volumen**: `Σ rows.volume ≈ Σ candle.volume` del rango (closeTo) y
+  `upVolume + downVolume = volume` por fila.
+- **Determinismo** (§12C): mismas velas + mismos params ⇒ mismo perfil (empates con regla fija; el
+  orden de entrada de las velas es irrelevante, testeado).
+- **Anti-futuro**: el perfil se calcula sobre las velas expuestas de su ventana; un rango con `to`
+  futura solo ve velas ya expuestas.
 - **VA independiente del modo**: la value area usa volumen total siempre.
-- **Un solo chart**: los primitives viven en la serie de velas de la instancia existente (no se
+- **Un solo chart**: el primitive vive en la serie de velas de la instancia existente (no se
   crea ninguna segunda instancia de lightweight-charts).
 - El contrato `Indicator` y `buildIndicator` **no cambian**; las estrategias no ven el FRVP.
 
 ## 6. Riesgos conocidos
 
-- `subscribeClick`/`coordinateToPrice` no existen aún en el mock de tests → T3 los amplía antes que
-  T4 los use (red temprana).
+- ~~`subscribeClick`/`coordinateToPrice` no existían en el mock~~ → resuelto en T3 (mock ampliado).
 - Filas con `rows` grande (cap 1000) × 1000 velas: el binning por solape mantiene el coste bajo;
   el render pinta `rows` rects (≤ 1000) solo cuando el rango es visible.
 - El perfil se recalcula si el rango acumulado crece (append de velas nuevas): el **origen de las

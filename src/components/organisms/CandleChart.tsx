@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
   CandlestickSeries,
   ColorType,
@@ -21,19 +21,51 @@ import {
   toVolumeData,
 } from '@/components/utils/chartData'
 import { syncLineSeries } from '@/components/utils/lineSeries'
+import {
+  buildProfileRender,
+  DEFAULT_VOLUME_PROFILE_SETTINGS,
+  type ProfileRender,
+  type VolumeProfileSettings,
+  type VolumeProfileSpec,
+} from '@/components/utils/volumeProfileData'
+import { VolumeProfilePrimitive } from '@/components/utils/volumeProfilePrimitive'
+import {
+  nextDrawing,
+  nextProfileId,
+  snapToCandle,
+  type DrawingState,
+} from '@/components/utils/profileDrawing'
 
 export interface CandleChartProps {
   /** Ventana de su vista: de ella lee velas/líneas/rango y hacia ella escribe el viewport. */
   window: ChartWindow
+  /** Perfiles Fixed Range dibujados (rangos temporales; se calculan sobre las velas expuestas). */
+  profiles?: readonly VolumeProfileSpec[]
+  /** Ajustes globales del perfil (filas, modo, value area, estilo). */
+  profileSettings?: VolumeProfileSettings
+  /** Modo "añadir rango" armado por el panel de indicadores. */
+  drawing?: boolean
+  /** Al cerrar un rango (o cancelar) devuelve la lista completa de perfiles. */
+  onProfilesChange?: (profiles: VolumeProfileSpec[]) => void
+  /** Al completar/cancelar el dibujo, con `false` (desarma el modo). */
+  onDrawingChange?: (drawing: boolean) => void
 }
 
 /**
- * Gráfico de velas con volumen e indicadores: solo pinta lo que expone su
- * ventana y le devuelve el rango visible (`setVisibleRange`). El zoom no se
- * recalcula al cambiar de indicador; con datos nuevos reaplica el rango de la
- * ventana (y sin rango decidido, `fitContent`).
+ * Gráfico de velas con volumen, indicadores y perfiles FRVP: solo pinta lo que
+ * expone su ventana y le devuelve el rango visible (`setVisibleRange`). El
+ * viewport solo lo aplican el montaje y los cambios de rango de la ventana: los
+ * datos nuevos no lo tocan, y el rango que reporta el propio chart ya está
+ * aplicado (se conservan la escala y el hueco al panear hacia el futuro).
  */
-export function CandleChart({ window: store }: CandleChartProps) {
+export function CandleChart({
+  window: store,
+  profiles = [],
+  profileSettings = DEFAULT_VOLUME_PROFILE_SETTINGS,
+  drawing = false,
+  onProfilesChange,
+  onDrawingChange,
+}: CandleChartProps) {
   const win = useSyncExternalStore(store.subscribe, store.getSnapshot)
   const candles = win.candles
   const lines = win.lines
@@ -44,15 +76,64 @@ export function CandleChart({ window: store }: CandleChartProps) {
   const volumeSeriesRef = useRef<ISeriesApi<'Histogram'> | null>(null)
   const lineSeriesRef = useRef(new Map<string, ISeriesApi<'Line'>>())
   const candlesBySecondRef = useRef(new Map<number, Candle>())
-  /** Último rango aplicado al chart: suprime el eco `setData` → evento de rango. */
+  const candlesRef = useRef(candles)
+  const profilePrimitiveRef = useRef<VolumeProfilePrimitive | null>(null)
+  /** Rango que el chart ya muestra (el aplicado o el que él mismo reporta). */
   const viewportRef = useRef<TimeRange | null>(null)
+  /** Estado de la máquina de dibujo (los handlers se registran una vez). */
+  const drawingStateRef = useRef<DrawingState>({ phase: 'idle' })
+  /** Últimos props para los handlers del chart (registrados al montar). */
+  const drawPropsRef = useRef({ profiles, drawing, onProfilesChange, onDrawingChange })
   const [hovered, setHovered] = useState<Candle | null>(null)
 
-  const applyViewport = (range: TimeRange, force: boolean) => {
+  // Render de los perfiles: función pura de las velas expuestas + specs + ajustes
+  // (sin memoria: recortar directamente equivale a calcular completo y recortar).
+  const renders = useMemo(
+    () =>
+      profiles
+        .map((spec) => buildProfileRender(candles, spec, profileSettings))
+        .filter((render): render is ProfileRender => render !== null),
+    [candles, profiles, profileSettings],
+  )
+
+  useEffect(() => {
+    drawPropsRef.current = { profiles, drawing, onProfilesChange, onDrawingChange }
+  })
+
+  useEffect(() => {
+    profilePrimitiveRef.current?.setRenders(renders)
+  }, [renders])
+
+  useEffect(() => {
+    if (drawing) return
+    drawingStateRef.current = { phase: 'idle' }
+    profilePrimitiveRef.current?.setDraft(null)
+  }, [drawing])
+
+  useEffect(() => {
+    if (!drawing) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      drawingStateRef.current = { phase: 'idle' }
+      profilePrimitiveRef.current?.setDraft(null)
+      drawPropsRef.current.onDrawingChange?.(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [drawing])
+
+  /**
+   * Aplica el rango de la ventana al chart. No actúa si ya es equivalente a lo
+   * que el chart muestra: el rango que emite el propio chart (con `to` recortado
+   * a la última vela) queda marcado como aplicado para no re-afirmarlo —
+   * reafirmarlo cerraría el hueco y recalcularía la escala (`barSpacing`).
+   */
+  const applyViewport = (range: TimeRange) => {
     const chart = chartRef.current
-    if (chart === null) return
+    // Sin datos no hay viewport que fijar (ni que marcar como aplicado).
+    if (chart === null || candles.length === 0) return
     const applied = viewportRef.current
-    if (!force && applied !== null && equivalentRanges(range, applied)) return
+    if (applied !== null && equivalentRanges(range, applied)) return
     viewportRef.current = range
     if (range.from !== undefined && range.to !== undefined) {
       chart.timeScale().setVisibleRange({
@@ -104,17 +185,50 @@ export function CandleChart({ window: store }: CandleChartProps) {
     })
     volumeSeries.priceScale().applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } })
 
+    const profilePrimitive = new VolumeProfilePrimitive()
+    candleSeries.attachPrimitive(profilePrimitive)
+    // El effect de renders corre antes que este al montar: siembra el primitive.
+    profilePrimitive.setRenders(renders)
+
     chartRef.current = chart
     candleSeriesRef.current = candleSeries
     volumeSeriesRef.current = volumeSeries
+    profilePrimitiveRef.current = profilePrimitive
 
     chart.subscribeCrosshairMove((param) => {
       const time = param.time
       if (typeof time !== 'number') {
         setHovered(null)
+      } else {
+        setHovered(candlesBySecondRef.current.get(time) ?? null)
+      }
+
+      const state = drawingStateRef.current
+      if (!drawPropsRef.current.drawing || state.phase !== 'anchored' || typeof time !== 'number') {
+        profilePrimitive.setDraft(null)
         return
       }
-      setHovered(candlesBySecondRef.current.get(time) ?? null)
+      const snapped = snapToCandle(candlesRef.current, time * 1000)
+      profilePrimitive.setDraft(snapped === null ? null : { from: state.from, to: snapped })
+    })
+
+    // Modo "añadir rango": primer clic ancla, segundo cierra el rango (snapeado a vela).
+    chart.subscribeClick((param) => {
+      if (!drawPropsRef.current.drawing || typeof param.time !== 'number') return
+      const snapped = snapToCandle(candlesRef.current, param.time * 1000)
+      if (snapped === null) return
+
+      const outcome = nextDrawing(drawingStateRef.current, { kind: 'click', time: snapped })
+      drawingStateRef.current = outcome.state
+      if (outcome.committed === undefined) return
+
+      const { from, to } = outcome.committed
+      drawPropsRef.current.onProfilesChange?.([
+        ...drawPropsRef.current.profiles,
+        { id: nextProfileId(), from, to },
+      ])
+      drawPropsRef.current.onDrawingChange?.(false)
+      profilePrimitive.setDraft(null)
     })
 
     // El viewport del chart escribe la ventana (zoom persistente por pestaña).
@@ -123,6 +237,10 @@ export function CandleChart({ window: store }: CandleChartProps) {
       const from = typeof visible.from === 'number' ? visible.from * 1000 : null
       const to = typeof visible.to === 'number' ? visible.to * 1000 : null
       if (from === null || to === null) return
+      // El chart es la autoridad sobre lo que muestra: queda marcado como
+      // aplicado para no re-afirmarlo — su `to` viene recortado a la última
+      // vela y re-aplicarlo cerraría el hueco y recalcularía la escala.
+      viewportRef.current = { from, to }
       store.setVisibleRange({ from, to })
     })
 
@@ -131,6 +249,7 @@ export function CandleChart({ window: store }: CandleChartProps) {
       chartRef.current = null
       candleSeriesRef.current = null
       volumeSeriesRef.current = null
+      profilePrimitiveRef.current = null
       lineSeriesRef.current.clear()
       candlesBySecondRef.current.clear()
     }
@@ -140,6 +259,7 @@ export function CandleChart({ window: store }: CandleChartProps) {
     candlesBySecondRef.current = new Map(
       candles.map((candle) => [toChartTime(candle.time), candle]),
     )
+    candlesRef.current = candles
 
     const chart = chartRef.current
     const candleSeries = candleSeriesRef.current
@@ -150,11 +270,12 @@ export function CandleChart({ window: store }: CandleChartProps) {
     candleSeries.applyOptions({ priceFormat: { type: 'price', ...priceFormatFor(lastClose) } })
     candleSeries.setData(toCandlestickData(candles))
     volumeSeries.setData(toVolumeData(candles))
-    applyViewport(win.range, true)
+    // Datos nuevos: el viewport no se toca (la librería conserva el rango lógico).
+    applyViewport(win.range)
   }, [candles])
 
   useEffect(() => {
-    applyViewport(win.range, false)
+    applyViewport(win.range)
   }, [win.range])
 
   useEffect(() => {

@@ -614,6 +614,38 @@ describe('App', () => {
       expect(chartMock.timeScaleMock.setVisibleRange.mock.calls.length).toBe(zoomed)
       expect(chartMock.timeScaleMock.fitContent.mock.calls.length).toBe(fitBefore)
     })
+
+    it('panear hacia el futuro no recorta el hueco ni cambia la escala', () => {
+      seedCandles() // 9 velas: la última en el índice 8
+      renderApp()
+      const handler = rangeHandler()
+      const fitBefore = chartMock.timeScaleMock.fitContent.mock.calls.length
+      const appliedBefore = chartMock.timeScaleMock.setVisibleRange.mock.calls.length
+
+      // El chart reporta `to` recortado a la última vela, pero su viewport real
+      // sigue con hueco a la derecha: la ventana lo adopta sin re-aplicarlo.
+      act(() => handler(visibleRange(3, 8)))
+
+      expect(chartMock.timeScaleMock.setVisibleRange.mock.calls.length).toBe(appliedBefore)
+      expect(chartMock.timeScaleMock.fitContent.mock.calls.length).toBe(fitBefore)
+    })
+
+    it('recargar datos con la ventana posicionada no vuelve a aplicar el viewport', async () => {
+      seedCandles()
+      renderApp()
+      const handler = rangeHandler()
+
+      act(() => handler(visibleRange(2, 5)))
+      const applied = chartMock.timeScaleMock.setVisibleRange.mock.calls.length
+      const fitBefore = chartMock.timeScaleMock.fitContent.mock.calls.length
+
+      // Descarga manual: las velas cambian de identidad, el rango no.
+      fireEvent.click(screen.getByRole('button', { name: 'Descargar velas' }))
+      await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('descargadas'))
+
+      expect(chartMock.timeScaleMock.setVisibleRange.mock.calls.length).toBe(applied)
+      expect(chartMock.timeScaleMock.fitContent.mock.calls.length).toBe(fitBefore)
+    })
   })
 
   describe('auto-fetch de la ventana (T4)', () => {
@@ -714,6 +746,34 @@ describe('App', () => {
 
       expect(screen.queryByTestId('storage-warning')).not.toBeInTheDocument()
       expect(screen.getByTestId('strategy-list')).toHaveTextContent('sma-cross@1')
+    })
+  })
+
+  describe('Fixed Range Volume Profile', () => {
+    it('flujo completo: armar desde el panel, dos clics en el chart y el rango en la lista', () => {
+      seedCandles()
+      renderApp()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Añadir rango' }))
+
+      const click = chartMock.subscribeClick.mock.calls[0]?.[0] as (param: {
+        time?: number
+      }) => void
+      expect(click).toBeDefined()
+
+      // Primer clic ancla (vela 0) y segundo cierra (vela 1): rango en ms UTC.
+      act(() => click({ time: 1_700_000_000 }))
+      act(() => click({ time: 1_700_003_600 }))
+
+      expect(screen.getByTestId('profile-list')).toHaveTextContent(
+        '2023-11-14 22:13 → 2023-11-14 23:13',
+      )
+      // El modo queda desarmado tras cerrar el rango.
+      expect(screen.getByRole('button', { name: 'Añadir rango' })).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Borrar rango' }))
+      expect(screen.queryByTestId('profile-list')).not.toBeInTheDocument()
+      expect(screen.getByText('Sin rangos dibujados.')).toBeInTheDocument()
     })
   })
 })

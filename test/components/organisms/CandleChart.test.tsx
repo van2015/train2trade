@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen } from '@testing-library/react'
 import { Candle } from '@/domain/candles/candle'
 import { CandleChart } from '@/components/organisms/CandleChart'
+import { VolumeProfilePrimitive } from '@/components/utils/volumeProfilePrimitive'
 import { createChart } from 'lightweight-charts'
 import type { ChartLine } from '@/components/utils/chartData'
 import { chartWindowStub } from '../../support/windows'
@@ -279,6 +280,144 @@ describe('CandleChart', () => {
       // Sin datos visibles (null) → no hay rango que comunicar.
       act(() => handler(null))
       expect(setVisibleRange).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('Fixed Range Volume Profile', () => {
+    const candles = [candle(1_000), candle(2_000), candle(3_000)]
+
+    function clickHandler(): (param: { time?: number }) => void {
+      return chartMock.subscribeClick.mock.calls[0]?.[0] as never
+    }
+
+    function crosshairHandler(): (param: { time?: number }) => void {
+      return chartMock.subscribeCrosshairMove.mock.calls[0]?.[0] as never
+    }
+
+    function attachedPrimitive(): VolumeProfilePrimitive {
+      return seriesMock.created[0]?.attachPrimitive.mock.calls[0]?.[0] as VolumeProfilePrimitive
+    }
+
+    it('adjunta el primitive de perfiles a la serie de velas', () => {
+      render(<CandleChart window={chartWindowStub({ candles })} />)
+
+      expect(seriesMock.created[0]?.attachPrimitive).toHaveBeenCalledTimes(1)
+      expect(attachedPrimitive()).toBeInstanceOf(VolumeProfilePrimitive)
+    })
+
+    it('un perfil cuyo rango no tiene velas no se pinta (no lanza)', () => {
+      const { rerender } = render(
+        <CandleChart
+          window={chartWindowStub({ candles })}
+          profiles={[{ id: 'vp1', from: 50_000, to: 60_000 }]}
+        />,
+      )
+      expect(attachedPrimitive().paneViews()[0]?.renderer()).toBeNull()
+
+      rerender(
+        <CandleChart
+          window={chartWindowStub({ candles })}
+          profiles={[{ id: 'vp1', from: 1_000, to: 3_000 }]}
+        />,
+      )
+      expect(attachedPrimitive().paneViews()[0]?.renderer()).not.toBeNull()
+    })
+
+    it('el primer clic ancla y el segundo cierra el rango normalizado, y desarma', () => {
+      const onProfilesChange = vi.fn()
+      const onDrawingChange = vi.fn()
+      render(
+        <CandleChart
+          window={chartWindowStub({ candles })}
+          drawing
+          onProfilesChange={onProfilesChange}
+          onDrawingChange={onDrawingChange}
+        />,
+      )
+
+      act(() => clickHandler()({ time: 3 }))
+      expect(onProfilesChange).not.toHaveBeenCalled()
+
+      // Segundo clic hacia atrás → rango normalizado from <= to.
+      act(() => clickHandler()({ time: 1 }))
+      expect(onProfilesChange).toHaveBeenCalledTimes(1)
+      expect(onProfilesChange).toHaveBeenCalledWith([
+        { id: expect.stringMatching(/^vp\d+$/), from: 1_000, to: 3_000 },
+      ])
+      expect(onDrawingChange).toHaveBeenCalledWith(false)
+    })
+
+    it('sin modo dibujo los clics no crean perfiles', () => {
+      const onProfilesChange = vi.fn()
+      render(
+        <CandleChart window={chartWindowStub({ candles })} onProfilesChange={onProfilesChange} />,
+      )
+
+      act(() => clickHandler()({ time: 1 }))
+      act(() => clickHandler()({ time: 3 }))
+
+      expect(onProfilesChange).not.toHaveBeenCalled()
+    })
+
+    it('con el ancla puesta el crosshair dibuja la caja de previsualización', () => {
+      render(
+        <CandleChart window={chartWindowStub({ candles })} drawing onProfilesChange={vi.fn()} />,
+      )
+      const primitive = attachedPrimitive()
+      const setDraft = vi.spyOn(primitive, 'setDraft')
+
+      act(() => clickHandler()({ time: 1 }))
+      act(() => crosshairHandler()({ time: 3 }))
+      expect(setDraft).toHaveBeenLastCalledWith({ from: 1_000, to: 3_000 })
+
+      act(() => crosshairHandler()({ time: undefined }))
+      expect(setDraft).toHaveBeenLastCalledWith(null)
+    })
+
+    it('Escape cancela el ancla y desarma el modo', () => {
+      const onDrawingChange = vi.fn()
+      render(
+        <CandleChart
+          window={chartWindowStub({ candles })}
+          drawing
+          onProfilesChange={vi.fn()}
+          onDrawingChange={onDrawingChange}
+        />,
+      )
+
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+      })
+
+      expect(onDrawingChange).toHaveBeenCalledWith(false)
+    })
+
+    it('al desarmar y re-armar, el primer clic vuelve a anclar (estado limpio)', () => {
+      const onProfilesChange = vi.fn()
+      const { rerender } = render(
+        <CandleChart
+          window={chartWindowStub({ candles })}
+          drawing
+          onProfilesChange={onProfilesChange}
+        />,
+      )
+      const click = clickHandler()
+      act(() => click({ time: 1 })) // ancla sin cerrar
+
+      rerender(
+        <CandleChart window={chartWindowStub({ candles })} onProfilesChange={onProfilesChange} />,
+      )
+      rerender(
+        <CandleChart
+          window={chartWindowStub({ candles })}
+          drawing
+          onProfilesChange={onProfilesChange}
+        />,
+      )
+      act(() => click({ time: 3 }))
+
+      // Sin el reset, el ancla de 1_000 seguiría viva y este clic cerraría el rango.
+      expect(onProfilesChange).not.toHaveBeenCalled()
     })
   })
 })

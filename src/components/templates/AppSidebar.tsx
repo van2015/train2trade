@@ -70,7 +70,16 @@ function DataSection({
         onError={data.onError}
       />
 
-      <IndicatorPanel settings={data.settings} onChange={data.onSettingsChange} />
+      <IndicatorPanel
+        settings={data.settings}
+        onChange={data.onSettingsChange}
+        profiles={data.profiles}
+        profileSettings={data.profileSettings}
+        drawing={data.drawing}
+        onProfilesChange={data.onProfilesChange}
+        onProfileSettingsChange={data.onProfileSettingsChange}
+        onDrawingChange={data.onDrawingChange}
+      />
     </SidebarSection>
   )
 }

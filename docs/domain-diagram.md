@@ -3,9 +3,10 @@
 > Diagramas Mermaid de `src/` (`domain/` + `storage/`) — fuente de verdad de la estructura del
 > código. Cubre el estado actual tras las **Fases 3 (Ejecución simulada), 4 (Backtesting),
 > 5 (Simulación interactiva) y 6 (Experimentación avanzada)**, el **plan de editor de
-> estrategias + test-forward interactivo** (2026-11-14) y la **tanda de refactors del dominio**
+> estrategias + test-forward interactivo** (2026-11-14), la **tanda de refactors del dominio**
 > (2026-11-16: split de `spec/`, `Trade`/`RecordingBroker` → `execution/`, primitiva de envío
-> compartida). Requisitos: [`architecture.md`](./architecture.md).
+> compartida) y el **Fixed Range Volume Profile** (2026-11-27: paquete `volumeProfile/`).
+> Requisitos: [`architecture.md`](./architecture.md).
 >
 > ⚠️ **Este documento debe actualizarse siempre que cambie el código que representa**: añadir o
 > mover paquetes/clases, crear o eliminar errores, o cambiar dependencias entre paquetes. Ver
@@ -22,7 +23,7 @@
 ## 1. Diagrama de paquetes
 
 Mermaid no incluye `packageDiagram` (es de PlantUML); se representa con `flowchart TB` + `subgraph`:
-raíz `src/domain/` — **11 subcarpetas + 3 módulos raíz** (`errors.ts`, `numbers.ts`, `guards.ts`) →
+raíz `src/domain/` — **12 subcarpetas + 3 módulos raíz** (`errors.ts`, `numbers.ts`, `guards.ts`) →
 tipos de cada paquete — y `src/storage/` (adaptador de persistencia).
 
 ```mermaid
@@ -31,7 +32,7 @@ flowchart TB
 
     subgraph errors["errors.ts (raíz)"]
         DomainError["DomainError (abstracto)"]
-        DomainErrors["27 errores Invalid*Error / *Error"]
+        DomainErrors["29 errores Invalid*Error / *Error"]
     end
 
     subgraph numbers["numbers.ts (raíz, hoja)"]
@@ -60,6 +61,12 @@ flowchart TB
         Rsi["Rsi"]
         LowestLow["LowestLow"]
         Constant["Constant"]
+    end
+
+    subgraph volumeProfile["volumeProfile/"]
+        VolumeProfileT["VolumeProfile / ProfileRow"]
+        BuildVolumeProfile["buildVolumeProfile()"]
+        ValueArea["computeValueArea() / ValueAreaBounds"]
     end
 
     subgraph strategies["strategies/"]
@@ -163,6 +170,7 @@ flowchart TB
     Domain --> candles
     Domain --> instruments
     Domain --> indicators
+    Domain --> volumeProfile
     Domain --> strategies
     Domain --> execution
     Domain --> portfolio
@@ -178,6 +186,8 @@ flowchart TB
     instruments -.-> errors
     indicators -.-> candles
     indicators -.-> errors
+    volumeProfile -.-> candles
+    volumeProfile -.-> errors
     strategies -.-> candles
     strategies -.-> indicators
     strategies -.-> errors
@@ -224,8 +234,8 @@ flowchart TB
 - **Sólida** `──►` = pertenencia (raíz `src/domain/` o `src/storage/` → paquete).
 - **Discontinua** `- -►` = dependencia de importación (paquete → paquete del que importa).
 - Capas que emergen de arriba abajo: `replay`/`testforward` → `trading` → `strategies`/`portfolio` →
-  `execution`/`indicators` → `candles`/`instruments`/`time` → `errors`, `numbers` y `guards` (tres
-  hojas raíz, abajo del todo); `storage` es la capa de adaptadores por encima de
+  `execution`/`indicators`/`volumeProfile` → `candles`/`instruments`/`time` → `errors`, `numbers` y
+  `guards` (tres hojas raíz, abajo del todo); `storage` es la capa de adaptadores por encima de
   `candles`/`instruments`/`execution`/`strategies`/`backtest`.
 - **Sin ciclos**: `execution` **no** importa de `portfolio` gracias al puerto
   `Account` (`src/domain/execution/account.ts`): `HistoricalBroker` depende de la interfaz y
@@ -245,23 +255,24 @@ flowchart TB
 
 ### Detalle de las dependencias (las mismas flechas discontinuas del diagrama)
 
-| Paquete       | Importa de                                                                            | Nota                                                                                                                                                              |
-| ------------- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `errors`      | —                                                                                     | raíz de la jerarquía de errores                                                                                                                                   |
-| `numbers`     | —                                                                                     | hoja: `isUnitFraction` compartida sin invertir dependencias                                                                                                       |
-| `guards`      | —                                                                                     | hoja: predicados de forma (`isRecord`, `isFiniteNumber`, `isPositiveNumber`) compartidos                                                                          |
-| `candles`     | `errors`                                                                              |                                                                                                                                                                   |
-| `instruments` | `errors`                                                                              |                                                                                                                                                                   |
-| `indicators`  | `candles`, `errors`                                                                   | `Sma`/`Ema`/`Rsi`/`LowestLow`/`Constant`                                                                                                                          |
-| `strategies`  | `candles`, `indicators`, `errors`, `numbers`, `guards`                                | incluye `spec/` (tipos + validate + build + aliases) y `priceExpr.ts`                                                                                             |
-| `execution`   | `candles`, `errors`                                                                   | usa el puerto `Account` (sin dependencia de `portfolio`); contiene `Trade` y `RecordingBroker`                                                                    |
-| `portfolio`   | `execution`, `errors`, `numbers`                                                      | `Position`/`Fill`/`OrderSide` de `execution`                                                                                                                      |
-| `trading`     | `candles`, `strategies`, `execution`, `portfolio`, `time`, `errors`                   | `StrategyRunner` + `TradingSession` (motor común vela a vela, §7) + `logFormat`                                                                                   |
-| `time`        | `errors`                                                                              | tiempo de simulación (§12A)                                                                                                                                       |
-| `backtest`    | `candles`, `strategies`, `execution`, `instruments`, `portfolio`, `trading`, `errors` | motor + `Experiment` (§7/§9); consume `TradingSession` en `runBacktest`                                                                                           |
-| `replay`      | `trading`, `execution`, `candles`, `numbers`, `errors`                                | replay interactivo (§7B): envuelve `TradingSession` con `RecordingBroker`                                                                                         |
-| `testforward` | `trading`, `strategies`, `execution`, `candles`, `errors`                             | test-forward interactivo (§2): envuelve `TradingSession` con `TestForwardBroker`                                                                                  |
-| `storage`     | `candles`, `instruments`, `execution`, `strategies`, `backtest`, `errors`, `guards`   | adaptadores con `Storage` inyectado: `CandleRepository`, `ExperimentRepository`, `StrategyRepository` + `store.ts` (claves por prefijo y parseo JSON compartidos) |
+| Paquete         | Importa de                                                                            | Nota                                                                                                                                                               |
+| --------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `errors`        | —                                                                                     | raíz de la jerarquía de errores                                                                                                                                    |
+| `numbers`       | —                                                                                     | hoja: `isUnitFraction` compartida sin invertir dependencias                                                                                                        |
+| `guards`        | —                                                                                     | hoja: predicados de forma (`isRecord`, `isFiniteNumber`, `isPositiveNumber`) compartidos                                                                           |
+| `candles`       | `errors`                                                                              |                                                                                                                                                                    |
+| `instruments`   | `errors`                                                                              |                                                                                                                                                                    |
+| `indicators`    | `candles`, `errors`                                                                   | `Sma`/`Ema`/`Rsi`/`LowestLow`/`Constant`                                                                                                                           |
+| `volumeProfile` | `candles`, `errors`                                                                   | Fixed Range Volume Profile: `buildVolumeProfile` (reparto por filas) + `computeValueArea` (value area de TV); **no** implementa `Indicator` (no es serie por vela) |
+| `strategies`    | `candles`, `indicators`, `errors`, `numbers`, `guards`                                | incluye `spec/` (tipos + validate + build + aliases) y `priceExpr.ts`                                                                                              |
+| `execution`     | `candles`, `errors`                                                                   | usa el puerto `Account` (sin dependencia de `portfolio`); contiene `Trade` y `RecordingBroker`                                                                     |
+| `portfolio`     | `execution`, `errors`, `numbers`                                                      | `Position`/`Fill`/`OrderSide` de `execution`                                                                                                                       |
+| `trading`       | `candles`, `strategies`, `execution`, `portfolio`, `time`, `errors`                   | `StrategyRunner` + `TradingSession` (motor común vela a vela, §7) + `logFormat`                                                                                    |
+| `time`          | `errors`                                                                              | tiempo de simulación (§12A)                                                                                                                                        |
+| `backtest`      | `candles`, `strategies`, `execution`, `instruments`, `portfolio`, `trading`, `errors` | motor + `Experiment` (§7/§9); consume `TradingSession` en `runBacktest`                                                                                            |
+| `replay`        | `trading`, `execution`, `candles`, `numbers`, `errors`                                | replay interactivo (§7B): envuelve `TradingSession` con `RecordingBroker`                                                                                          |
+| `testforward`   | `trading`, `strategies`, `execution`, `candles`, `errors`                             | test-forward interactivo (§2): envuelve `TradingSession` con `TestForwardBroker`                                                                                   |
+| `storage`       | `candles`, `instruments`, `execution`, `strategies`, `backtest`, `errors`, `guards`   | adaptadores con `Storage` inyectado: `CandleRepository`, `ExperimentRepository`, `StrategyRepository` + `store.ts` (claves por prefijo y parseo JSON compartidos)  |
 
 > El ciclo histórico `execution ↔ portfolio` se resolvió con el puerto `Account`
 > (`src/domain/execution/account.ts`): `HistoricalBroker` depende de la interfaz y `Portfolio` la
@@ -343,6 +354,46 @@ classDiagram
         class Constant {
             +value: number
             +calculate(candles: Candle[]) IndicatorValue[]
+        }
+    }
+
+    namespace volumeProfile {
+        class VolumeProfileParams {
+            <<interface>>
+            +from: number
+            +to: number
+            +rows: number
+            +valueAreaPct: number
+        }
+        class ProfileRow {
+            +priceFrom: number
+            +priceTo: number
+            +volume: number
+            +upVolume: number
+            +downVolume: number
+        }
+        class VolumeProfile {
+            <<interface>>
+            +rows: ProfileRow[]
+            +totalVolume: number
+            +minPrice: number
+            +maxPrice: number
+            +poc: number
+            +vah: number
+            +val: number
+            +candleCount: number
+        }
+        class buildVolumeProfile {
+            <<function>>
+            +buildVolumeProfile(candles, params) VolumeProfile
+        }
+        class ValueAreaBounds {
+            +top: number
+            +bottom: number
+        }
+        class computeValueArea {
+            <<function>>
+            +computeValueArea(volumes, valueAreaPct) ValueAreaBounds
         }
     }
 
@@ -1023,6 +1074,9 @@ classDiagram
     %% ---- composición por subsistema ----
     MarketContext --> Candle : velas visibles
     MarketContext --> OperationLevels : niveles entry sl tp
+    VolumeProfile --> ProfileRow : filas del histograma
+    buildVolumeProfile ..> VolumeProfile : produce
+    computeValueArea ..> ValueAreaBounds : limites de la value area
     Logical --> Rule : AND / OR
     Not --> Rule : negada
     Signal --> Rule : condición
@@ -1093,7 +1147,7 @@ classDiagram
 
 ## 3. Jerarquía de errores
 
-Hay **27 clases de error en `src/domain/`**, todas extienden `DomainError`
+Hay **29 clases de error en `src/domain/`**, todas extienden `DomainError`
 (`src/domain/errors.ts`), fijan `this.name` y formatean el mensaje con
 `invalidMessage(prefix, reason, raw)` (`"… (recibido: <valor>)"`). Dos errores adicionales extienden
 `DomainError` pero viven **fuera** del dominio y se muestran aparte.
@@ -1133,6 +1187,9 @@ classDiagram
     class MetricsError
     class OptimizationError
     class RobustnessError
+    class InvalidRowsError
+    class InvalidValueAreaPctError
+    class InvalidProfileRangeError
 
     class MarketDataError
     class CorruptedStorageError
@@ -1163,25 +1220,29 @@ classDiagram
     DomainError <|-- MetricsError
     DomainError <|-- OptimizationError
     DomainError <|-- RobustnessError
+    DomainError <|-- InvalidRowsError
+    DomainError <|-- InvalidValueAreaPctError
+    DomainError <|-- InvalidProfileRangeError
     DomainError <|-- MarketDataError
     DomainError <|-- CorruptedStorageError
 ```
 
-Los 27 del dominio, por paquete:
+Los 29 del dominio, por paquete:
 
-| Paquete       | Errores                                                                                                            |
-| ------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `candles`     | `InvalidCandlesError`, `InvalidTimeframeError`, `InvalidCsvError`                                                  |
-| `instruments` | `InvalidInstrumentError`                                                                                           |
-| `indicators`  | `InvalidPeriodError`, `InvalidConstantError`                                                                       |
-| `strategies`  | `InvalidPriceExprError`, `MarketContextError`, `InvalidStrategyDefinitionError`, `InvalidStrategyTransitionError`  |
-| `execution`   | `InvalidOrderError`, `InvalidFillError`, `InvalidPositionError`, `InvalidExecutionModelError`, `InvalidTradeError` |
-| `portfolio`   | `InvalidPortfolioError`, `InvalidRiskError`                                                                        |
-| `trading`     | `TradingSessionError`                                                                                              |
-| `time`        | `MarketClockError`                                                                                                 |
-| `backtest`    | `BacktestError`, `ExperimentError`, `MetricsError`, `OptimizationError`, `RobustnessError`                         |
-| `replay`      | `ReplayError`                                                                                                      |
-| `testforward` | `TestForwardError`                                                                                                 |
+| Paquete         | Errores                                                                                                            |
+| --------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `candles`       | `InvalidCandlesError`, `InvalidTimeframeError`, `InvalidCsvError`                                                  |
+| `instruments`   | `InvalidInstrumentError`                                                                                           |
+| `indicators`    | `InvalidPeriodError`, `InvalidConstantError`                                                                       |
+| `volumeProfile` | `InvalidRowsError`, `InvalidValueAreaPctError`, `InvalidProfileRangeError`                                         |
+| `strategies`    | `InvalidPriceExprError`, `MarketContextError`, `InvalidStrategyDefinitionError`, `InvalidStrategyTransitionError`  |
+| `execution`     | `InvalidOrderError`, `InvalidFillError`, `InvalidPositionError`, `InvalidExecutionModelError`, `InvalidTradeError` |
+| `portfolio`     | `InvalidPortfolioError`, `InvalidRiskError`                                                                        |
+| `trading`       | `TradingSessionError`                                                                                              |
+| `time`          | `MarketClockError`                                                                                                 |
+| `backtest`      | `BacktestError`, `ExperimentError`, `MetricsError`, `OptimizationError`, `RobustnessError`                         |
+| `replay`        | `ReplayError`                                                                                                      |
+| `testforward`   | `TestForwardError`                                                                                                 |
 
 Fuera de `src/domain/`: `MarketDataError` (`src/api/marketDataProvider.ts`, fallos del proveedor de
 velas) y `CorruptedStorageError` (`src/storage/errors.ts`, payload corrupto en `Storage`; se
@@ -1273,6 +1334,8 @@ No son clases, pero viven en `src/domain/` (y, para el barrido compartido del `S
 | `guards.ts`                         | `isRecord(value)`, `isFiniteNumber(value)`, `isPositiveNumber(value)` — predicados de forma compartidos por `strategies` y `storage`                                                                      |
 | `candles/normalize.ts`              | `normalizeCandles(raw)` — deduplica y ordena                                                                                                                                                              |
 | `indicators/indicator.ts`           | `assertPeriod(period)`, `sortedByTime(candles)`                                                                                                                                                           |
+| `volumeProfile/volumeProfile.ts`    | `buildVolumeProfile(candles, params)` — histograma FRVP puro (reparto por solape + POC/value area)                                                                                                        |
+| `volumeProfile/valueArea.ts`        | `computeValueArea(volumes, valueAreaPct)`, `indexOfMax(values)` — algoritmo de value area de TradingView                                                                                                  |
 | `strategies/rules.ts`               | `resolveRef(context, ref, back)` — alias o constante                                                                                                                                                      |
 | `strategies/priceExpr.ts`           | `series(id)`, `times(a, b)`, `formatPriceExpr(expr)`, `assertPriceExpr(expr)`, `evaluatePriceExpr(expr, context)`                                                                                         |
 | `strategies/spec/types.ts`          | formas serializables: `StrategySpec`, `RuleSpec`, `IndicatorSpec`, `EntrySpec`, `TriggerSpec`, `ConditionOp`, `SeriesClass`, `SeriesClasses`, `OperationContext`, `TriggerAction`                         |
@@ -1298,7 +1361,8 @@ Tipos (alias/DTO de construcción): `CandleFields`, `TimeframeCode`, `CsvDelimit
 `StrategySpec`, `RuleSpec`, `IndicatorSpec`, `EntrySpec`, `TriggerSpec`, `TriggerAction`,
 `ConditionOp`, `SeriesClass`, `SeriesClasses`, `OperationContext`, `OperationLevels`,
 `BuiltinField`, `MarketContextData`, `StrategyDecision`, `StrategyEvent`, `StrategyTransition`,
-`Indicator`, `IndicatorValue`, `Rule`, `OrderData`, `OrderSpec`, `FillData`, `ExecutionModel`,
+`Indicator`, `IndicatorValue`, `VolumeProfile`, `ProfileRow`, `VolumeProfileParams`,
+`ValueAreaBounds`, `Rule`, `OrderData`, `OrderSpec`, `FillData`, `ExecutionModel`,
 `ExecutionModelConfig`, `Account`, `Broker`, `TradeData`, `RiskConfig`, `TradingSessionConfig`, `SessionRiskConfig`, `ConfigProblem`, `BrokerDecorator`,
 `CandleStep`, `ExecutionEvent`, `DecisionOrderRequest`, `DecisionOrderSubmission`, `BacktestConfig`,
 `BacktestResult`, `Metrics`, `MetricsInput`, `EquityPoint`,

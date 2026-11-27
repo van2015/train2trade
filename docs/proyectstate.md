@@ -3,8 +3,9 @@
 > Resumen de implementado y lo pendiente. Fuente de verdad de requisitos: [`architecture.md`](./architecture.md)
 > (arquitectura y fases) y [`refactors-no-realizados.md`](./refactors-no-realizados.md) (refactors aplazados).
 >
-> Última actualización: 2026-11-26 — `pnpm test && pnpm typecheck && pnpm format:check &&
-pnpm imports:check` en verde (**1222 tests**, 86 archivos). `pnpm build` compila sin errores.
+> Última actualización: 2026-11-27 — `pnpm test && pnpm typecheck && pnpm format:check &&
+pnpm imports:check` en verde (**1301 tests**, 91 archivos; **+77** del FRVP). `pnpm build` compila
+> sin errores.
 
 ## Qué hay
 
@@ -28,7 +29,9 @@ a los períodos de indicador + leyenda) y `StrategyPreviewChart`, que la pinta *
 Gráfico mientras el editor está abierto** (se sustituye al chart normal, ampliación 2026-11-14/15).
 Finalmente, el **arranque es tolerante a storage de estrategias corrupto** (2026-11-15): `list()`
 omite entradas ilegibles, un aviso en el sidebar permite **repararlas sin devtools** y, si no
-queda nada válido, se re-siembra la demo.
+queda nada válido, se re-siembra la demo. Y el **Fixed Range Volume Profile** (2026-11-27): rango
+dibujado con dos clics en el gráfico, histograma con POC/VAH/VAL y ajustes de TradingView (ver
+[`frvp-plan.md`](./frvp-plan.md)).
 
 ## Estructura de componentes (Atomic Design, 2026-11-18)
 
@@ -426,6 +429,32 @@ arranque sin ruta de recuperación.
   válidas visibles, Reparar retira clave y aviso, solo-corruptas → demo re-siembra). El test
   existente "JSON inválido → CorruptedStorageError (find y list)" se **dividió**: `find`
   sigue estricto, `list` ahora documenta la tolerancia (cambio de contrato deliberado).
+
+## Plan: Fixed Range Volume Profile (completa, 2026-11-27)
+
+Plan detallado: [`frvp-plan.md`](./frvp-plan.md) — T1…T6 con TDD. Decisiones cerradas con el
+usuario: **dibujable en el gráfico** (dos clics, estilo herramienta de dibujo de TradingView),
+**volumen por vela repartido uniformemente en su `high–low`** (sin datos de timeframe inferior) y
+perfiles **solo en la pestaña Gráfico**. Fuera de alcance v1: `Ticks Per Row` (no hay tick size),
+`Values` por fila, developing POC/VA, extend right y persistencia.
+
+| Módulo                                                                                                      | Archivos                                                         | Tests |
+| ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ----- |
+| `buildVolumeProfile` — reparto por solape, POC, value area de TV y errores de dominio                       | `src/domain/volumeProfile/volumeProfile.ts`, `valueArea.ts`      | 26    |
+| `buildProfileRender` — dominio → modelo de dibujo (weights por modo, líneas, estilo) + `CHART_COLORS.vp*`   | `src/components/utils/volumeProfileData.ts`                      | 10    |
+| `VolumeProfilePrimitive` — `ISeriesPrimitive` con `layoutProfile`/`layoutDraft` puros y renderer canvas     | `src/components/utils/volumeProfilePrimitive.ts`                 | 16    |
+| `profileDrawing` — máquina de dibujo (ancla/cierre), `snapToCandle`, `nextProfileId`                        | `src/components/utils/profileDrawing.ts`                         | 8     |
+| `CandleChart` — primitive adjunto a la serie de velas, `subscribeClick`/crosshair, Escape, props del perfil | `src/components/organisms/CandleChart.tsx`                       | +7    |
+| `IndicatorPanel` — sección FRVP (Añadir rango, lista con borrado, filas/%VA/modo/ancho/lado/visibilidades)  | `src/components/molecules/IndicatorPanel.tsx`                    | +9    |
+| Estado y cableado — `useMarketData` (slice), `AppSidebar`, `MainArea`, `ChartView`, estilos `.profile-*`    | `src/components/hooks/useMarketData.ts`, templates, `styles.css` | —     |
+| E2E: armar desde el panel → dos clics → rango en la lista → borrar                                          | `test/components/pages/App.test.tsx`                             | +1    |
+
+**Invariantes:** conservación de volumen (`Σ filas ≈ Σ volumen` del rango) y `up + down = volume`
+por fila; determinismo extremo a extremo (el orden de las velas de entrada es irrelevante); la
+value area se calcula **siempre** sobre volumen total; el perfil es función pura de las velas
+expuestas (sin memoria, como las líneas calculadas y recortadas); **un solo chart** (el primitive
+vive en la serie existente); el contrato `Indicator` no cambió (el FRVP no es una serie por vela,
+ver [`domain-diagram.md`](./domain-diagram.md), paquete `volumeProfile/`).
 
 ## Pendiente
 
