@@ -16,21 +16,35 @@ export const makePriceLine = () => ({
 })
 export type PriceLineMock = ReturnType<typeof makePriceLine>
 
-export const makeSeries = () => ({
-  setData: vi.fn<(data: unknown[]) => void>(),
-  applyOptions: vi.fn<(options: unknown) => void>(),
-  createPriceLine: vi.fn<(options: unknown) => PriceLineMock>(() => {
-    const line = makePriceLine()
-    seriesMock.priceLines.push(line)
-    return line
-  }),
-  removePriceLine: vi.fn<(line: unknown) => void>(),
-  priceScale: vi.fn(() => ({ applyOptions: vi.fn() })),
-  attachPrimitive: vi.fn<(primitive: unknown) => void>(),
-  detachPrimitive: vi.fn<(primitive: unknown) => void>(),
-  priceToCoordinate: vi.fn<(price: number) => number | null>(() => null),
-  coordinateToPrice: vi.fn<(coordinate: number) => number | null>(() => null),
-})
+export const makeSeries = () => {
+  const series = {
+    setData: vi.fn<(data: unknown[]) => void>(),
+    applyOptions: vi.fn<(options: unknown) => void>(),
+    createPriceLine: vi.fn<(options: unknown) => PriceLineMock>(() => {
+      const line = makePriceLine()
+      seriesMock.priceLines.push(line)
+      return line
+    }),
+    removePriceLine: vi.fn<(line: unknown) => void>(),
+    priceScale: vi.fn(() => ({ applyOptions: vi.fn() })),
+    priceToCoordinate: vi.fn<(price: number) => number | null>(() => null),
+    coordinateToPrice: vi.fn<(coordinate: number) => number | null>(() => null),
+    attachPrimitive: vi.fn<(primitive: unknown) => void>(),
+    detachPrimitive: vi.fn<(primitive: unknown) => void>(),
+  }
+
+  // Como en la librería: adjuntar entrega el contexto (chart/series/requestUpdate).
+  series.attachPrimitive.mockImplementation((primitive) => {
+    const target = primitive as { attached?: (param: unknown) => void }
+    target.attached?.({ chart: chartMock, series, requestUpdate: vi.fn() })
+  })
+  series.detachPrimitive.mockImplementation((primitive) => {
+    const target = primitive as { detached?: () => void }
+    target.detached?.()
+  })
+
+  return series
+}
 export type SeriesMock = ReturnType<typeof makeSeries>
 
 /** Series creadas por `chart.addSeries`, en orden. */

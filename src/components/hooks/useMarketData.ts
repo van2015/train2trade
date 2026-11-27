@@ -6,6 +6,7 @@ import {
   type VolumeProfileSettings,
   type VolumeProfileSpec,
 } from '@/components/utils/volumeProfileData'
+import { DEFAULT_BOX_STYLE, type BoxStyle, type ChartBox } from '@/components/utils/boxDrawing'
 import { describeError } from '@/domain/errors'
 import { Candle } from '@/domain/candles/candle'
 import { Timeframe } from '@/domain/candles/timeframe'
@@ -49,6 +50,14 @@ export interface MarketDataSlice {
   profileSettings: VolumeProfileSettings
   /** Modo "añadir rango" armado desde el panel. */
   drawing: boolean
+  /** Cajas dibujadas sobre el chart (estilo TV; en memoria, pestaña Gráfico). */
+  boxes: readonly ChartBox[]
+  /** Estilo por defecto de las cajas nuevas (cada caja ya colocada lleva el suyo). */
+  boxStyle: BoxStyle
+  /** Modo "añadir caja" armado desde el panel. */
+  boxTool: boolean
+  /** Caja seleccionada: para mostrar su estilo y poder borrarla. */
+  selectedBoxId: string | null
   busy: boolean
   status: Status
   /** Lo que necesitan las ventanas para exponer datos y rellenar huecos. */
@@ -59,6 +68,10 @@ export interface MarketDataSlice {
   onProfilesChange: (profiles: VolumeProfileSpec[]) => void
   onProfileSettingsChange: (settings: VolumeProfileSettings) => void
   onDrawingChange: (drawing: boolean) => void
+  onBoxesChange: (boxes: ChartBox[]) => void
+  onBoxStyleChange: (style: BoxStyle) => void
+  onBoxToolChange: (armed: boolean) => void
+  onSelectedBoxChange: (id: string | null) => void
   onFetch: (range: TimeRange | undefined) => Promise<void>
   onImport: (candles: readonly Candle[]) => void
   /** Error de un panel (p. ej. el importador CSV) → mensaje en el sidebar. */
@@ -82,6 +95,10 @@ export function useMarketData({ repository, provider }: UseMarketDataOptions): M
     DEFAULT_VOLUME_PROFILE_SETTINGS,
   )
   const [drawing, setDrawing] = useState(false)
+  const [boxTool, setBoxTool] = useState(false)
+  const [boxes, setBoxes] = useState<readonly ChartBox[]>([])
+  const [boxStyle, setBoxStyle] = useState<BoxStyle>(DEFAULT_BOX_STYLE)
+  const [selectedBoxId, setSelectedBoxId] = useState<string | null>(null)
   const [status, setStatus] = useState<Status>(null)
   const [busy, setBusy] = useState(false)
   /** Cambia en cada `reload()` (guardar/importar): fuerza releer el repositorio. */
@@ -161,6 +178,32 @@ export function useMarketData({ repository, provider }: UseMarketDataOptions): M
     [instrument, timeframe, candles, settings, repository, provider, reload],
   )
 
+  /**
+   * Armar un modo de dibujo desarma el otro y deselecciona: solo puede haber un
+   * clic activo en el chart (el modo armado tiene prioridad sobre la selección).
+   */
+  const onDrawingChange = (armed: boolean) => {
+    setDrawing(armed)
+    if (!armed) return
+    setBoxTool(false)
+    setSelectedBoxId(null)
+  }
+
+  const onBoxToolChange = (armed: boolean) => {
+    setBoxTool(armed)
+    if (!armed) return
+    setDrawing(false)
+    setSelectedBoxId(null)
+  }
+
+  /** Si la lista nueva ya no contiene la caja seleccionada, queda deseleccionada. */
+  const onBoxesChange = (next: ChartBox[]) => {
+    setBoxes(next)
+    setSelectedBoxId((current) =>
+      current !== null && !next.some((box) => box.id === current) ? null : current,
+    )
+  }
+
   return {
     instrument,
     timeframe,
@@ -170,6 +213,10 @@ export function useMarketData({ repository, provider }: UseMarketDataOptions): M
     profiles,
     profileSettings,
     drawing,
+    boxes,
+    boxStyle,
+    boxTool,
+    selectedBoxId,
     busy,
     status,
     source,
@@ -178,7 +225,11 @@ export function useMarketData({ repository, provider }: UseMarketDataOptions): M
     onSettingsChange: setSettings,
     onProfilesChange: setProfiles,
     onProfileSettingsChange: setProfileSettings,
-    onDrawingChange: setDrawing,
+    onDrawingChange,
+    onBoxesChange,
+    onBoxStyleChange: setBoxStyle,
+    onBoxToolChange,
+    onSelectedBoxChange: setSelectedBoxId,
     onFetch,
     onImport,
     onError,

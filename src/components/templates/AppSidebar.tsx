@@ -76,9 +76,17 @@ function DataSection({
         profiles={data.profiles}
         profileSettings={data.profileSettings}
         drawing={data.drawing}
+        boxes={data.boxes}
+        boxStyle={data.boxStyle}
+        boxTool={data.boxTool}
+        selectedBoxId={data.selectedBoxId}
         onProfilesChange={data.onProfilesChange}
         onProfileSettingsChange={data.onProfileSettingsChange}
         onDrawingChange={data.onDrawingChange}
+        onBoxesChange={data.onBoxesChange}
+        onBoxStyleChange={data.onBoxStyleChange}
+        onBoxToolChange={data.onBoxToolChange}
+        onSelectedBoxChange={data.onSelectedBoxChange}
       />
     </SidebarSection>
   )

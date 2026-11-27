@@ -19,7 +19,27 @@ describe('bindChartPointer', () => {
     fireEvent.pointerMove(target, { clientX: 42, clientY: 7 })
 
     expect(timeAt).toHaveBeenCalledWith(42)
-    expect(onHover).toHaveBeenCalledWith(42)
+    expect(onHover).toHaveBeenCalledWith({ time: 42, x: 42, y: 7 })
+  })
+
+  it('el punto del hover es relativo al contenedor del chart', () => {
+    const { target, onHover } = setup()
+    vi.spyOn(target, 'getBoundingClientRect').mockReturnValue({
+      left: 5,
+      top: 3,
+      right: 0,
+      bottom: 0,
+      width: 0,
+      height: 0,
+      x: 5,
+      y: 3,
+      toJSON: () => ({}),
+    })
+
+    fireEvent.pointerMove(target, { clientX: 25, clientY: 13 })
+
+    // timeAt es la identidad en este test: el tiempo sale de la x relativa.
+    expect(onHover).toHaveBeenCalledWith({ time: 20, x: 20, y: 10 })
   })
 
   it('pointerleave pone el hover a null', () => {
@@ -37,7 +57,7 @@ describe('bindChartPointer', () => {
     fireEvent.click(target, { clientX: 10, clientY: 20 })
 
     expect(onSelect).toHaveBeenCalledTimes(1)
-    expect(onSelect).toHaveBeenCalledWith(10)
+    expect(onSelect).toHaveBeenCalledWith({ time: 10, x: 10, y: 20 })
   })
 
   it('un arrastre (≥5 px) no selecciona; por debajo sí', () => {

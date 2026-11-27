@@ -1,10 +1,17 @@
+/** Punto del chart: tiempo en segundos + px relativos al contenedor. */
+export interface ChartPointerPoint {
+  time: number
+  x: number
+  y: number
+}
+
 export interface ChartPointerHandlers {
   /** x en px relativos al contenedor → tiempo en segundos; `null` si no hay datos. */
   timeAt(x: number): number | null
   /** El puntero se movió sobre el chart (`null` al salir del contenedor). */
-  onHover(time: number | null): void
-  /** Clic válido (sin arrastre) sobre el chart, con el tiempo en segundos. */
-  onSelect(time: number): void
+  onHover(point: ChartPointerPoint | null): void
+  /** Clic válido (sin arrastre) sobre el chart, con tiempo y px del punto. */
+  onSelect(point: ChartPointerPoint): void
 }
 
 /** Distancia manhattan (px) a partir de la cual un `pointerdown`+`click` es un arrastre. */
@@ -13,7 +20,8 @@ const CLICK_MOVE_THRESHOLD_PX = 5
 /**
  * Interacción de puntero del chart en **eventos nativos del contenedor**
  * (`pointerdown`/`pointermove`/`pointerleave`/`click`): una sola forma de
- * gestionar el puntero para hover de la leyenda y dibujo de rangos.
+ * gestionar el puntero para hover de la leyenda, dibujo de rangos, dibujo de
+ * cajas y selección de cajas.
  *
  * Se descartaron las suscripciones de puntero de lightweight-charts:
  * `subscribeClick` clasifica los clics con una ventana de 500 ms y **se come el
@@ -22,17 +30,28 @@ const CLICK_MOVE_THRESHOLD_PX = 5
  * se sustituye por `pointermove` para que hover y dibujo compartan mecanismo
  * (`pointermove` cubre también táctil, como el crosshair).
  *
+ * El punto lleva `x`/`y` además del tiempo: el precio bajo el cursor solo
+ * sale de `series.coordinateToPrice(y)` (el tiempo sí lo da `timeAt`).
+ *
  * Devuelve la función que desvincula los listeners (limpieza del effect).
  */
 export function bindChartPointer(target: HTMLElement, handlers: ChartPointerHandlers): () => void {
   let down: { x: number; y: number } | null = null
+
+  const pointAt = (event: MouseEvent): ChartPointerPoint | null => {
+    const rect = target.getBoundingClientRect()
+    const x = event.clientX - rect.left
+    const y = event.clientY - rect.top
+    const time = handlers.timeAt(x)
+    return time === null ? null : { time, x, y }
+  }
 
   const onPointerDown = (event: PointerEvent) => {
     down = { x: event.clientX, y: event.clientY }
   }
 
   const onPointerMove = (event: PointerEvent) => {
-    handlers.onHover(handlers.timeAt(event.clientX - target.getBoundingClientRect().left))
+    handlers.onHover(pointAt(event))
   }
 
   const onPointerLeave = () => {
@@ -45,8 +64,8 @@ export function bindChartPointer(target: HTMLElement, handlers: ChartPointerHand
     down = null
     if (moved >= CLICK_MOVE_THRESHOLD_PX) return // arrastre/pan del chart
 
-    const time = handlers.timeAt(event.clientX - target.getBoundingClientRect().left)
-    if (time !== null) handlers.onSelect(time)
+    const point = pointAt(event)
+    if (point !== null) handlers.onSelect(point)
   }
 
   target.addEventListener('pointerdown', onPointerDown)

@@ -1,0 +1,277 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { IPrimitivePaneRenderer } from 'lightweight-charts'
+import { CHART_COLORS } from '@/components/utils/chartData'
+import {
+  DEFAULT_BOX_STYLE,
+  type BoxCoordinates,
+  type ChartBox,
+} from '@/components/utils/boxDrawing'
+import {
+  BoxDrawingPrimitive,
+  layoutBox,
+  layoutDraft,
+  layoutSelection,
+  withAlpha,
+  type BoxFillShape,
+  type BoxShape,
+  type BoxStrokeShape,
+} from '@/components/utils/boxPrimitive'
+import { chartMock, seriesMock, type SeriesMock } from '../../support/lightweightChartsMock'
+import { profileTime as time } from '../../support/candles'
+
+type DrawTarget = Parameters<IPrimitivePaneRenderer['draw']>[0]
+type AttachedParams = Parameters<BoxDrawingPrimitive['attached']>[0]
+
+/** Conversión lineal: 60 px por vela y `300 − precio` (panel de 300 px). */
+const coords: BoxCoordinates = {
+  timeToX: (ms) => ((ms - time(0)) / 60_000) * 60,
+  priceToY: (price) => 300 - price,
+}
+
+const BOX: ChartBox = {
+  id: 'box1',
+  from: time(0),
+  to: time(2),
+  top: 90,
+  bottom: 60,
+  style: { fill: '#2962ff', fillOpacity: 0.25, stroke: '#ef5350', strokeOpacity: 0.5 },
+}
+
+function fills(shapes: readonly BoxShape[]): BoxFillShape[] {
+  return shapes.filter((shape): shape is BoxFillShape => shape.kind === 'fill')
+}
+
+function strokes(shapes: readonly BoxShape[]): BoxStrokeShape[] {
+  return shapes.filter((shape): shape is BoxStrokeShape => shape.kind === 'stroke')
+}
+
+/** Serie simulada del primitive (una instancia nueva por test). */
+let series: SeriesMock
+
+function attach(primitive: BoxDrawingPrimitive) {
+  const requestUpdate = vi.fn()
+  primitive.attached({ chart: chartMock, series, requestUpdate } as unknown as AttachedParams)
+  return requestUpdate
+}
+
+function fakeTarget() {
+  const context = {
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 0,
+    fillRect: vi.fn(),
+    strokeRect: vi.fn(),
+    setLineDash: vi.fn(),
+  }
+  const target = {
+    useMediaCoordinateSpace: (callback: (scope: unknown) => unknown) =>
+      callback({ context, mediaSize: { width: 500, height: 300 } }),
+  }
+  return { context, target: target as unknown as DrawTarget }
+}
+
+function attachCoordinates() {
+  // El primitive convierte ms → segundos antes de consultar al chart.
+  chartMock.timeScaleMock.timeToCoordinate.mockImplementation(
+    (seconds) => ((seconds * 1000 - time(0)) / 60_000) * 60,
+  )
+  series.priceToCoordinate.mockImplementation((price) => 300 - price)
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  chartMock.timeScaleMock.timeToCoordinate.mockReturnValue(null)
+  series = seriesMock.make()
+  series.priceToCoordinate.mockReturnValue(null)
+})
+
+describe('withAlpha', () => {
+  it('compone el color hex con la opacidad', () => {
+    expect(withAlpha('#2962ff', 0.5)).toBe('rgba(41, 98, 255, 0.5)')
+    expect(withAlpha('#000000', 0)).toBe('rgba(0, 0, 0, 0)')
+  })
+
+  it('expande el hex corto y deja tal cual lo que no es color', () => {
+    expect(withAlpha('#f00', 1)).toBe('rgba(255, 0, 0, 1)')
+    expect(withAlpha('blanco', 0.5)).toBe('blanco')
+    expect(withAlpha('#12345', 0.5)).toBe('#12345')
+  })
+})
+
+describe('layoutBox', () => {
+  it('pinta interior y contorno en ese orden, cada uno con su color y opacidad', () => {
+    const shapes = layoutBox(BOX, coords)
+
+    expect(fills(shapes)).toEqual([
+      {
+        kind: 'fill',
+        rect: { x: 0, y: 210, width: 120, height: 30 },
+        color: 'rgba(41, 98, 255, 0.25)',
+      },
+    ])
+    expect(strokes(shapes)).toEqual([
+      {
+        kind: 'stroke',
+        rect: { x: 0, y: 210, width: 120, height: 30 },
+        color: 'rgba(239, 83, 80, 0.5)',
+        lineWidth: 1,
+      },
+    ])
+  })
+
+  it('calla si el chart no conoce el tiempo o el precio', () => {
+    expect(layoutBox(BOX, { ...coords, timeToX: () => null })).toEqual([])
+    expect(layoutBox(BOX, { ...coords, priceToY: () => null })).toEqual([])
+  })
+})
+
+describe('layoutDraft', () => {
+  it('usa el estilo dado y marca el contorno como discontinuo', () => {
+    const shapes = layoutDraft({ geometry: BOX, style: DEFAULT_BOX_STYLE }, coords)
+
+    expect(fills(shapes)).toHaveLength(1)
+    expect(strokes(shapes)[0]).toMatchObject({
+      dashed: true,
+      color: withAlpha(DEFAULT_BOX_STYLE.stroke, 1),
+    })
+  })
+})
+
+describe('layoutSelection', () => {
+  it('rodea la caja con un marco de acento un poco más grande', () => {
+    expect(layoutSelection(BOX, coords)).toEqual([
+      {
+        kind: 'stroke',
+        rect: { x: -2, y: 208, width: 124, height: 34 },
+        color: CHART_COLORS.boxSelection,
+        lineWidth: 1,
+      },
+    ])
+  })
+
+  it('calla si la caja no tiene coordenadas', () => {
+    expect(layoutSelection(BOX, { ...coords, priceToY: () => null })).toEqual([])
+  })
+})
+
+describe('BoxDrawingPrimitive', () => {
+  it('sin contenido no hay renderer', () => {
+    const primitive = new BoxDrawingPrimitive()
+
+    expect(primitive.paneViews()[0]?.renderer()).toBeNull()
+  })
+
+  it('la vista es estable, está en la capa superior y pinta al haber contenido', () => {
+    const primitive = new BoxDrawingPrimitive()
+    const requestUpdate = attach(primitive)
+
+    expect(primitive.paneViews()[0]).toBe(primitive.paneViews()[0])
+    expect(primitive.paneViews()[0]?.zOrder?.()).toBe('top')
+
+    primitive.setBoxes([BOX])
+    expect(requestUpdate).toHaveBeenCalledTimes(1)
+    expect(primitive.paneViews()[0]?.renderer()).not.toBeNull()
+
+    primitive.setDraft({ geometry: BOX, style: DEFAULT_BOX_STYLE })
+    expect(requestUpdate).toHaveBeenCalledTimes(2)
+
+    primitive.setBoxes([])
+    primitive.setDraft(null)
+    expect(primitive.paneViews()[0]?.renderer()).toBeNull()
+  })
+
+  it('setSelected pide redibujo aunque la lista no cambie', () => {
+    const primitive = new BoxDrawingPrimitive()
+    const requestUpdate = attach(primitive)
+    primitive.setBoxes([BOX])
+
+    primitive.setSelected('box1')
+    primitive.setSelected(null)
+
+    expect(requestUpdate).toHaveBeenCalledTimes(3)
+  })
+
+  it('al desadjuntar deja de pintar y de detectar clics', () => {
+    const primitive = new BoxDrawingPrimitive()
+    attach(primitive)
+    attachCoordinates()
+    primitive.setBoxes([BOX])
+    primitive.detached()
+    const { context, target } = fakeTarget()
+
+    primitive.paneViews()[0]?.renderer()?.draw(target)
+
+    expect(context.fillRect).not.toHaveBeenCalled()
+    expect(primitive.hitTest(10, 220)).toBeNull()
+  })
+
+  it('pinta interior, contorno y marco de selección con las coordenadas del chart', () => {
+    const primitive = new BoxDrawingPrimitive()
+    attach(primitive)
+    attachCoordinates()
+    primitive.setBoxes([{ ...BOX, style: { ...BOX.style, fillOpacity: 1 } }])
+    primitive.setSelected('box1')
+    const { context, target } = fakeTarget()
+
+    primitive.paneViews()[0]?.renderer()?.draw(target)
+
+    // Los tiempos se convierten a segundos antes de consultarse al chart.
+    expect(chartMock.timeScaleMock.timeToCoordinate).toHaveBeenCalledWith(time(0) / 1000)
+    expect(context.fillRect).toHaveBeenCalledWith(0, 210, 120, 30)
+    expect(context.fillStyle).toBe('rgba(41, 98, 255, 1)')
+    expect(context.strokeRect).toHaveBeenCalledTimes(2)
+    expect(context.setLineDash).toHaveBeenCalledWith([])
+  })
+
+  it('mezcla cajas colocadas, la caja en curso y la selección en un pintado', () => {
+    const primitive = new BoxDrawingPrimitive()
+    attach(primitive)
+    attachCoordinates()
+    primitive.setBoxes([BOX])
+    primitive.setDraft({
+      geometry: { ...BOX, from: time(3), to: time(4) },
+      style: DEFAULT_BOX_STYLE,
+    })
+    const { context, target } = fakeTarget()
+
+    primitive.paneViews()[0]?.renderer()?.draw(target)
+
+    expect(context.fillRect).toHaveBeenCalledTimes(2)
+    expect(context.strokeRect).toHaveBeenCalledTimes(2)
+    expect(context.setLineDash).toHaveBeenLastCalledWith([])
+  })
+
+  describe('hitTest', () => {
+    it('devuelve la caja bajo el puntero con su id y la capa superior', () => {
+      const primitive = new BoxDrawingPrimitive()
+      attach(primitive)
+      attachCoordinates()
+      primitive.setBoxes([BOX])
+
+      expect(primitive.hitTest(10, 220)).toEqual({
+        externalId: 'box1',
+        zOrder: 'top',
+        cursorStyle: 'pointer',
+        hitTestPriority: 0,
+      })
+      expect(primitive.hitTest(400, 400)).toBeNull()
+    })
+
+    it('con solape gana la última caja de la lista', () => {
+      const primitive = new BoxDrawingPrimitive()
+      attach(primitive)
+      attachCoordinates()
+      primitive.setBoxes([BOX, { ...BOX, id: 'box2', from: time(1), to: time(3) }])
+
+      expect(primitive.hitTest(130, 220)?.externalId).toBe('box2')
+    })
+
+    it('una caja que el chart no conoce no intercepta clics', () => {
+      const primitive = new BoxDrawingPrimitive()
+      attach(primitive)
+      primitive.setBoxes([BOX])
+
+      expect(primitive.hitTest(10, 220)).toBeNull()
+    })
+  })
+})

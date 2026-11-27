@@ -7,6 +7,7 @@ import {
   type VolumeProfileSettings,
   type VolumeProfileSpec,
 } from '@/components/utils/volumeProfileData'
+import { DEFAULT_BOX_STYLE, type ChartBox } from '@/components/utils/boxDrawing'
 
 function renderPanel(settings: IndicatorSettings = DEFAULT_INDICATOR_SETTINGS) {
   const onChange = vi.fn()
@@ -250,5 +251,119 @@ describe('IndicatorPanel · Fixed Range Volume Profile', () => {
     expect(screen.getByLabelText('Modo')).toHaveValue('updown')
     expect(screen.getByLabelText('Lado')).toHaveValue('right')
     expect(screen.getByRole('checkbox', { name: 'POC' })).not.toBeChecked()
+  })
+})
+
+describe('IndicatorPanel · Cajas', () => {
+  const BOX: ChartBox = {
+    id: 'box1',
+    from: 1_700_000_000_000,
+    to: 1_700_003_600_000,
+    top: 200,
+    bottom: 100,
+    style: DEFAULT_BOX_STYLE,
+  }
+
+  function renderBoxPanel(props: Partial<Parameters<typeof IndicatorPanel>[0]> = {}) {
+    const onBoxesChange = vi.fn()
+    const onBoxStyleChange = vi.fn()
+    const onBoxToolChange = vi.fn()
+    const onSelectedBoxChange = vi.fn()
+    render(
+      <IndicatorPanel
+        settings={DEFAULT_INDICATOR_SETTINGS}
+        onChange={vi.fn()}
+        boxes={[BOX]}
+        onBoxesChange={onBoxesChange}
+        onBoxStyleChange={onBoxStyleChange}
+        onBoxToolChange={onBoxToolChange}
+        onSelectedBoxChange={onSelectedBoxChange}
+        {...props}
+      />,
+    )
+    return { onBoxesChange, onBoxStyleChange, onBoxToolChange, onSelectedBoxChange }
+  }
+
+  it('el botón arma y desarma el modo caja', () => {
+    const { onBoxToolChange } = renderBoxPanel()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Añadir caja' }))
+
+    expect(onBoxToolChange).toHaveBeenCalledWith(true)
+  })
+
+  it('con el modo armado muestra la pista y el botón pasa a Cancelar', () => {
+    renderBoxPanel({ boxTool: true })
+
+    expect(screen.getByRole('button', { name: 'Cancelar' })).toBeInTheDocument()
+    expect(screen.getByText(/fijar una esquina/)).toBeInTheDocument()
+  })
+
+  it('lista las cajas y permite seleccionarlas y borrarlas', () => {
+    const { onSelectedBoxChange, onBoxesChange } = renderBoxPanel()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Caja 1' }))
+    expect(onSelectedBoxChange).toHaveBeenCalledWith('box1')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Borrar caja 1' }))
+    expect(onBoxesChange).toHaveBeenCalledWith([])
+  })
+
+  it('sin cajas muestra el estado vacío', () => {
+    renderBoxPanel({ boxes: [] })
+
+    expect(screen.getByText('Sin cajas dibujadas.')).toBeInTheDocument()
+  })
+
+  it('los controles afectan al estilo de la caja seleccionada', () => {
+    const { onBoxesChange } = renderBoxPanel({ selectedBoxId: 'box1' })
+
+    expect(screen.getByText('Estilo de la caja seleccionada')).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText(/^Relleno/), { target: { value: '#abcdef' } })
+    expect(onBoxesChange).toHaveBeenCalledWith([
+      { ...BOX, style: { ...BOX.style, fill: '#abcdef' } },
+    ])
+
+    fireEvent.change(screen.getByLabelText('Opacidad del interior'), { target: { value: '0.5' } })
+    expect(onBoxesChange).toHaveBeenLastCalledWith([
+      { ...BOX, style: { ...BOX.style, fillOpacity: 0.5 } },
+    ])
+  })
+
+  it('sin selección los controles cambian el estilo por defecto de las nuevas', () => {
+    const { onBoxStyleChange } = renderBoxPanel()
+
+    expect(screen.getByText('Estilo por defecto')).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText(/^Contorno/), { target: { value: '#00ff00' } })
+    expect(onBoxStyleChange).toHaveBeenCalledWith({
+      ...DEFAULT_BOX_STYLE,
+      stroke: '#00ff00',
+    })
+
+    fireEvent.change(screen.getByLabelText('Opacidad del contorno'), {
+      target: { value: '0.25' },
+    })
+    expect(onBoxStyleChange).toHaveBeenLastCalledWith({
+      ...DEFAULT_BOX_STYLE,
+      strokeOpacity: 0.25,
+    })
+  })
+
+  it('admite los extremos de opacidad (0 % y 100 %)', () => {
+    const { onBoxStyleChange } = renderBoxPanel()
+
+    fireEvent.change(screen.getByLabelText('Opacidad del interior'), { target: { value: '0' } })
+    expect(onBoxStyleChange).toHaveBeenLastCalledWith({
+      ...DEFAULT_BOX_STYLE,
+      fillOpacity: 0,
+    })
+
+    fireEvent.change(screen.getByLabelText('Opacidad del interior'), { target: { value: '1' } })
+    expect(onBoxStyleChange).toHaveBeenLastCalledWith({
+      ...DEFAULT_BOX_STYLE,
+      fillOpacity: 1,
+    })
   })
 })

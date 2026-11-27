@@ -4,7 +4,8 @@
 > (arquitectura y fases) y [`refactors-no-realizados.md`](./refactors-no-realizados.md) (refactors aplazados).
 >
 > Última actualización: 2026-11-27 — `pnpm test && pnpm typecheck && pnpm format:check &&
-pnpm imports:check` en verde (**1312 tests**, 93 archivos; **+84** del FRVP). `pnpm build` compila
+pnpm imports:check` en verde (**1359 tests**, 95 archivos; **+84** del FRVP y **+47** de las cajas
+> dibujables). `pnpm build` compila
 > sin errores.
 
 ## Qué hay
@@ -31,7 +32,10 @@ Finalmente, el **arranque es tolerante a storage de estrategias corrupto** (2026
 omite entradas ilegibles, un aviso en el sidebar permite **repararlas sin devtools** y, si no
 queda nada válido, se re-siembra la demo. Y el **Fixed Range Volume Profile** (2026-11-27): rango
 dibujado con dos clics en el gráfico, histograma con POC/VAH/VAL y ajustes de TradingView (ver
-[`frvp-plan.md`](./frvp-plan.md)).
+[`frvp-plan.md`](./frvp-plan.md)). Y las **cajas dibujables** (2026-11-27): dos clics para
+colocarlas, interior y contorno con color y opacidad propios de cada caja, selección con clic
+(desde ahí se edita el estilo o se borran con ✕ o Supr), capa superior al resto del chart (ver
+[`box-drawings-plan.md`](./box-drawings-plan.md)).
 
 ## Estructura de componentes (Atomic Design, 2026-11-18)
 
@@ -456,6 +460,30 @@ value area se calcula **siempre** sobre volumen total; el perfil es función pur
 expuestas (sin memoria, como las líneas calculadas y recortadas); **un solo chart** (el primitive
 vive en la serie existente); el contrato `Indicator` no cambió (el FRVP no es una serie por vela,
 ver [`domain-diagram.md`](./domain-diagram.md), paquete `volumeProfile/`).
+
+## Plan: Cajas dibujables sobre el gráfico (completa, 2026-11-27)
+
+Plan detallado: [`box-drawings-plan.md`](./box-drawings-plan.md) — T1…T6 con TDD. Decisiones
+cerradas con el usuario: **dos clics** para colocarla (sin snap manual: `coordinateToTime` ya
+devuelve la vela bajo el puntero), **v1 = seleccionar, cambiar estilo y borrar** (sin mover ni
+redimensionar), **estilo por caja** con un estilo por defecto para las nuevas y **en memoria**
+(como los perfiles FRVP). Fuera de alcance v1: otras formas, mover/redimensionar, barra flotante
+de estilo y persistencia.
+
+| Módulo                                                                                                                                                        | Archivos                                                         | Tests |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ----- |
+| `boxDrawing` — geometría (`boxGeometry`), máquina de dos clics, `boxRect`/`boxAt` (hit test con tolerancia)                                                   | `src/components/utils/boxDrawing.ts`                             | 13    |
+| `BoxDrawingPrimitive` — `ISeriesPrimitive` en capa `top`, `layoutBox`/`layoutDraft`/`layoutSelection` puros, `withAlpha` (color+opacidad) y `hitTest` oficial | `src/components/utils/boxPrimitive.ts`                           | 16    |
+| `chartPointer` — el puntero pasa a entregar `{ time, x, y }` (el precio sale de `coordinateToPrice`)                                                          | `src/components/utils/chartPointer.ts`                           | +1    |
+| `CandleChart` — segundo primitive, draft, selección por clic, Escape y Supr/Retroceso                                                                         | `src/components/organisms/CandleChart.tsx`                       | +9    |
+| `IndicatorPanel` — sección Cajas (Añadir caja, lista con selección y ✕, color/opacidad de interior y contorno)                                                | `src/components/molecules/IndicatorPanel.tsx`                    | +7    |
+| Estado y cableado — `useMarketData` (boxes/boxStyle/boxTool/selectedBoxId + modos excluyentes), `AppSidebar`, `MainArea`, `ChartView`, estilos `.box-*`       | `src/components/hooks/useMarketData.ts`, templates, `styles.css` | —     |
+| E2E: armar desde el panel → dos clics → caja en la lista → borrar                                                                                             | `test/components/pages/App.test.tsx`                             | +1    |
+
+**Invariantes:** pintado y selección comparten las mismas conversiones datos → px (un clic marca
+lo que se ve, tolerancia de 6 px); las cajas están en la capa `top` (encima de series e
+indicadores); solo puede haber un modo armado a la vez (el panel desarma el otro); la tecla de
+borrado no actúa con el foco en un campo del formulario.
 
 ## Pendiente
 

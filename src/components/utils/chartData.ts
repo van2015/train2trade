@@ -38,6 +38,7 @@ export const CHART_COLORS = {
   vpVal: '#42a5f5',
   vpBox: 'rgba(66, 165, 245, 0.08)',
   vpDraft: 'rgba(66, 165, 245, 0.15)',
+  boxSelection: '#d1d4dc',
 } as const
 
 export const INDICATOR_KIND_NAMES: Record<IndicatorSpec['kind'], string> = {

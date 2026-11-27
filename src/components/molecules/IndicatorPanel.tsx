@@ -13,6 +13,7 @@ import {
   type VolumeProfileSettings,
   type VolumeProfileSpec,
 } from '@/components/utils/volumeProfileData'
+import { DEFAULT_BOX_STYLE, type BoxStyle, type ChartBox } from '@/components/utils/boxDrawing'
 
 export interface IndicatorPanelProps {
   settings: IndicatorSettings
@@ -25,6 +26,18 @@ export interface IndicatorPanelProps {
   onProfilesChange?: (profiles: VolumeProfileSpec[]) => void
   onProfileSettingsChange?: (settings: VolumeProfileSettings) => void
   onDrawingChange?: (drawing: boolean) => void
+  /** Cajas dibujadas sobre el chart. */
+  boxes?: readonly ChartBox[]
+  /** Estilo por defecto de las cajas nuevas. */
+  boxStyle?: BoxStyle
+  /** Modo "añadir caja" armado. */
+  boxTool?: boolean
+  /** Caja seleccionada: sus controles de estilo mandan sobre ella. */
+  selectedBoxId?: string | null
+  onBoxesChange?: (boxes: ChartBox[]) => void
+  onBoxStyleChange?: (style: BoxStyle) => void
+  onBoxToolChange?: (armed: boolean) => void
+  onSelectedBoxChange?: (id: string | null) => void
 }
 
 interface IndicatorRow {
@@ -53,6 +66,11 @@ function clampInt(raw: string, min: number, max: number): number | null {
   return value
 }
 
+/** Etiqueta de opacidad en porcentaje (`25 %`). */
+function percent(opacity: number): string {
+  return `${Math.round(opacity * 100)} %`
+}
+
 /**
  * Activación y configuración de indicadores. Los periodos se validan aquí
  * (entero >= 1) para que `buildLines` nunca reciba un valor inválido; lo
@@ -64,9 +82,17 @@ export function IndicatorPanel({
   profiles = [],
   profileSettings = DEFAULT_VOLUME_PROFILE_SETTINGS,
   drawing = false,
+  boxes = [],
+  boxStyle = DEFAULT_BOX_STYLE,
+  boxTool = false,
+  selectedBoxId = null,
   onProfilesChange,
   onProfileSettingsChange,
   onDrawingChange,
+  onBoxesChange,
+  onBoxStyleChange,
+  onBoxToolChange,
+  onSelectedBoxChange,
 }: IndicatorPanelProps) {
   const update = (key: keyof IndicatorSettings, patch: Partial<IndicatorToggle>) => {
     onChange({ ...settings, [key]: { ...settings[key], ...patch } })
@@ -74,6 +100,22 @@ export function IndicatorPanel({
 
   const updateProfile = (patch: Partial<VolumeProfileSettings>) => {
     onProfileSettingsChange?.({ ...profileSettings, ...patch })
+  }
+
+  const selectedBox = boxes.find((box) => box.id === selectedBoxId) ?? null
+  /** Estilo que muestran los controles: el de la caja seleccionada o el por defecto. */
+  const style = selectedBox !== null ? selectedBox.style : boxStyle
+
+  const updateStyle = (patch: Partial<BoxStyle>) => {
+    if (selectedBox === null) {
+      onBoxStyleChange?.({ ...boxStyle, ...patch })
+      return
+    }
+    onBoxesChange?.(
+      boxes.map((box) =>
+        box.id === selectedBox.id ? { ...box, style: { ...box.style, ...patch } } : box,
+      ),
+    )
   }
 
   return (
@@ -233,6 +275,90 @@ export function IndicatorPanel({
             type="checkbox"
             checked={profileSettings.showBox}
             onChange={(event) => updateProfile({ showBox: event.target.checked })}
+          />
+        </Field>
+      </div>
+
+      <div className="box-panel" aria-label="Cajas">
+        <div className="indicator-row">
+          <span className="indicator-row__name">Cajas</span>
+          <Button variant="ghost" onClick={() => onBoxToolChange?.(!boxTool)}>
+            {boxTool ? 'Cancelar' : 'Añadir caja'}
+          </Button>
+        </div>
+
+        {boxTool && (
+          <Hint>
+            Haz clic en el gráfico para fijar una esquina y otro para cerrar la caja (Esc cancela).
+          </Hint>
+        )}
+
+        {boxes.length === 0 ? (
+          <Hint>Sin cajas dibujadas.</Hint>
+        ) : (
+          <ul className="box-list" data-testid="box-list">
+            {boxes.map((box, index) => (
+              <li
+                key={box.id}
+                className={
+                  box.id === selectedBoxId ? 'box-list__item is-selected' : 'box-list__item'
+                }
+              >
+                <button
+                  type="button"
+                  className="box-list__select"
+                  aria-pressed={box.id === selectedBoxId}
+                  onClick={() => onSelectedBoxChange?.(box.id)}
+                >
+                  Caja {index + 1}
+                </button>
+                <Button
+                  variant="ghost"
+                  aria-label={`Borrar caja ${index + 1}`}
+                  onClick={() => onBoxesChange?.(boxes.filter((other) => other.id !== box.id))}
+                >
+                  ✕
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <span className="box-style__title">
+          {selectedBox !== null ? 'Estilo de la caja seleccionada' : 'Estilo por defecto'}
+        </span>
+        <Field label={`Relleno ${percent(style.fillOpacity)}`}>
+          <input
+            type="color"
+            value={style.fill}
+            onChange={(event) => updateStyle({ fill: event.target.value })}
+          />
+        </Field>
+        <Field label={`Contorno ${percent(style.strokeOpacity)}`}>
+          <input
+            type="color"
+            value={style.stroke}
+            onChange={(event) => updateStyle({ stroke: event.target.value })}
+          />
+        </Field>
+        <Field label="Opacidad del interior">
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={style.fillOpacity}
+            onChange={(event) => updateStyle({ fillOpacity: Number(event.target.value) })}
+          />
+        </Field>
+        <Field label="Opacidad del contorno">
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={style.strokeOpacity}
+            onChange={(event) => updateStyle({ strokeOpacity: Number(event.target.value) })}
           />
         </Field>
       </div>

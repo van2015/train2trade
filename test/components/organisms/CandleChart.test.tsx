@@ -3,6 +3,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { Candle } from '@/domain/candles/candle'
 import { CandleChart } from '@/components/organisms/CandleChart'
 import { VolumeProfilePrimitive } from '@/components/utils/volumeProfilePrimitive'
+import { BoxDrawingPrimitive } from '@/components/utils/boxPrimitive'
+import { DEFAULT_BOX_STYLE, type ChartBox } from '@/components/utils/boxDrawing'
 import { createChart } from 'lightweight-charts'
 import type { ChartLine } from '@/components/utils/chartData'
 import { chartWindowStub } from '../../support/windows'
@@ -309,11 +311,14 @@ describe('CandleChart', () => {
       return seriesMock.created[0]?.attachPrimitive.mock.calls[0]?.[0] as VolumeProfilePrimitive
     }
 
-    it('adjunta el primitive de perfiles a la serie de velas', () => {
+    it('adjunta los primitivos de perfiles y de cajas a la serie de velas', () => {
       render(<CandleChart window={chartWindowStub({ candles })} />)
 
-      expect(seriesMock.created[0]?.attachPrimitive).toHaveBeenCalledTimes(1)
+      expect(seriesMock.created[0]?.attachPrimitive).toHaveBeenCalledTimes(2)
       expect(attachedPrimitive()).toBeInstanceOf(VolumeProfilePrimitive)
+      expect(seriesMock.created[0]?.attachPrimitive.mock.calls[1]?.[0]).toBeInstanceOf(
+        BoxDrawingPrimitive,
+      )
     })
 
     it('un perfil cuyo rango no tiene velas no se pinta (no lanza)', () => {
@@ -432,6 +437,183 @@ describe('CandleChart', () => {
 
       // Sin el reset, el ancla de 1_000 seguiría viva y este clic cerraría el rango.
       expect(onProfilesChange).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('Cajas dibujables', () => {
+    const candles = [candle(1_000), candle(2_000), candle(3_000)]
+    const BOX: ChartBox = {
+      id: 'box1',
+      from: 1_000,
+      to: 3_000,
+      top: 200,
+      bottom: 100,
+      style: DEFAULT_BOX_STYLE,
+    }
+
+    /** Contenedor del chart (donde se escucha el puntero). */
+    function chartContainer(): Element {
+      const container = document.querySelector('.candle-chart__canvas')
+      expect(container).not.toBeNull()
+      return container as Element
+    }
+
+    /** Clic real sobre el contenedor (pointerdown + click, sin movimiento). */
+    function clickChart(x: number, y: number) {
+      const container = chartContainer()
+      fireEvent.pointerDown(container, { clientX: x, clientY: y })
+      fireEvent.click(container, { clientX: x, clientY: y })
+    }
+
+    /**
+     * Render con precio bajo el puntero (`300 − y`, lineal): el precio sale de
+     * `series.coordinateToPrice`, que el mock devuelve `null` por defecto.
+     */
+    function renderChart(props: Partial<Parameters<typeof CandleChart>[0]> = {}) {
+      const result = render(<CandleChart window={chartWindowStub({ candles })} {...props} />)
+      seriesMock.created[0]?.coordinateToPrice.mockImplementation((y) => 300 - y)
+      return result
+    }
+
+    /** Coordenadas del primitive de cajas: x = segundos × 60 px, y = 300 − precio. */
+    function stubBoxCoordinates() {
+      timeScaleMock.timeToCoordinate.mockImplementation((seconds) => seconds * 60)
+      seriesMock.created[0]?.priceToCoordinate.mockImplementation((price) => 300 - price)
+    }
+
+    function boxPrimitive(): BoxDrawingPrimitive {
+      return seriesMock.created[0]?.attachPrimitive.mock.calls[1]?.[0] as BoxDrawingPrimitive
+    }
+
+    it('el primer clic ancla la esquina y el segundo cierra la caja seleccionada', () => {
+      const onBoxesChange = vi.fn()
+      const onSelectedBoxChange = vi.fn()
+      const onBoxToolChange = vi.fn()
+      renderChart({ boxTool: true, onBoxesChange, onSelectedBoxChange, onBoxToolChange })
+
+      clickChart(1, 100)
+      expect(onBoxesChange).not.toHaveBeenCalled()
+
+      // Segundo clic hacia atrás y más abajo → esquinas normalizadas.
+      clickChart(3, 150)
+      expect(onBoxesChange).toHaveBeenCalledTimes(1)
+      expect(onBoxesChange).toHaveBeenCalledWith([
+        {
+          id: expect.stringMatching(/^box\d+$/),
+          from: 1_000,
+          to: 3_000,
+          top: 200,
+          bottom: 150,
+          style: DEFAULT_BOX_STYLE,
+        },
+      ])
+      expect(onSelectedBoxChange).toHaveBeenCalledTimes(1)
+      expect(onBoxToolChange).toHaveBeenCalledWith(false)
+    })
+
+    it('las cajas nuevas usan el estilo por defecto recibido por props', () => {
+      const onBoxesChange = vi.fn()
+      const style = { fill: '#ef5350', fillOpacity: 0.5, stroke: '#26a69a', strokeOpacity: 0.25 }
+      renderChart({ boxTool: true, boxStyle: style, onBoxesChange })
+
+      clickChart(1, 100)
+      clickChart(2, 120)
+
+      expect(onBoxesChange.mock.calls[0]?.[0]).toMatchObject([{ style }])
+    })
+
+    it('sin modo armado el clic selecciona la caja que hay debajo (o deselecciona)', () => {
+      const onSelectedBoxChange = vi.fn()
+      const onBoxesChange = vi.fn()
+      renderChart({ boxes: [BOX], onSelectedBoxChange, onBoxesChange })
+      stubBoxCoordinates()
+
+      clickChart(100, 150)
+      expect(onSelectedBoxChange).toHaveBeenLastCalledWith('box1')
+
+      clickChart(400, 400)
+      expect(onSelectedBoxChange).toHaveBeenLastCalledWith(null)
+      expect(onBoxesChange).not.toHaveBeenCalled()
+    })
+
+    it('la caja en curso sigue al puntero como previsualización', () => {
+      renderChart({ boxTool: true, onBoxesChange: vi.fn() })
+      const setDraft = vi.spyOn(boxPrimitive(), 'setDraft')
+
+      clickChart(1, 100)
+      fireEvent.pointerMove(chartContainer(), { clientX: 3, clientY: 150 })
+      expect(setDraft).toHaveBeenLastCalledWith({
+        geometry: { from: 1_000, to: 3_000, top: 200, bottom: 150 },
+        style: DEFAULT_BOX_STYLE,
+      })
+
+      fireEvent.pointerLeave(chartContainer())
+      expect(setDraft).toHaveBeenLastCalledWith(null)
+    })
+
+    it('las cajas y la selección de las props llegan a la primitive', () => {
+      const { rerender } = renderChart({ boxes: [BOX], selectedBoxId: 'box1' })
+      const setBoxes = vi.spyOn(boxPrimitive(), 'setBoxes')
+      const setSelected = vi.spyOn(boxPrimitive(), 'setSelected')
+
+      rerender(
+        <CandleChart window={chartWindowStub({ candles })} boxes={[]} selectedBoxId={null} />,
+      )
+
+      expect(setBoxes).toHaveBeenCalledWith([])
+      expect(setSelected).toHaveBeenCalledWith(null)
+    })
+
+    it('Escape desarma el modo caja', () => {
+      const onBoxToolChange = vi.fn()
+      renderChart({ boxTool: true, onBoxToolChange })
+
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+      })
+
+      expect(onBoxToolChange).toHaveBeenCalledWith(false)
+    })
+
+    it('Escape deselecciona cuando no hay modo armado', () => {
+      const onSelectedBoxChange = vi.fn()
+      renderChart({ boxes: [BOX], selectedBoxId: 'box1', onSelectedBoxChange })
+
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+      })
+
+      expect(onSelectedBoxChange).toHaveBeenCalledWith(null)
+    })
+
+    it('Supr borra la caja seleccionada y la deselecciona', () => {
+      const onBoxesChange = vi.fn()
+      const onSelectedBoxChange = vi.fn()
+      renderChart({
+        boxes: [BOX],
+        selectedBoxId: 'box1',
+        onBoxesChange,
+        onSelectedBoxChange,
+      })
+
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete' }))
+      })
+
+      expect(onBoxesChange).toHaveBeenCalledWith([])
+      expect(onSelectedBoxChange).toHaveBeenCalledWith(null)
+    })
+
+    it('escribir en un campo del panel no borra la caja seleccionada', () => {
+      const onBoxesChange = vi.fn()
+      renderChart({ boxes: [BOX], selectedBoxId: 'box1', onBoxesChange })
+      const input = document.createElement('input')
+      document.body.append(input)
+
+      fireEvent.keyDown(input, { key: 'Delete' })
+      input.remove()
+
+      expect(onBoxesChange).not.toHaveBeenCalled()
     })
   })
 })

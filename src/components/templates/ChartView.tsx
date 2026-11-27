@@ -3,6 +3,7 @@ import { CandleChart } from '@/components/organisms/CandleChart'
 import { StrategyPreviewChart } from '@/components/organisms/StrategyPreviewChart'
 import type { ChartWindow } from '@/components/hooks/useChartWindow'
 import type { VolumeProfileSettings, VolumeProfileSpec } from '@/components/utils/volumeProfileData'
+import type { BoxStyle, ChartBox } from '@/components/utils/boxDrawing'
 import type { StrategySpec } from '@/domain/strategies/spec'
 
 export interface ChartViewProps {
@@ -16,6 +17,14 @@ export interface ChartViewProps {
   drawing?: boolean
   onProfilesChange?: (profiles: VolumeProfileSpec[]) => void
   onDrawingChange?: (drawing: boolean) => void
+  /** Cajas dibujadas sobre el chart + modo armado + selección. */
+  boxes?: readonly ChartBox[]
+  boxStyle?: BoxStyle
+  boxTool?: boolean
+  selectedBoxId?: string | null
+  onBoxesChange?: (boxes: ChartBox[]) => void
+  onBoxToolChange?: (armed: boolean) => void
+  onSelectedBoxChange?: (id: string | null) => void
 }
 
 /**
@@ -30,8 +39,15 @@ export function ChartView({
   profiles,
   profileSettings,
   drawing,
+  boxes,
+  boxStyle,
+  boxTool,
+  selectedBoxId,
   onProfilesChange,
   onDrawingChange,
+  onBoxesChange,
+  onBoxToolChange,
+  onSelectedBoxChange,
 }: ChartViewProps) {
   const win = useSyncExternalStore(store.subscribe, store.getSnapshot)
   if (!active) return null
@@ -46,8 +62,15 @@ export function ChartView({
           profiles={profiles}
           profileSettings={profileSettings}
           drawing={drawing}
+          boxes={boxes}
+          boxStyle={boxStyle}
+          boxTool={boxTool}
+          selectedBoxId={selectedBoxId}
           onProfilesChange={onProfilesChange}
           onDrawingChange={onDrawingChange}
+          onBoxesChange={onBoxesChange}
+          onBoxToolChange={onBoxToolChange}
+          onSelectedBoxChange={onSelectedBoxChange}
         />
       )}
     </div>

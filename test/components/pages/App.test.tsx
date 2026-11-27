@@ -800,4 +800,26 @@ describe('App', () => {
       expect(screen.getByText('Sin rangos dibujados.')).toBeInTheDocument()
     })
   })
+
+  describe('Cajas dibujables', () => {
+    it('flujo completo: armar desde el panel, dos clics y la caja en la lista', () => {
+      seedCandles()
+      renderApp()
+      // El precio del clic sale de `series.coordinateToPrice(y)`; el mock da `null` por defecto.
+      seriesMock.created[0]?.coordinateToPrice.mockImplementation((y) => 300 - y)
+
+      fireEvent.click(screen.getByRole('button', { name: 'Añadir caja' }))
+      clickChart(1_700_000_000)
+      clickChart(1_700_003_600)
+
+      expect(screen.getByTestId('box-list')).toHaveTextContent('Caja 1')
+      // El modo queda desarmado y la caja nueva, seleccionada.
+      expect(screen.getByRole('button', { name: 'Añadir caja' })).toBeInTheDocument()
+      expect(screen.getByText('Estilo de la caja seleccionada')).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Borrar caja 1' }))
+      expect(screen.queryByTestId('box-list')).not.toBeInTheDocument()
+      expect(screen.getByText('Sin cajas dibujadas.')).toBeInTheDocument()
+    })
+  })
 })
