@@ -82,9 +82,19 @@ function openSection(name: 'Datos' | 'Experimentos') {
   }
 }
 
+/** Clic real sobre el contenedor del chart (el dibujo escucha eventos nativos). */
+function clickChart(x: number) {
+  const container = document.querySelector('.candle-chart__canvas')
+  expect(container).not.toBeNull()
+  fireEvent.mouseDown(container as Element, { clientX: x, clientY: 100 })
+  fireEvent.click(container as Element, { clientX: x, clientY: 100 })
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
   seriesMock.created.length = 0
+  // El eje de tiempo del mock devuelve las coordenadas en segundos (identidad).
+  timeScaleMock.coordinateToTime.mockImplementation((x) => x)
   repository = new CandleRepository(new MemoryStorage())
   experiments = new ExperimentRepository(new MemoryStorage())
   strategiesStorage = new MemoryStorage()
@@ -756,14 +766,9 @@ describe('App', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Añadir rango' }))
 
-      const click = chartMock.subscribeClick.mock.calls[0]?.[0] as (param: {
-        time?: number
-      }) => void
-      expect(click).toBeDefined()
-
       // Primer clic ancla (vela 0) y segundo cierra (vela 1): rango en ms UTC.
-      act(() => click({ time: 1_700_000_000 }))
-      act(() => click({ time: 1_700_003_600 }))
+      clickChart(1_700_000_000)
+      clickChart(1_700_003_600)
 
       expect(screen.getByTestId('profile-list')).toHaveTextContent(
         '2023-11-14 22:13 → 2023-11-14 23:13',

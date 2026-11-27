@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { Candle } from '@/domain/candles/candle'
 import { CandleChart } from '@/components/organisms/CandleChart'
 import { VolumeProfilePrimitive } from '@/components/utils/volumeProfilePrimitive'
@@ -36,6 +36,8 @@ function rangeHandler(): (visible: { from: number; to: number } | null) => void 
 beforeEach(() => {
   vi.clearAllMocks()
   seriesMock.created.length = 0
+  // El eje de tiempo del mock devuelve las coordenadas en segundos (identidad).
+  timeScaleMock.coordinateToTime.mockImplementation((x) => x)
 })
 
 describe('CandleChart', () => {
@@ -286,8 +288,15 @@ describe('CandleChart', () => {
   describe('Fixed Range Volume Profile', () => {
     const candles = [candle(1_000), candle(2_000), candle(3_000)]
 
-    function clickHandler(): (param: { time?: number }) => void {
-      return chartMock.subscribeClick.mock.calls[0]?.[0] as never
+    /**
+     * Clic real sobre el contenedor del chart (mousedown + click, sin
+     * movimiento): el dibujo escucha los eventos nativos, no `subscribeClick`.
+     */
+    function clickChart(x: number) {
+      const container = document.querySelector('.candle-chart__canvas')
+      expect(container).not.toBeNull()
+      fireEvent.mouseDown(container as Element, { clientX: x, clientY: 100 })
+      fireEvent.click(container as Element, { clientX: x, clientY: 100 })
     }
 
     function crosshairHandler(): (param: { time?: number }) => void {
@@ -335,16 +344,20 @@ describe('CandleChart', () => {
         />,
       )
 
-      act(() => clickHandler()({ time: 3 }))
+      clickChart(3)
       expect(onProfilesChange).not.toHaveBeenCalled()
 
       // Segundo clic hacia atrás → rango normalizado from <= to.
-      act(() => clickHandler()({ time: 1 }))
+      clickChart(1)
       expect(onProfilesChange).toHaveBeenCalledTimes(1)
       expect(onProfilesChange).toHaveBeenCalledWith([
         { id: expect.stringMatching(/^vp\d+$/), from: 1_000, to: 3_000 },
       ])
       expect(onDrawingChange).toHaveBeenCalledWith(false)
+
+      // Regresión: lightweight-charts se come el segundo clic si es a <500 ms
+      // (lo clasifica como doble-clic); el dibujo usa eventos nativos.
+      expect(chartMock.subscribeClick).not.toHaveBeenCalled()
     })
 
     it('sin modo dibujo los clics no crean perfiles', () => {
@@ -353,8 +366,8 @@ describe('CandleChart', () => {
         <CandleChart window={chartWindowStub({ candles })} onProfilesChange={onProfilesChange} />,
       )
 
-      act(() => clickHandler()({ time: 1 }))
-      act(() => clickHandler()({ time: 3 }))
+      clickChart(1)
+      clickChart(3)
 
       expect(onProfilesChange).not.toHaveBeenCalled()
     })
@@ -366,7 +379,7 @@ describe('CandleChart', () => {
       const primitive = attachedPrimitive()
       const setDraft = vi.spyOn(primitive, 'setDraft')
 
-      act(() => clickHandler()({ time: 1 }))
+      clickChart(1)
       act(() => crosshairHandler()({ time: 3 }))
       expect(setDraft).toHaveBeenLastCalledWith({ from: 1_000, to: 3_000 })
 
@@ -401,8 +414,7 @@ describe('CandleChart', () => {
           onProfilesChange={onProfilesChange}
         />,
       )
-      const click = clickHandler()
-      act(() => click({ time: 1 })) // ancla sin cerrar
+      clickChart(1) // ancla sin cerrar
 
       rerender(
         <CandleChart window={chartWindowStub({ candles })} onProfilesChange={onProfilesChange} />,
@@ -414,7 +426,7 @@ describe('CandleChart', () => {
           onProfilesChange={onProfilesChange}
         />,
       )
-      act(() => click({ time: 3 }))
+      clickChart(3)
 
       // Sin el reset, el ancla de 1_000 seguiría viva y este clic cerraría el rango.
       expect(onProfilesChange).not.toHaveBeenCalled()

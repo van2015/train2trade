@@ -213,9 +213,25 @@ export function CandleChart({
     })
 
     // Modo "añadir rango": primer clic ancla, segundo cierra el rango (snapeado a vela).
-    chart.subscribeClick((param) => {
-      if (!drawPropsRef.current.drawing || typeof param.time !== 'number') return
-      const snapped = snapToCandle(candlesRef.current, param.time * 1000)
+    // Se usan los eventos nativos del contenedor en vez de `chart.subscribeClick`:
+    // la librería clasifica los clics con una ventana de 500 ms y se come el
+    // segundo (doble-clic o descarte) → el dibujo perdería el cierre del rango.
+    let downPoint: { x: number; y: number } | null = null
+    const onMouseDown = (event: MouseEvent) => {
+      downPoint = { x: event.clientX, y: event.clientY }
+    }
+    const onClick = (event: MouseEvent) => {
+      if (downPoint === null) return
+      // Mismo umbral que CancelClickManhattanDistance: arrastre/pan ≠ clic.
+      const moved = Math.abs(event.clientX - downPoint.x) + Math.abs(event.clientY - downPoint.y)
+      downPoint = null
+      if (moved >= 5) return
+      if (!drawPropsRef.current.drawing) return
+
+      const rect = container.getBoundingClientRect()
+      const time = chart.timeScale().coordinateToTime(event.clientX - rect.left)
+      if (typeof time !== 'number') return
+      const snapped = snapToCandle(candlesRef.current, time * 1000)
       if (snapped === null) return
 
       const outcome = nextDrawing(drawingStateRef.current, { kind: 'click', time: snapped })
@@ -229,7 +245,9 @@ export function CandleChart({
       ])
       drawPropsRef.current.onDrawingChange?.(false)
       profilePrimitive.setDraft(null)
-    })
+    }
+    container.addEventListener('mousedown', onMouseDown)
+    container.addEventListener('click', onClick)
 
     // El viewport del chart escribe la ventana (zoom persistente por pestaña).
     chart.timeScale().subscribeVisibleTimeRangeChange((visible) => {
@@ -245,6 +263,8 @@ export function CandleChart({
     })
 
     return () => {
+      container.removeEventListener('mousedown', onMouseDown)
+      container.removeEventListener('click', onClick)
       chart.remove()
       chartRef.current = null
       candleSeriesRef.current = null

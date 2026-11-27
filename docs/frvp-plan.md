@@ -22,7 +22,9 @@
 > para todos los perfiles (no uno por id), `layoutProfile` vive en el fichero del primitive, el
 > snapeo usa solo el **tiempo** del clic (el rango es temporal: no hace falta `coordinateToPrice`),
 > un doble clic en la misma vela **sí cierra** un perfil de una vela (como en TV) y los perfiles se
-> pintan **solo en la pestaña Gráfico** (replay/test-forward no los muestran).
+> pintan **solo en la pestaña Gráfico** (replay/test-forward no los muestran). **Corrección
+> 2026-11-27**: el dibujo pasa de `chart.subscribeClick` a **eventos nativos** del contenedor — la
+> librería se comía el segundo clic si era a <500 ms del primero (ver §2.7).
 
 ## 1. Qué replica de TradingView
 
@@ -239,9 +241,14 @@ function nextProfileId(): string // id por sesión (sin crypto en jsdom)
 - `click` en `idle` → ancla; `click` en `anchored` → cierra **normalizado** `from <= to` (un doble
   clic en la misma vela cierra un perfil de una vela, como en TV). `cancel` (Escape o el botón del
   panel) → `idle`.
-- Eventos del chart: `chart.subscribeClick` y `subscribeCrosshairMove` (ambos en el mock). Como el
-  rango es **temporal**, solo se usa `param.time` (snapeado a la vela más cercana): no hace falta
-  `coordinateToPrice`. El preview es una caja temporal a altura completa del panel.
+- Eventos del chart: **`mousedown`/`click` nativos sobre el contenedor** + `subscribeCrosshairMove`
+  para el preview. Se descartó `chart.subscribeClick` (corrección 2026-11-27): la librería
+  clasifica los clics con una ventana de 500 ms y **se come el segundo** (doble-clic si es en la
+  misma posición, descarte si está a ≥5 px) → el segundo clic del rango no llegaba nunca. El
+  handler replica el umbral `CancelClickManhattanDistance` (≥5 px = arrastre, no clic), convierte
+  `x` con `timeScale().coordinateToTime(x)` y snapea a la vela más cercana: al ser un rango
+  **temporal** no hace falta `coordinateToPrice`. El preview es una caja temporal a altura
+  completa del panel.
 - Activación desde `IndicatorPanel` (sección nueva **Fixed Range Volume Profile**):
   - botón **Añadir rango** (arma el modo; al cerrar el rango se desarma solo),
   - **lista de perfiles** añadidos con botón ✕ (borrado; en TV se borra seleccionando el dibujo —
@@ -278,10 +285,12 @@ y +1 en `App`).
 - **T3 — Primitive** (`src/components/utils/volumeProfilePrimitive.ts`): `layoutProfile`/
   `layoutDraft` puros (px) + renderer + clase (`setRenders`/`setDraft`). Ampliar
   `test/support/lightweightChartsMock.ts` (`attachPrimitive`/`detachPrimitive`, `priceToCoordinate`,
-  `coordinateToPrice`, `timeScale().timeToCoordinate`, `subscribeClick`). Tests (16).
+  `coordinateToPrice`, `timeScale().timeToCoordinate`, `coordinateToTime`, `subscribeClick`).
+  Tests (16).
 - **T4 — Integración en `CandleChart`**: `profileDrawing.ts` (máquina + snap + id), primitive
   adjunto a la serie, props (`profiles`/`profileSettings`/`drawing`/`onProfilesChange`/
-  `onDrawingChange`), handlers `subscribeClick`/`subscribeCrosshairMove` y tecla Escape. Tests en
+  `onDrawingChange`), handlers nativos `mousedown`/`click` + `subscribeCrosshairMove` y tecla
+  Escape. Tests en
   `CandleChart.test.tsx` (+7) y `profileDrawing.test.ts` (+8).
 - **T5 — UI y estado**: sección FRVP en `IndicatorPanel` (+9), estado en `useMarketData`, plumbing
   `MainArea → ChartView → CandleChart` y `AppSidebar → IndicatorPanel`, estilos
