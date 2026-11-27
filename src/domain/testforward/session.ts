@@ -4,15 +4,13 @@ import { DomainError, invalidMessage } from '@/domain/errors'
 import { Account } from '@/domain/execution/account'
 import { Broker } from '@/domain/execution/broker'
 import { Fill } from '@/domain/execution/fill'
-import { Order, OrderStatus } from '@/domain/execution/order'
 import { MarketContext, OperationLevels } from '@/domain/strategies/marketContext'
 import { Strategy, StrategyAction, StrategyDecision } from '@/domain/strategies/strategy'
-import { StrategyState } from '@/domain/strategies/strategyInstance'
-import { formatFill, formatOrderSent } from '@/domain/trading/logFormat'
 import { SessionHost } from '@/domain/trading/sessionHost'
 import { SessionLog, SessionLogEntry } from '@/domain/trading/sessionLog'
 import { TradingSessionConfig } from '@/domain/trading/tradingSession'
 import { confirmationPoints } from '@/domain/testforward/confirmationPoints'
+import { PendingTake } from '@/domain/testforward/pendingTake'
 
 /** Estado de la sesión (§2.1): `awaiting` = pausada esperando `decide()`. */
 export type TestForwardStatus = 'idle' | 'awaiting' | 'finished'
@@ -193,10 +191,17 @@ export class TestForwardSession extends SessionHost<TestForwardBroker> {
   private strategyValue: TestForwardStrategy
   private statusValue: TestForwardStatus = 'idle'
   private confirmationValue: Confirmation | null = null
-  private pendingTake: { order: Order; kind: ConfirmationKind } | null = null
-  private takeFill: Fill | null = null
-  private takeSeq = 0
   private readonly logEntries = new SessionLog<TestForwardLogEntry>()
+  /** Orden propia aceptada por el usuario: su ciclo de vida vive en `PendingTake`. */
+  private readonly pendingTake = new PendingTake({
+    submitDecisionOrder: (request) => this.sessionValue.submitDecisionOrder(request),
+    cancelOrder: (orderId) => this.sessionValue.cancelOrder(orderId),
+    instance: () => this.sessionValue.instance,
+    blockOwnOrder: (kind) => this.strategyValue.blockOwnOrder(kind),
+    releaseOwnOrder: (kind) => this.strategyValue.releaseOwnOrder(kind),
+    releaseOwnOrders: () => this.strategyValue.releaseOwnOrders(),
+    log: (kind, text) => this.pushLog(kind, text),
+  })
 
   constructor(config: TradingSessionConfig, random: () => number = Math.random) {
     // Antes del `super()`: la sesión nace ya con la estrategia envuelta.
@@ -204,7 +209,7 @@ export class TestForwardSession extends SessionHost<TestForwardBroker> {
     super(
       config,
       (inner, account) =>
-        new TestForwardBroker(inner, account, (fill) => this.handleTakeFill(fill)),
+        new TestForwardBroker(inner, account, (fill) => this.pendingTake.handleFill(fill)),
       { ...config, strategy },
     )
     this.strategyValue = strategy
@@ -267,7 +272,7 @@ export class TestForwardSession extends SessionHost<TestForwardBroker> {
       this.syncFinished()
       return
     }
-    this.submitTake(confirmation)
+    this.pendingTake.submit(confirmation)
     this.syncFinished()
   }
 
@@ -301,9 +306,7 @@ export class TestForwardSession extends SessionHost<TestForwardBroker> {
     this.rebuild({ ...this.config, strategy: this.strategyValue })
     this.statusValue = 'idle'
     this.confirmationValue = null
-    this.pendingTake = null
-    this.takeFill = null
-    this.takeSeq = 0
+    this.pendingTake.reset()
     this.logEntries.reset()
   }
 
@@ -359,7 +362,7 @@ export class TestForwardSession extends SessionHost<TestForwardBroker> {
   /** Procesa una vela y gestiona la confirmación resultante. */
   private advanceOne(entryTarget: number | null): void {
     const step = this.sessionValue.advance()
-    this.resolveTake(step.events)
+    this.pendingTake.resolve(step.events)
 
     const found = this.strategyValue.confirmation
     if (found !== null) {
@@ -392,86 +395,6 @@ export class TestForwardSession extends SessionHost<TestForwardBroker> {
     if (this.statusValue === 'idle' && this.sessionValue.finished) {
       this.statusValue = 'finished'
     }
-  }
-
-  /** Orden propia aceptada por el usuario (§2.1: misma semántica que el runner). */
-  private submitTake(confirmation: Confirmation): void {
-    const { decision } = confirmation
-    const isEntry = confirmation.kind === 'entry'
-
-    const submission = this.sessionValue.submitDecisionOrder({
-      decision,
-      kind: confirmation.kind,
-      nextId: () => {
-        this.takeSeq += 1
-        return `t${this.takeSeq}`
-      },
-    })
-
-    if (submission === null) {
-      const text = isEntry ? 'Entrada no admitida (riesgo)' : 'Salida no admitida (sin posición)'
-      this.pushLog('decision', text)
-      return
-    }
-
-    this.pushLog('decision', isEntry ? 'Entrada tomada' : 'Salida ejecutada')
-    if (submission.transition.event !== null) this.pushLog('event', submission.transition.event)
-
-    this.pendingTake = { order: submission.order, kind: confirmation.kind }
-    this.strategyValue.blockOwnOrder(confirmation.kind)
-
-    this.pushLog('order', formatOrderSent(submission.order))
-  }
-
-  /**
-   * Relleno de la orden propia: notificado por `TestForwardBroker.advance`
-   * durante el paso 3 del runner (antes de evaluar) → la instancia queda
-   * abierta/cerrada para la misma vela del relleno.
-   */
-  private handleTakeFill(fill: Fill): void {
-    const pending = this.pendingTake
-    if (pending === null || fill.orderId !== pending.order.id) return
-
-    const expected =
-      pending.kind === 'entry'
-        ? StrategyState.WaitingForEntryFill
-        : StrategyState.WaitingForExitFill
-    const instance = this.sessionValue.instance
-    if (instance.state !== expected) return // el veto u otro motivo ya movió el ciclo
-
-    const transition = instance.onFill()
-    this.takeFill = fill
-    if (transition.event !== null) this.pushLog('event', transition.event)
-  }
-
-  /** Resolución de la orden propia tras cada avance (relleno o rechazo). */
-  private resolveTake(events: readonly string[]): void {
-    const pending = this.pendingTake
-    if (pending === null) return
-
-    if (pending.order.isPending) {
-      // El veto retira la orden de entrada aceptada (misma semántica que el runner).
-      if (pending.kind === 'entry' && events.includes('EntryCancelled')) {
-        this.sessionValue.cancelOrder(pending.order.id)
-        this.pendingTake = null
-        this.strategyValue.releaseOwnOrder('entry')
-        this.pushLog('rejection', `Orden de entrada retirada por veto (${pending.order.id})`)
-      }
-      return
-    }
-
-    if (pending.order.status === OrderStatus.Filled) {
-      const fill = this.takeFill
-      this.takeFill = null
-      if (fill !== null) {
-        this.pushLog('fill', formatFill(fill))
-      }
-    } else {
-      const reason = pending.order.rejectReason ?? pending.order.status
-      this.pushLog('rejection', `Orden no ejecutada (${pending.order.id}): ${reason}`)
-    }
-    this.pendingTake = null
-    this.strategyValue.releaseOwnOrders()
   }
 
   private pushLog(kind: TestForwardLogKind, text: string): void {

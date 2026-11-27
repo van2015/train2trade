@@ -150,6 +150,7 @@ flowchart TB
 
     subgraph testforward["testforward/"]
         TestForwardSession["TestForwardSession"]
+        PendingTakeN["PendingTake (orden propia §2.1)"]
         TestForwardBroker["TestForwardBroker"]
         TestForwardError["TestForwardError"]
         ConfirmationT["Confirmation / ConfirmationKind"]
@@ -274,7 +275,7 @@ flowchart TB
 | `time`          | `errors`                                                                              | tiempo de simulación (§12A)                                                                                                                                                                                 |
 | `backtest`      | `candles`, `strategies`, `execution`, `instruments`, `portfolio`, `trading`, `errors` | motor + `Experiment` (§7/§9); consume `TradingSession` en `runBacktest`                                                                                                                                     |
 | `replay`        | `trading`, `execution`, `candles`, `numbers`, `errors`                                | replay interactivo (§7B): envuelve `TradingSession` con `RecordingBroker`                                                                                                                                   |
-| `testforward`   | `trading`, `strategies`, `execution`, `candles`, `errors`                             | test-forward interactivo (§2): envuelve `TradingSession` con `TestForwardBroker`                                                                                                                            |
+| `testforward`   | `trading`, `strategies`, `execution`, `candles`, `errors`                             | test-forward interactivo (§2): envuelve `TradingSession` con `TestForwardBroker`; `PendingTake` gestiona la orden propia del usuario                                                                        |
 | `storage`       | `candles`, `instruments`, `execution`, `strategies`, `backtest`, `errors`, `guards`   | adaptadores con `Storage` inyectado: `CandleRepository`, `ExperimentRepository`, `StrategyRepository` + `store.ts` (claves por prefijo y parseo JSON compartidos)                                           |
 
 > El ciclo histórico `execution ↔ portfolio` se resolvió con el puerto `Account`
@@ -1032,6 +1033,26 @@ classDiagram
             +onFillHook: function
             +advance(candle: Candle) Fill[]
         }
+        class PendingTake {
+            -order: Order
+            -kind: ConfirmationKind
+            -fill: Fill
+            -seq: number
+            +submit(confirmation: Confirmation)
+            +handleFill(fill: Fill)
+            +resolve(events: string[])
+            +reset()
+        }
+        class PendingTakeHost {
+            <<interface>>
+            +submitDecisionOrder(request) DecisionOrderSubmission
+            +cancelOrder(orderId: string)
+            +instance() StrategyInstance
+            +blockOwnOrder(kind: ConfirmationKind)
+            +releaseOwnOrder(kind: ConfirmationKind)
+            +releaseOwnOrders()
+            +log(kind: TestForwardLogKind, text: string)
+        }
         class TestForwardStrategy {
             -confirmationValue: Confirmation
             -slOverride: number
@@ -1174,6 +1195,8 @@ classDiagram
     replayIntervalMs ..> Timeframe : intervalo en tiempo real (7B)
     TestForwardSession --> TradingSession : motor compartido (7)
     TestForwardSession --> Confirmation : pausa a decidir
+    TestForwardSession --> PendingTake : orden propia (2.1)
+    PendingTake ..> TestForwardStrategy : silencia senales propias (2.1)
     TestForwardStrategy ..> Confirmation : produce la confirmacion (2.1)
     TestForwardSession ..> TestForwardBroker : decorador con hook de fill
     TestForwardBroker ..> Fill : notifica rellenos a la sesion
@@ -1421,7 +1444,7 @@ Tipos (alias/DTO de construcción): `CandleFields`, `TimeframeCode`, `CsvDelimit
 `ExperimentSnapshot`, `ComparisonField`, `ComparisonRow`, `ComparisonTable`, `OptimizationConfig`,
 `OptimizationRun`, `OptimizationResult`, `StrategyFactory`, `RobustnessReport`, `SensitivityEntry`,
 `ReplayStatus`, `ReplayLogKind`, `ReplayLogEntry`, `ReplayStep`, `TestForwardStatus`,
-`ConfirmationKind`, `Confirmation`, `TestForwardLogKind`, `TestForwardLogEntry`.
+`ConfirmationKind`, `Confirmation`, `TestForwardLogKind`, `TestForwardLogEntry`, `PendingTakeHost`.
 
 > **Cambio respecto a versiones anteriores:** `TestForwardConfig` y `TestForwardRun` **ya no
 > existen** (eran del test-forward automático por split, eliminado en 2026-11-14) y
