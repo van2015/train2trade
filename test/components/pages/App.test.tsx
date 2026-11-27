@@ -91,7 +91,7 @@ function openSection(name: 'Datos' | 'Experimentos') {
 function clickChart(x: number) {
   const container = document.querySelector('.candle-chart__canvas')
   expect(container).not.toBeNull()
-  fireEvent.mouseDown(container as Element, { clientX: x, clientY: 100 })
+  fireEvent.pointerDown(container as Element, { clientX: x, clientY: 100 })
   fireEvent.click(container as Element, { clientX: x, clientY: 100 })
 }
 

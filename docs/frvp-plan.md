@@ -22,9 +22,10 @@
 > para todos los perfiles (no uno por id), `layoutProfile` vive en el fichero del primitive, el
 > snapeo usa solo el **tiempo** del clic (el rango es temporal: no hace falta `coordinateToPrice`),
 > un doble clic en la misma vela **sí cierra** un perfil de una vela (como en TV) y los perfiles se
-> pintan **solo en la pestaña Gráfico** (replay/test-forward no los muestran). **Corrección
-> 2026-11-27**: el dibujo pasa de `chart.subscribeClick` a **eventos nativos** del contenedor — la
-> librería se comía el segundo clic si era a <500 ms del primero (ver §2.7).
+> pintan **solo en la pestaña Gráfico** (replay/test-forward no los muestran). **Correcciones
+> 2026-11-27**: (1) la librería se comía el segundo clic si era a <500 ms del primero → el dibujo
+> pasó a eventos nativos; (2) después se unificó **todo el puntero** (hover de leyenda incluido) en
+> `utils/chartPointer.ts`, dejando `CandleChart` sin suscripciones de puntero (ver §2.7).
 
 ## 1. Qué replica de TradingView
 
@@ -241,14 +242,23 @@ function nextProfileId(): string // id por sesión (sin crypto en jsdom)
 - `click` en `idle` → ancla; `click` en `anchored` → cierra **normalizado** `from <= to` (un doble
   clic en la misma vela cierra un perfil de una vela, como en TV). `cancel` (Escape o el botón del
   panel) → `idle`.
-- Eventos del chart: **`mousedown`/`click` nativos sobre el contenedor** + `subscribeCrosshairMove`
-  para el preview. Se descartó `chart.subscribeClick` (corrección 2026-11-27): la librería
-  clasifica los clics con una ventana de 500 ms y **se come el segundo** (doble-clic si es en la
-  misma posición, descarte si está a ≥5 px) → el segundo clic del rango no llegaba nunca. El
-  handler replica el umbral `CancelClickManhattanDistance` (≥5 px = arrastre, no clic), convierte
-  `x` con `timeScale().coordinateToTime(x)` y snapea a la vela más cercana: al ser un rango
-  **temporal** no hace falta `coordinateToPrice`. El preview es una caja temporal a altura
-  completa del panel.
+- **Puntero unificado (corrección 2026-11-27)**: toda la interacción de puntero vive en
+  `src/components/utils/chartPointer.ts` — `bindChartPointer(container, { timeAt, onHover,
+onSelect }) → cleanup` — con **eventos nativos**: `pointerdown`/`pointermove`/`pointerleave`/
+  `click`. `onSelect` es el dibujo (primer clic ancla, segundo cierra) y `onHover` la leyenda y
+  la caja de preview (draft), de modo que hover y dibujo comparten mecanismo. Se descartaron las
+  suscripciones de puntero de la librería: `subscribeClick` clasifica los clics con una ventana de
+  500 ms y **se come el segundo** (doble-clic si es en la misma posición, descarte si está a ≥5 px)
+  → el cierre del rango se perdía; `subscribeCrosshairMove` se migró a `pointermove` (cubre
+  táctil, como el crosshair).
+  - El módulo replica el umbral `CancelClickManhattanDistance` (≥5 px = arrastre, no clic) y
+    convierte `x` con `timeScale().coordinateToTime(x)`; el snapeo a la vela más cercana vive en
+    `CandleChart` (al ser un rango **temporal** no hace falta `coordinateToPrice`). El preview es
+    una caja temporal a altura completa del panel.
+  - En `CandleChart` ya no hay ninguna suscripción de la librería para el puntero: solo quedan el
+    viewport (`subscribeVisibleTimeRangeChange`, notificación de estado, sin equivalente DOM) y
+    `window keydown` (Escape). `test/setup.ts` aliasa `PointerEvent → MouseEvent` porque jsdom no
+    lo implementa (si no, `fireEvent` perdería `clientX`).
 - Activación desde `IndicatorPanel` (sección nueva **Fixed Range Volume Profile**):
   - botón **Añadir rango** (arma el modo; al cerrar el rango se desarma solo),
   - **lista de perfiles** añadidos con botón ✕ (borrado; en TV se borra seleccionando el dibujo —
@@ -269,7 +279,7 @@ function nextProfileId(): string // id por sesión (sin crypto en jsdom)
 ## 4. Rondas TDD (completadas)
 
 Convención: rojo → verde → `pnpm test && pnpm typecheck && pnpm format:check && pnpm imports:check`.
-Tests nuevos del FRVP: **+77** (60 en ficheros nuevos + 7 en `CandleChart`, +9 en `IndicatorPanel`
+Tests nuevos del FRVP: **+84** (67 en ficheros nuevos + 7 en `CandleChart`, +9 en `IndicatorPanel`
 y +1 en `App`).
 
 - **T1 — Dominio** (`src/domain/volumeProfile/`): `buildVolumeProfile` + `valueArea`.
@@ -289,8 +299,7 @@ y +1 en `App`).
   Tests (16).
 - **T4 — Integración en `CandleChart`**: `profileDrawing.ts` (máquina + snap + id), primitive
   adjunto a la serie, props (`profiles`/`profileSettings`/`drawing`/`onProfilesChange`/
-  `onDrawingChange`), handlers nativos `mousedown`/`click` + `subscribeCrosshairMove` y tecla
-  Escape. Tests en
+  `onDrawingChange`), puntero vía `bindChartPointer` (ver T7) y tecla Escape. Tests en
   `CandleChart.test.tsx` (+7) y `profileDrawing.test.ts` (+8).
 - **T5 — UI y estado**: sección FRVP en `IndicatorPanel` (+9), estado en `useMarketData`, plumbing
   `MainArea → ChartView → CandleChart` y `AppSidebar → IndicatorPanel`, estilos
@@ -298,6 +307,11 @@ y +1 en `App`).
 - **T6 — Documentación**: `proyectstate.md`, `domain-diagram.md` (**paquete nuevo**
   `src/domain/volumeProfile/` con su flecha `volumeProfile → candles`, 3 errores nuevos) y
   `pnpm docs:check`.
+- **T7 — Unificación de eventos (corrección 2026-11-27)**: `utils/chartPointer.ts`
+  (`bindChartPointer` → `pointerdown`/`pointermove`/`pointerleave`/`click` + umbral de 5 px)
+  absorbe el hover de la leyenda (antes `subscribeCrosshairMove`) y el dibujo → `CandleChart` sin
+  suscripciones de puntero; alias `PointerEvent → MouseEvent` en `test/setup.ts` (jsdom no lo
+  implementa). Tests (7) + leyenda/draft migrados.
 
 ## 5. Invariantes
 

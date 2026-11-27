@@ -21,6 +21,7 @@ import {
   toVolumeData,
 } from '@/components/utils/chartData'
 import { syncLineSeries } from '@/components/utils/lineSeries'
+import { bindChartPointer } from '@/components/utils/chartPointer'
 import {
   buildProfileRender,
   DEFAULT_VOLUME_PROFILE_SETTINGS,
@@ -195,59 +196,48 @@ export function CandleChart({
     volumeSeriesRef.current = volumeSeries
     profilePrimitiveRef.current = profilePrimitive
 
-    chart.subscribeCrosshairMove((param) => {
-      const time = param.time
-      if (typeof time !== 'number') {
-        setHovered(null)
-      } else {
+    // Puntero del chart en una sola forma: eventos nativos vía `bindChartPointer`
+    // (hover de la leyenda + dibujo de rangos). Por qué no las suscripciones de
+    // puntero de la librería, en `utils/chartPointer.ts`.
+    const unbindPointer = bindChartPointer(container, {
+      timeAt: (x) => {
+        const time = chart.timeScale().coordinateToTime(x)
+        return typeof time === 'number' ? time : null
+      },
+      onHover: (time) => {
+        if (time === null) {
+          setHovered(null)
+          profilePrimitive.setDraft(null)
+          return
+        }
         setHovered(candlesBySecondRef.current.get(time) ?? null)
-      }
 
-      const state = drawingStateRef.current
-      if (!drawPropsRef.current.drawing || state.phase !== 'anchored' || typeof time !== 'number') {
+        const state = drawingStateRef.current
+        if (!drawPropsRef.current.drawing || state.phase !== 'anchored') {
+          profilePrimitive.setDraft(null)
+          return
+        }
+        const snapped = snapToCandle(candlesRef.current, time * 1000)
+        profilePrimitive.setDraft(snapped === null ? null : { from: state.from, to: snapped })
+      },
+      onSelect: (time) => {
+        if (!drawPropsRef.current.drawing) return
+        const snapped = snapToCandle(candlesRef.current, time * 1000)
+        if (snapped === null) return
+
+        const outcome = nextDrawing(drawingStateRef.current, { kind: 'click', time: snapped })
+        drawingStateRef.current = outcome.state
+        if (outcome.committed === undefined) return
+
+        const { from, to } = outcome.committed
+        drawPropsRef.current.onProfilesChange?.([
+          ...drawPropsRef.current.profiles,
+          { id: nextProfileId(), from, to },
+        ])
+        drawPropsRef.current.onDrawingChange?.(false)
         profilePrimitive.setDraft(null)
-        return
-      }
-      const snapped = snapToCandle(candlesRef.current, time * 1000)
-      profilePrimitive.setDraft(snapped === null ? null : { from: state.from, to: snapped })
+      },
     })
-
-    // Modo "añadir rango": primer clic ancla, segundo cierra el rango (snapeado a vela).
-    // Se usan los eventos nativos del contenedor en vez de `chart.subscribeClick`:
-    // la librería clasifica los clics con una ventana de 500 ms y se come el
-    // segundo (doble-clic o descarte) → el dibujo perdería el cierre del rango.
-    let downPoint: { x: number; y: number } | null = null
-    const onMouseDown = (event: MouseEvent) => {
-      downPoint = { x: event.clientX, y: event.clientY }
-    }
-    const onClick = (event: MouseEvent) => {
-      if (downPoint === null) return
-      // Mismo umbral que CancelClickManhattanDistance: arrastre/pan ≠ clic.
-      const moved = Math.abs(event.clientX - downPoint.x) + Math.abs(event.clientY - downPoint.y)
-      downPoint = null
-      if (moved >= 5) return
-      if (!drawPropsRef.current.drawing) return
-
-      const rect = container.getBoundingClientRect()
-      const time = chart.timeScale().coordinateToTime(event.clientX - rect.left)
-      if (typeof time !== 'number') return
-      const snapped = snapToCandle(candlesRef.current, time * 1000)
-      if (snapped === null) return
-
-      const outcome = nextDrawing(drawingStateRef.current, { kind: 'click', time: snapped })
-      drawingStateRef.current = outcome.state
-      if (outcome.committed === undefined) return
-
-      const { from, to } = outcome.committed
-      drawPropsRef.current.onProfilesChange?.([
-        ...drawPropsRef.current.profiles,
-        { id: nextProfileId(), from, to },
-      ])
-      drawPropsRef.current.onDrawingChange?.(false)
-      profilePrimitive.setDraft(null)
-    }
-    container.addEventListener('mousedown', onMouseDown)
-    container.addEventListener('click', onClick)
 
     // El viewport del chart escribe la ventana (zoom persistente por pestaña).
     chart.timeScale().subscribeVisibleTimeRangeChange((visible) => {
@@ -263,8 +253,7 @@ export function CandleChart({
     })
 
     return () => {
-      container.removeEventListener('mousedown', onMouseDown)
-      container.removeEventListener('click', onClick)
+      unbindPointer()
       chart.remove()
       chartRef.current = null
       candleSeriesRef.current = null

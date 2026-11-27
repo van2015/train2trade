@@ -182,23 +182,23 @@ describe('CandleChart', () => {
     expect(legend).toHaveTextContent('Volumen')
   })
 
-  it('la leyenda sigue al cursor mediante subscribeCrosshairMove', () => {
+  it('la leyenda sigue al cursor con pointermove (puntero nativo)', () => {
     const candles = [candle(1_000, 100), candle(2_000, 200)]
     render(<CandleChart window={chartWindowStub({ candles })} />)
+    const container = document.querySelector('.candle-chart__canvas')
+    expect(container).not.toBeNull()
 
-    const handler = chartMock.subscribeCrosshairMove.mock.calls[0]?.[0] as (param: {
-      time?: number
-    }) => void
-    expect(handler).toBeDefined()
-
-    // Sin tiempo (cursor fuera del rango) → vuelve a la última vela.
-    act(() => handler({ time: undefined }))
+    // Sin tiempo (cursor fuera del chart) → vuelve a la última vela.
+    fireEvent.pointerLeave(container as Element)
     expect(screen.getByTestId('chart-legend')).toHaveTextContent('200')
 
-    // Con tiempo → muestra la vela bajo el cursor.
-    act(() => handler({ time: 1 }))
+    // Con tiempo (coordinateToTime identidad en el mock: x en segundos) → vela bajo el cursor.
+    fireEvent.pointerMove(container as Element, { clientX: 1, clientY: 100 })
     expect(screen.getByTestId('chart-legend')).toHaveTextContent('100')
     expect(screen.getByTestId('chart-legend')).toHaveTextContent('1970-01-01 00:00')
+
+    // El puntero es nativo (un solo mecanismo): la suscripción de la librería queda intacta.
+    expect(chartMock.subscribeCrosshairMove).not.toHaveBeenCalled()
   })
 
   it('muestra el estado vacío cuando no hay velas', () => {
@@ -288,19 +288,21 @@ describe('CandleChart', () => {
   describe('Fixed Range Volume Profile', () => {
     const candles = [candle(1_000), candle(2_000), candle(3_000)]
 
-    /**
-     * Clic real sobre el contenedor del chart (mousedown + click, sin
-     * movimiento): el dibujo escucha los eventos nativos, no `subscribeClick`.
-     */
-    function clickChart(x: number) {
+    /** Contenedor del chart (donde se escucha el puntero). */
+    function chartContainer(): Element {
       const container = document.querySelector('.candle-chart__canvas')
       expect(container).not.toBeNull()
-      fireEvent.mouseDown(container as Element, { clientX: x, clientY: 100 })
-      fireEvent.click(container as Element, { clientX: x, clientY: 100 })
+      return container as Element
     }
 
-    function crosshairHandler(): (param: { time?: number }) => void {
-      return chartMock.subscribeCrosshairMove.mock.calls[0]?.[0] as never
+    /**
+     * Clic real sobre el contenedor (pointerdown + click, sin movimiento): el
+     * puntero vive en eventos nativos, no en las suscripciones de la librería.
+     */
+    function clickChart(x: number) {
+      const container = chartContainer()
+      fireEvent.pointerDown(container, { clientX: x, clientY: 100 })
+      fireEvent.click(container, { clientX: x, clientY: 100 })
     }
 
     function attachedPrimitive(): VolumeProfilePrimitive {
@@ -380,10 +382,10 @@ describe('CandleChart', () => {
       const setDraft = vi.spyOn(primitive, 'setDraft')
 
       clickChart(1)
-      act(() => crosshairHandler()({ time: 3 }))
+      fireEvent.pointerMove(chartContainer(), { clientX: 3, clientY: 100 })
       expect(setDraft).toHaveBeenLastCalledWith({ from: 1_000, to: 3_000 })
 
-      act(() => crosshairHandler()({ time: undefined }))
+      fireEvent.pointerLeave(chartContainer())
       expect(setDraft).toHaveBeenLastCalledWith(null)
     })
 

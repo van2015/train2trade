@@ -4,7 +4,7 @@
 > (arquitectura y fases) y [`refactors-no-realizados.md`](./refactors-no-realizados.md) (refactors aplazados).
 >
 > Última actualización: 2026-11-27 — `pnpm test && pnpm typecheck && pnpm format:check &&
-pnpm imports:check` en verde (**1301 tests**, 91 archivos; **+77** del FRVP). `pnpm build` compila
+pnpm imports:check` en verde (**1312 tests**, 93 archivos; **+84** del FRVP). `pnpm build` compila
 > sin errores.
 
 ## Qué hay
@@ -444,7 +444,8 @@ perfiles **solo en la pestaña Gráfico**. Fuera de alcance v1: `Ticks Per Row` 
 | `buildProfileRender` — dominio → modelo de dibujo (weights por modo, líneas, estilo) + `CHART_COLORS.vp*`   | `src/components/utils/volumeProfileData.ts`                      | 10    |
 | `VolumeProfilePrimitive` — `ISeriesPrimitive` con `layoutProfile`/`layoutDraft` puros y renderer canvas     | `src/components/utils/volumeProfilePrimitive.ts`                 | 16    |
 | `profileDrawing` — máquina de dibujo (ancla/cierre), `snapToCandle`, `nextProfileId`                        | `src/components/utils/profileDrawing.ts`                         | 8     |
-| `CandleChart` — primitive adjunto a la serie de velas, `subscribeClick`/crosshair, Escape, props del perfil | `src/components/organisms/CandleChart.tsx`                       | +7    |
+| `chartPointer` — puntero nativo unificado (`pointerdown`/`pointermove`/`pointerleave`/`click`, umbral 5 px) | `src/components/utils/chartPointer.ts`                           | 7     |
+| `CandleChart` — primitive adjunto a la serie de velas, puntero vía `bindChartPointer`, Escape, props        | `src/components/organisms/CandleChart.tsx`                       | +7    |
 | `IndicatorPanel` — sección FRVP (Añadir rango, lista con borrado, filas/%VA/modo/ancho/lado/visibilidades)  | `src/components/molecules/IndicatorPanel.tsx`                    | +9    |
 | Estado y cableado — `useMarketData` (slice), `AppSidebar`, `MainArea`, `ChartView`, estilos `.profile-*`    | `src/components/hooks/useMarketData.ts`, templates, `styles.css` | —     |
 | E2E: armar desde el panel → dos clics → rango en la lista → borrar                                          | `test/components/pages/App.test.tsx`                             | +1    |
