@@ -3,13 +3,14 @@ import { describeError } from '@/domain/errors'
 import { Candle } from '@/domain/candles/candle'
 import { evaluatePriceExpr } from '@/domain/strategies/priceExpr'
 import { Strategy } from '@/domain/strategies/strategy'
-import { StrategyState } from '@/domain/strategies/strategyInstance'
 import { TestForwardSession } from '@/domain/testforward/session'
 import { formatChartPrice, formatChartTime } from '@/components/utils/chartData'
 import { Field } from '@/components/atoms/Field'
 import { Button } from '@/components/atoms/Button'
 import { ErrorText } from '@/components/atoms/ErrorText'
 import { Hint } from '@/components/atoms/Hint'
+import { SessionLog } from '@/components/molecules/SessionLog'
+import { SessionReadout } from '@/components/molecules/SessionReadout'
 
 export interface TestForwardSessionViewProps {
   session: TestForwardSession | null
@@ -18,21 +19,11 @@ export interface TestForwardSessionViewProps {
   onProgress: (cursor: number | null) => void
 }
 
-const STRATEGY_LABELS: Record<StrategyState, string> = {
-  [StrategyState.WaitingForSignal]: 'Esperando señal',
-  [StrategyState.WaitingForEntryFill]: 'Entrada en vuelo',
-  [StrategyState.WaitingForExitSignal]: 'Esperando salida',
-  [StrategyState.WaitingForExitFill]: 'Salida en vuelo',
-}
-
 const STATUS_LABELS = {
   idle: 'En curso',
   awaiting: 'Esperando decisión',
   finished: 'Terminado',
 } as const
-
-/** Entradas del log que se pintan (el dominio guarda todas). */
-const VISIBLE_LOG_ENTRIES = 100
 
 /**
  * UI de la sesión de test-forward (§2.3, patrón Replay): se monta **siempre**
@@ -177,9 +168,6 @@ export function TestForwardSessionView({
     )
   }
 
-  const entries = session.log
-  const logStart = Math.max(0, entries.length - VISIBLE_LOG_ENTRIES)
-
   return (
     <section className="tf-session" aria-label="Sesión de test-forward" data-testid="tf-session">
       <div className="replay-controls">
@@ -239,38 +227,21 @@ export function TestForwardSessionView({
         {STATUS_LABELS[session.status]}
       </p>
 
-      <dl className="replay-readout" data-testid="tf-readout">
-        <div>
-          <dt>Equity</dt>
-          <dd data-testid="tf-equity">
-            {formatChartPrice(session.session.portfolio.equity(markPrice))}
-          </dd>
-        </div>
-        <div>
-          <dt>Efectivo</dt>
-          <dd data-testid="tf-cash">{formatChartPrice(session.session.portfolio.cash)}</dd>
-        </div>
-        <div>
-          <dt>Posición</dt>
-          <dd data-testid="tf-position">
-            {position === null
-              ? 'sin posición'
-              : `${formatChartPrice(position.qty)} @ ${formatChartPrice(position.avgEntryPrice)}`}
-          </dd>
-        </div>
-        <div>
-          <dt>Estrategia</dt>
-          <dd data-testid="tf-state">{STRATEGY_LABELS[session.session.instance.state]}</dd>
-        </div>
-        <div>
-          <dt>Órdenes en vuelo</dt>
-          <dd data-testid="tf-pending">{pending}</dd>
-        </div>
-        <div>
-          <dt>Puntos pendientes</dt>
-          <dd data-testid="tf-points">{pendingPoints}</dd>
-        </div>
-      </dl>
+      <SessionReadout
+        prefix="tf"
+        stateTestId="tf-state"
+        equity={session.session.portfolio.equity(markPrice)}
+        cash={session.session.portfolio.cash}
+        position={position}
+        strategyState={session.session.instance.state}
+        pending={pending}
+        extra={
+          <div>
+            <dt>Puntos pendientes</dt>
+            <dd data-testid="tf-points">{pendingPoints}</dd>
+          </div>
+        }
+      />
 
       <div className="tf-levels">
         {levelBlock('tp')}
@@ -279,13 +250,7 @@ export function TestForwardSessionView({
 
       <ErrorText error={error} testId="tf-session-error" />
 
-      <ul className="replay-log" role="log" data-testid="tf-log">
-        {entries.slice(logStart).map((entry, index) => (
-          <li key={logStart + index}>
-            <span className="replay-log__time">{formatChartTime(entry.time)}</span> {entry.text}
-          </li>
-        ))}
-      </ul>
+      <SessionLog entries={session.log} testId="tf-log" />
     </section>
   )
 }

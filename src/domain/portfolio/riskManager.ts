@@ -130,11 +130,7 @@ export class RiskManager {
     return exposureAfter <= equity * this.maxPositionFraction + EXPOSURE_EPSILON
   }
 
-  /**
-   * Decimales de cantidad (punto abierto #2 del plan): redondear hacia abajo
-   * garantiza que el coste de la orden no supere el presupuesto por FP (p. ej.
-   * `1000/95 * 95 > 1000`). Un exchange real usaría pasos de precisión mayores.
-   */
+  /** Redondea hacia abajo: el coste de la orden no supera el presupuesto. */
   private roundDownQty(qty: number): number {
     const factor = 10 ** QTY_PRECISION
     return Math.floor(qty * factor) / factor

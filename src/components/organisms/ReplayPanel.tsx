@@ -5,14 +5,15 @@ import { Timeframe } from '@/domain/candles/timeframe'
 import { MarketReplayEngine } from '@/domain/replay/replayEngine'
 import { REPLAY_SPEEDS, replayIntervalMs } from '@/domain/replay/speed'
 import { buildStrategy, StrategySpec } from '@/domain/strategies/spec'
-import { StrategyState } from '@/domain/strategies/strategyInstance'
 import { DEFAULT_PARAMS, fundingOf, Params, validate } from '@/components/utils/backtestForm'
-import { formatChartPrice, formatChartTime } from '@/components/utils/chartData'
+import { formatChartTime } from '@/components/utils/chartData'
 import { Field } from '@/components/atoms/Field'
 import { Button } from '@/components/atoms/Button'
 import { ErrorText } from '@/components/atoms/ErrorText'
 import { ExperimentParamsForm } from '@/components/molecules/ExperimentParamsForm'
 import { NoCandlesHint } from '@/components/molecules/NoCandlesHint'
+import { SessionLog } from '@/components/molecules/SessionLog'
+import { SessionReadout } from '@/components/molecules/SessionReadout'
 import { StrategyHint } from '@/components/molecules/StrategyHint'
 
 export interface ReplayPanelProps {
@@ -23,16 +24,6 @@ export interface ReplayPanelProps {
   strategy: StrategySpec | null
   onProgress: (cursor: number | null) => void
 }
-
-const STRATEGY_LABELS: Record<StrategyState, string> = {
-  [StrategyState.WaitingForSignal]: 'Esperando señal',
-  [StrategyState.WaitingForEntryFill]: 'Entrada en vuelo',
-  [StrategyState.WaitingForExitSignal]: 'Esperando salida',
-  [StrategyState.WaitingForExitFill]: 'Salida en vuelo',
-}
-
-/** Entradas del log que se pintan (el dominio guarda todas). */
-const VISIBLE_LOG_ENTRIES = 100
 
 /**
  * Panel de replay interactivo (Fase 5, §7B, UI mínima): formulario de la demo
@@ -168,7 +159,6 @@ export function ReplayPanel({ candles, timeframe, strategy, onProgress }: Replay
   const canManual = engine !== null && !finished && fractionValid && pending === 0
 
   const entries = engine?.log ?? []
-  const logStart = Math.max(0, entries.length - VISIBLE_LOG_ENTRIES)
 
   return (
     <section className="replay-panel" aria-label="Replay">
@@ -214,34 +204,15 @@ export function ReplayPanel({ candles, timeframe, strategy, onProgress }: Replay
             {cursor > 0 ? <> · {formatChartTime(lastCandle.time)}</> : null}
           </p>
 
-          <dl className="replay-readout" data-testid="replay-readout">
-            <div>
-              <dt>Equity</dt>
-              <dd data-testid="replay-equity">
-                {formatChartPrice(session.portfolio.equity(markPrice))}
-              </dd>
-            </div>
-            <div>
-              <dt>Efectivo</dt>
-              <dd data-testid="replay-cash">{formatChartPrice(session.portfolio.cash)}</dd>
-            </div>
-            <div>
-              <dt>Posición</dt>
-              <dd data-testid="replay-position">
-                {position === null
-                  ? 'sin posición'
-                  : `${formatChartPrice(position.qty)} @ ${formatChartPrice(position.avgEntryPrice)}`}
-              </dd>
-            </div>
-            <div>
-              <dt>Estrategia</dt>
-              <dd data-testid="replay-strategy">{STRATEGY_LABELS[session.instance.state]}</dd>
-            </div>
-            <div>
-              <dt>Órdenes en vuelo</dt>
-              <dd data-testid="replay-pending">{pending}</dd>
-            </div>
-          </dl>
+          <SessionReadout
+            prefix="replay"
+            stateTestId="replay-strategy"
+            equity={session.portfolio.equity(markPrice)}
+            cash={session.portfolio.cash}
+            position={position}
+            strategyState={session.instance.state}
+            pending={pending}
+          />
 
           <div className="replay-manual">
             <Field label="Fracción (%)">
@@ -262,13 +233,7 @@ export function ReplayPanel({ candles, timeframe, strategy, onProgress }: Replay
             </Button>
           </div>
 
-          <ul className="replay-log" role="log" data-testid="replay-log">
-            {entries.slice(logStart).map((entry, index) => (
-              <li key={logStart + index}>
-                <span className="replay-log__time">{formatChartTime(entry.time)}</span> {entry.text}
-              </li>
-            ))}
-          </ul>
+          <SessionLog entries={entries} testId="replay-log" />
         </>
       )}
     </section>

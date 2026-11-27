@@ -262,12 +262,7 @@ export class MarketReplayEngine {
 
   /** `ready|playing → playing`; `playing` o `finished` → `ReplayError`. */
   play(): void {
-    if (this.statusValue === 'finished') {
-      throw new ReplayError(
-        'la reproducción ya terminó; reinicia para volver a empezar',
-        'finished',
-      )
-    }
+    this.assertNotFinished()
     if (this.statusValue === 'playing') {
       throw new ReplayError('la reproducción ya está en marcha', 'playing')
     }
@@ -287,12 +282,7 @@ export class MarketReplayEngine {
    * en `playing` (lo llama el timer); en `finished` → `ReplayError`.
    */
   step(): ReplayStep {
-    if (this.statusValue === 'finished') {
-      throw new ReplayError(
-        'la reproducción ya terminó; reinicia para volver a empezar',
-        'finished',
-      )
-    }
+    this.assertNotFinished()
 
     const logStart = this.lastStepLogIndex
     const candleStep = this.sessionValue.advance()
@@ -356,18 +346,22 @@ export class MarketReplayEngine {
     return this.submitManual(OrderSide.Sell, qty)
   }
 
-  /** Regla de orden única en vuelo + no operar en `finished`. */
+  /** Terminada la reproducción no se puede operar ni tener órdenes en vuelo. */
   private assertCanTrade(): void {
-    if (this.statusValue === 'finished') {
-      throw new ReplayError(
-        'la reproducción ya terminó; reinicia para volver a empezar',
-        'finished',
-      )
-    }
+    this.assertNotFinished()
     if (this.sessionValue.pendingOrderCount() > 0) {
       throw new ReplayError(
         'ya hay una orden en vuelo (manual o de la estrategia): espera a que se resuelva',
         'pending',
+      )
+    }
+  }
+
+  private assertNotFinished(): void {
+    if (this.statusValue === 'finished') {
+      throw new ReplayError(
+        'la reproducción ya terminó; reinicia para volver a empezar',
+        'finished',
       )
     }
   }
