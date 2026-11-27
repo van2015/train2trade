@@ -38,6 +38,16 @@ export interface StrategyEditorProps {
 
 type LevelKey = 'takeProfit' | 'stopLoss'
 
+/** Secciones de regla opcional del editor: checkbox + `RuleEditor` condicional. */
+const RULE_SECTIONS = {
+  exitRule: { label: 'Salida por regla', ruleLabel: 'Regla de salida', testId: 'exit-rule' },
+  invalidation: {
+    label: 'Veto (invalidación)',
+    ruleLabel: 'Regla de veto',
+    testId: 'invalidation-rule',
+  },
+} as const
+
 /**
  * Editor de plantilla de estrategias (§1.8): formulario por bloques —
  * nombre, indicadores agrupados por clase, entrada (regla + ejecución +
@@ -308,15 +318,77 @@ export function StrategyEditor({
       return copy
     })
 
-  const changeTriggerAction = (index: number, action: TriggerAction) => {
-    const trigger = triggers[index]
-    if (trigger === undefined) return
-    const needsFraction = action === 'request_add' || action === 'request_reduce'
-    setTrigger(index, {
-      ...trigger,
-      action,
-      fraction: needsFraction ? (trigger.fraction ?? 1) : undefined,
-    })
+  /** Fila de un trigger: precio, acción, ejecución, fracción y borrado. */
+  const triggerRow = (trigger: TriggerSpec, index: number) => {
+    const changeAction = (action: TriggerAction) => {
+      const needsFraction = action === 'request_add' || action === 'request_reduce'
+      setTrigger(index, {
+        ...trigger,
+        action,
+        fraction: needsFraction ? (trigger.fraction ?? 1) : undefined,
+      })
+    }
+
+    return (
+      <div className="rule-node__row" key={index} data-testid={`trigger-${index}`}>
+        <PriceExprEditor
+          id={`trigger-price-${index}`}
+          label={`Trigger ${index + 1} precio`}
+          value={trigger.price}
+          options={priceOperandAliases(classes, operationAliases('trigger'))}
+          onChange={(price) => setTrigger(index, { ...trigger, price })}
+        />
+        <Field label="Acción">
+          <select
+            aria-label={`Trigger ${index + 1} acción`}
+            value={trigger.action}
+            onChange={(event) => changeAction(event.target.value as TriggerAction)}
+          >
+            <option value="request_entry">Entrar</option>
+            <option value="request_add">Añadir posición</option>
+            <option value="request_reduce">Reducir posición</option>
+            <option value="request_exit">Salir</option>
+          </select>
+        </Field>
+        <Field label="Ejecución">
+          <select
+            aria-label={`Trigger ${index + 1} ejecución`}
+            value={trigger.execution}
+            onChange={(event) =>
+              setTrigger(index, {
+                ...trigger,
+                execution: event.target.value as 'limit' | 'market',
+              })
+            }
+          >
+            <option value="market">A mercado</option>
+            <option value="limit">Límite</option>
+          </select>
+        </Field>
+        {(trigger.action === 'request_add' || trigger.action === 'request_reduce') && (
+          <Field label="Fracción">
+            <input
+              type="number"
+              min={0}
+              max={1}
+              step={0.01}
+              aria-label={`Trigger ${index + 1} fracción`}
+              value={trigger.fraction ?? 1}
+              onChange={(event) =>
+                setTrigger(index, { ...trigger, fraction: Number(event.target.value) })
+              }
+            />
+          </Field>
+        )}
+        <Button
+          variant="ghost"
+          aria-label={`Quitar trigger ${index + 1}`}
+          onClick={() => removeTrigger(index)}
+        >
+          ✕
+        </Button>
+      </div>
+    )
   }
 
   /* ------------------------------ salida y veto ----------------------------- */
@@ -330,6 +402,37 @@ export function StrategyEditor({
       }
       return { ...d, [key]: defaultCondition() }
     })
+
+  /**
+   * Par checkbox + editor de una regla opcional: el mismo patrón para la salida
+   * por regla y el veto (§1.8); etiquetas y testId salen de `RULE_SECTIONS`.
+   */
+  const ruleToggleSection = (key: keyof typeof RULE_SECTIONS, operations: readonly string[]) => {
+    const { label, ruleLabel, testId } = RULE_SECTIONS[key]
+    const rule = draft[key]
+    return (
+      <>
+        <Field check label={label}>
+          <input
+            type="checkbox"
+            checked={rule !== undefined}
+            onChange={(event) => toggleRule(key, event.target.checked)}
+          />
+        </Field>
+        {rule !== undefined && (
+          <RuleEditor
+            testId={testId}
+            label={ruleLabel}
+            value={rule}
+            classes={classes}
+            operations={operations}
+            onAddConstant={quickAddConstant}
+            onChange={(next) => update((d) => ({ ...d, [key]: next }))}
+          />
+        )}
+      </>
+    )
+  }
 
   /* --------------------------------- guardado ------------------------------- */
 
@@ -416,107 +519,14 @@ export function StrategyEditor({
       )}
 
       <h4 className="strategy-editor__block">Triggers</h4>
-      {triggers.map((trigger, index) => (
-        <div className="rule-node__row" key={index} data-testid={`trigger-${index}`}>
-          <PriceExprEditor
-            id={`trigger-price-${index}`}
-            label={`Trigger ${index + 1} precio`}
-            value={trigger.price}
-            options={priceOperandAliases(classes, operationAliases('trigger'))}
-            onChange={(price) => setTrigger(index, { ...trigger, price })}
-          />
-          <Field label="Acción">
-            <select
-              aria-label={`Trigger ${index + 1} acción`}
-              value={trigger.action}
-              onChange={(event) => changeTriggerAction(index, event.target.value as TriggerAction)}
-            >
-              <option value="request_entry">Entrar</option>
-              <option value="request_add">Añadir posición</option>
-              <option value="request_reduce">Reducir posición</option>
-              <option value="request_exit">Salir</option>
-            </select>
-          </Field>
-          <Field label="Ejecución">
-            <select
-              aria-label={`Trigger ${index + 1} ejecución`}
-              value={trigger.execution}
-              onChange={(event) =>
-                setTrigger(index, {
-                  ...trigger,
-                  execution: event.target.value as 'limit' | 'market',
-                })
-              }
-            >
-              <option value="market">A mercado</option>
-              <option value="limit">Límite</option>
-            </select>
-          </Field>
-          {(trigger.action === 'request_add' || trigger.action === 'request_reduce') && (
-            <Field label="Fracción">
-              <input
-                type="number"
-                min={0}
-                max={1}
-                step={0.01}
-                aria-label={`Trigger ${index + 1} fracción`}
-                value={trigger.fraction ?? 1}
-                onChange={(event) =>
-                  setTrigger(index, { ...trigger, fraction: Number(event.target.value) })
-                }
-              />
-            </Field>
-          )}
-          <Button
-            variant="ghost"
-            aria-label={`Quitar trigger ${index + 1}`}
-            onClick={() => removeTrigger(index)}
-          >
-            ✕
-          </Button>
-        </div>
-      ))}
+      {triggers.map(triggerRow)}
       <Button variant="ghost" aria-label="Añadir trigger" onClick={addTrigger}>
         + trigger
       </Button>
 
       <h4 className="strategy-editor__block">Salida y veto</h4>
-      <Field check label="Salida por regla">
-        <input
-          type="checkbox"
-          checked={draft.exitRule !== undefined}
-          onChange={(event) => toggleRule('exitRule', event.target.checked)}
-        />
-      </Field>
-      {draft.exitRule !== undefined && (
-        <RuleEditor
-          testId="exit-rule"
-          label="Regla de salida"
-          value={draft.exitRule}
-          classes={classes}
-          operations={operationAliases('exitRule')}
-          onAddConstant={quickAddConstant}
-          onChange={(rule) => update((d) => ({ ...d, exitRule: rule }))}
-        />
-      )}
-      <Field check label="Veto (invalidación)">
-        <input
-          type="checkbox"
-          checked={draft.invalidation !== undefined}
-          onChange={(event) => toggleRule('invalidation', event.target.checked)}
-        />
-      </Field>
-      {draft.invalidation !== undefined && (
-        <RuleEditor
-          testId="invalidation-rule"
-          label="Regla de veto"
-          value={draft.invalidation}
-          classes={classes}
-          operations={operationAliases('invalidation')}
-          onAddConstant={quickAddConstant}
-          onChange={(rule) => update((d) => ({ ...d, invalidation: rule }))}
-        />
-      )}
+      {ruleToggleSection('exitRule', operationAliases('exitRule'))}
+      {ruleToggleSection('invalidation', operationAliases('invalidation'))}
 
       <ErrorText error={error} testId="strategy-editor-error" />
 
