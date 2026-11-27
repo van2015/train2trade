@@ -3,7 +3,6 @@ import type { Position } from '@/domain/execution/position'
 import { StrategyState } from '@/domain/strategies/strategyInstance'
 import { formatChartPrice } from '@/components/utils/chartData'
 
-/** Etiquetas del estado de la estrategia en la lectura de la cuenta. */
 const STRATEGY_LABELS: Record<StrategyState, string> = {
   [StrategyState.WaitingForSignal]: 'Esperando señal',
   [StrategyState.WaitingForEntryFill]: 'Entrada en vuelo',
@@ -14,18 +13,14 @@ const STRATEGY_LABELS: Record<StrategyState, string> = {
 export interface SessionReadoutProps {
   /** Prefijo de los `data-testid` de las filas (`tf` | `replay`). */
   prefix: string
-  /**
-   * `data-testid` de la fila "Estrategia": no sigue el patrón `<prefix>-state`
-   * por herencia de los tests de cada vista (`tf-state` / `replay-strategy`).
-   */
+  /** Id de la fila "Estrategia": asimetría heredada (`tf-state` / `replay-strategy`). */
   stateTestId: string
   equity: number
   cash: number
   position: Position | null
   strategyState: StrategyState
-  /** Órdenes en vuelo. */
   pending: number
-  /** Fila adicional al final (p. ej. puntos pendientes de test-forward). */
+  /** Fila extra al final (puntos pendientes de test-forward). */
   extra?: ReactNode
 }
 

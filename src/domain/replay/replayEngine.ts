@@ -1,8 +1,6 @@
 import { RecordingBroker } from '@/domain/execution/recordingBroker'
 import { DomainError, invalidMessage } from '@/domain/errors'
 import { isUnitFraction } from '@/domain/numbers'
-import { Account } from '@/domain/execution/account'
-import { Broker } from '@/domain/execution/broker'
 import { Fill } from '@/domain/execution/fill'
 import { Order, OrderSide, OrderStatus } from '@/domain/execution/order'
 import {
@@ -12,8 +10,10 @@ import {
   formatOrderRejected,
   formatOrderSent,
 } from '@/domain/trading/logFormat'
+import { SessionHost } from '@/domain/trading/sessionHost'
+import { SessionLog, SessionLogEntry } from '@/domain/trading/sessionLog'
 import { ExecutionEvent } from '@/domain/trading/strategyRunner'
-import { TradingSession, TradingSessionConfig } from '@/domain/trading/tradingSession'
+import { TradingSessionConfig } from '@/domain/trading/tradingSession'
 
 /**
  * Estado de la reproducción (§7B): `ready` cubre el inicio y la pausa (ambos
@@ -24,12 +24,8 @@ export type ReplayStatus = 'ready' | 'playing' | 'finished'
 
 export type ReplayLogKind = 'strategy' | 'order' | 'fill' | 'rejection' | 'manual'
 
-export interface ReplayLogEntry {
-  /** Tiempo de simulación (§12A) de la vela en la que ocurrió. */
-  time: number
+export interface ReplayLogEntry extends SessionLogEntry {
   kind: ReplayLogKind
-  /** Texto listo para mostrar (español); los eventos de estrategia van con su nombre. */
-  text: string
   orderId?: string
 }
 
@@ -57,31 +53,15 @@ export class ReplayError extends DomainError {
  * suyas); los índices de orden/fill recorren los arrays en el mismo orden en
  * que se registran.
  */
-class ReplayLog {
-  private entries: ReplayLogEntry[] = []
+class ReplayLog extends SessionLog<ReplayLogEntry> {
   private readonly manualIds = new Set<string>()
   private readonly resolvedLogged = new Set<string>()
   private ordersLogged = 0
   private fillsLogged = 0
 
-  /** Log completo, en orden; copia estable para la UI. */
-  snapshot(): readonly ReplayLogEntry[] {
-    return [...this.entries]
-  }
-
-  /** Longitud actual; sirve de referencia para acotar los logs por paso. */
-  get length(): number {
-    return this.entries.length
-  }
-
-  /** Entradas desde `fromIndex` (append-only: cortes estables). */
-  slice(fromIndex: number): readonly ReplayLogEntry[] {
-    return this.entries.slice(fromIndex)
-  }
-
-  /** Vuelve a vacío (reset del replay). */
-  reset(): void {
-    this.entries = []
+  /** Vuelve a vacío (reset del replay): entradas y registro de barrido. */
+  override reset(): void {
+    super.reset()
     this.manualIds.clear()
     this.resolvedLogged.clear()
     this.ordersLogged = 0
@@ -97,7 +77,7 @@ class ReplayLog {
     this.ordersLogged += 1
     this.manualIds.add(order.id)
 
-    this.entries.push({
+    this.push({
       time,
       kind: 'manual',
       text: formatManualOrderSent(order),
@@ -132,14 +112,14 @@ class ReplayLog {
       const manual = this.manualIds.has(order.id)
       if (order.status === OrderStatus.Rejected) {
         const reason = order.rejectReason ?? 'sin motivo'
-        this.entries.push({
+        this.push({
           time,
           kind: manual ? 'manual' : 'rejection',
           text: formatOrderRejected(order.id, reason, manual),
           orderId: order.id,
         })
       } else {
-        this.entries.push({
+        this.push({
           time,
           kind: 'order',
           text: formatOrderCancelled(order.id),
@@ -168,7 +148,7 @@ class ReplayLog {
         case 'OrderCancelled':
           break // ya registradas por el barrido anterior (incluye manuales sin evento)
         default:
-          this.entries.push({ time, kind: 'strategy', text: event })
+          this.push({ time, kind: 'strategy', text: event })
       }
     }
   }
@@ -179,7 +159,7 @@ class ReplayLog {
     if (order === undefined) return
     this.ordersLogged += 1
 
-    this.entries.push({
+    this.push({
       time,
       kind: 'order',
       text: formatOrderSent(order),
@@ -194,7 +174,7 @@ class ReplayLog {
     this.fillsLogged += 1
 
     const manual = this.manualIds.has(fill.orderId)
-    this.entries.push({
+    this.push({
       time,
       kind: manual ? 'manual' : 'fill',
       text: formatFill(fill, manual),
@@ -225,34 +205,18 @@ class ReplayLog {
  *   a partir de los `ExecutionEvent[]` y de los diffs de órdenes/`fills` del
  *   decorador, sin bus de eventos.
  */
-export class MarketReplayEngine {
-  private readonly config: TradingSessionConfig
-  private readonly decorator = (inner: Broker, account: Account): RecordingBroker =>
-    new RecordingBroker(inner, account)
-
-  private sessionValue: TradingSession<RecordingBroker>
+export class MarketReplayEngine extends SessionHost<RecordingBroker> {
   private statusValue: ReplayStatus = 'ready'
   private readonly replayLog = new ReplayLog()
   private manualSeq = 0
   private lastStepLogIndex = 0
 
   constructor(config: TradingSessionConfig) {
-    this.config = config
-    this.sessionValue = new TradingSession(config, this.decorator)
-  }
-
-  /** Sesión compartida (§7): portfolio, instancia, reloj, broker con registro. */
-  get session(): TradingSession<RecordingBroker> {
-    return this.sessionValue
+    super(config, (inner, account) => new RecordingBroker(inner, account))
   }
 
   get status(): ReplayStatus {
     return this.statusValue
-  }
-
-  /** Velas procesadas; 0 antes del primer paso. */
-  get cursor(): number {
-    return this.sessionValue.cursor
   }
 
   /** Log completo, en orden; copia estable para la UI. */
@@ -309,7 +273,7 @@ export class MarketReplayEngine {
    * cualquier estado (§12C: misma config → mismo recorrido).
    */
   reset(): void {
-    this.sessionValue = new TradingSession(this.config, this.decorator)
+    this.rebuild()
     this.statusValue = 'ready'
     this.replayLog.reset()
     this.manualSeq = 0

@@ -1,13 +1,8 @@
+import { SessionLogEntry } from '@/domain/trading/sessionLog'
 import { formatChartTime } from '@/components/utils/chartData'
 
-/** Entradas del log que se pintan (el dominio guarda todas). */
+/** Entradas que se pintan: el dominio guarda todas. */
 const VISIBLE_LOG_ENTRIES = 100
-
-/** Lo que la UI necesita de una entrada de log de sesión (replay o test-forward). */
-export interface SessionLogEntry {
-  readonly time: number
-  readonly text: string
-}
 
 export interface SessionLogProps {
   entries: readonly SessionLogEntry[]
@@ -15,7 +10,7 @@ export interface SessionLogProps {
   testId: string
 }
 
-/** Log de decisiones de una sesión: las últimas entradas visibles, en orden. */
+/** Últimas entradas del log de una sesión, en orden. */
 export function SessionLog({ entries, testId }: SessionLogProps) {
   const start = Math.max(0, entries.length - VISIBLE_LOG_ENTRIES)
   return (

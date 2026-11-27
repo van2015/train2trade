@@ -9,7 +9,9 @@ import { MarketContext, OperationLevels } from '@/domain/strategies/marketContex
 import { Strategy, StrategyAction, StrategyDecision } from '@/domain/strategies/strategy'
 import { StrategyState } from '@/domain/strategies/strategyInstance'
 import { formatFill, formatOrderSent } from '@/domain/trading/logFormat'
-import { TradingSession, TradingSessionConfig } from '@/domain/trading/tradingSession'
+import { SessionHost } from '@/domain/trading/sessionHost'
+import { SessionLog, SessionLogEntry } from '@/domain/trading/sessionLog'
+import { TradingSessionConfig } from '@/domain/trading/tradingSession'
 import { confirmationPoints } from '@/domain/testforward/confirmationPoints'
 
 /** Estado de la sesión (§2.1): `awaiting` = pausada esperando `decide()`. */
@@ -26,12 +28,8 @@ export interface Confirmation {
 export type TestForwardLogKind =
   'confirmation' | 'decision' | 'order' | 'fill' | 'rejection' | 'event'
 
-export interface TestForwardLogEntry {
-  /** Tiempo de simulación (§12A) en el que ocurrió. */
-  time: number
+export interface TestForwardLogEntry extends SessionLogEntry {
   kind: TestForwardLogKind
-  /** Texto listo para mostrar (español). */
-  text: string
 }
 
 export class TestForwardError extends DomainError {
@@ -188,45 +186,34 @@ export class TestForwardBroker extends RecordingBroker {
  *   sizing/precio que el runner) y rellena en la apertura de N+1.
  * - Determinista con RNG inyectado (§12C): `reset()` reconstruye el stack.
  */
-export class TestForwardSession {
-  private readonly config: TradingSessionConfig
+export class TestForwardSession extends SessionHost<TestForwardBroker> {
   private readonly random: () => number
   private readonly pointsValue: readonly number[]
-  private readonly decorator = (inner: Broker, account: Account): TestForwardBroker =>
-    new TestForwardBroker(inner, account, (fill) => this.handleTakeFill(fill))
 
   private strategyValue: TestForwardStrategy
-  private sessionValue: TradingSession<TestForwardBroker>
   private statusValue: TestForwardStatus = 'idle'
   private confirmationValue: Confirmation | null = null
   private pendingTake: { order: Order; kind: ConfirmationKind } | null = null
   private takeFill: Fill | null = null
   private takeSeq = 0
-  private logEntries: TestForwardLogEntry[] = []
+  private readonly logEntries = new SessionLog<TestForwardLogEntry>()
 
   constructor(config: TradingSessionConfig, random: () => number = Math.random) {
-    this.config = config
+    // Antes del `super()`: la sesión nace ya con la estrategia envuelta.
+    const strategy = new TestForwardStrategy(config.strategy)
+    super(
+      config,
+      (inner, account) =>
+        new TestForwardBroker(inner, account, (fill) => this.handleTakeFill(fill)),
+      { ...config, strategy },
+    )
+    this.strategyValue = strategy
     this.random = random
     this.pointsValue = confirmationPoints(config.strategy, config.candles)
-    this.strategyValue = new TestForwardStrategy(config.strategy)
-    this.sessionValue = new TradingSession(
-      { ...config, strategy: this.strategyValue },
-      this.decorator,
-    )
-  }
-
-  /** Sesión compartida (§7): portfolio, instancia, reloj, broker con registro. */
-  get session(): TradingSession<TestForwardBroker> {
-    return this.sessionValue
   }
 
   get status(): TestForwardStatus {
     return this.statusValue
-  }
-
-  /** Velas procesadas; 0 antes del primer avance. */
-  get cursor(): number {
-    return this.sessionValue.cursor
   }
 
   /** Confirmación pausa pendiente; null en cualquier otro estado. */
@@ -251,7 +238,7 @@ export class TestForwardSession {
 
   /** Log de decisiones (§2.1), en orden; copia estable para la UI. */
   get log(): readonly TestForwardLogEntry[] {
-    return [...this.logEntries]
+    return this.logEntries.snapshot()
   }
 
   /**
@@ -311,16 +298,13 @@ export class TestForwardSession {
    */
   reset(): void {
     this.strategyValue = new TestForwardStrategy(this.config.strategy)
-    this.sessionValue = new TradingSession(
-      { ...this.config, strategy: this.strategyValue },
-      this.decorator,
-    )
+    this.rebuild({ ...this.config, strategy: this.strategyValue })
     this.statusValue = 'idle'
     this.confirmationValue = null
     this.pendingTake = null
     this.takeFill = null
     this.takeSeq = 0
-    this.logEntries = []
+    this.logEntries.reset()
   }
 
   /**

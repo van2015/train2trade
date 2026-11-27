@@ -3,8 +3,7 @@ import { Timeframe } from '@/domain/candles/timeframe'
 import { DomainError, invalidMessage } from '@/domain/errors'
 import { Account } from '@/domain/execution/account'
 import { Broker } from '@/domain/execution/broker'
-import { ExecutionModelConfig, NextOpenExecutionModel } from '@/domain/execution/executionModel'
-import { HistoricalBroker } from '@/domain/execution/historicalBroker'
+import { ExecutionModelConfig } from '@/domain/execution/executionModel'
 import { createOrder, Order, OrderSide } from '@/domain/execution/order'
 import { Position } from '@/domain/execution/position'
 import { Portfolio } from '@/domain/portfolio/portfolio'
@@ -12,6 +11,7 @@ import { RiskConfig, RiskManager } from '@/domain/portfolio/riskManager'
 import { Strategy } from '@/domain/strategies/strategy'
 import { StrategyInstance } from '@/domain/strategies/strategyInstance'
 import { MarketClock } from '@/domain/time/marketClock'
+import { buildSessionStack } from '@/domain/trading/sessionStack'
 import {
   DecisionOrderRequest,
   DecisionOrderSubmission,
@@ -137,28 +137,17 @@ export class TradingSession<B extends Broker = Broker> {
       throw new TradingSessionError(problem.reason, problem.raw)
     }
 
-    const { strategy, candles, timeframe, initialCapital, execution, risk } = config
-
-    this.candles = candles
-    this.timeframe = timeframe
-    this.portfolio = new Portfolio(initialCapital)
-
-    const executionModel = new NextOpenExecutionModel(execution)
-    // Costes estimados := costes reales (fuente única: `execution`).
-    const riskManager = new RiskManager({ ...risk, ...executionModel.config })
-    const inner = new HistoricalBroker(this.portfolio, executionModel)
-    const base: Broker =
-      decorateBroker !== undefined ? decorateBroker(inner, this.portfolio) : inner
-    // Sin decorador `B` es `Broker` (default del genérico): el cast solo estrecha
-    // el tipo; la instancia es exactamente el broker construido arriba.
-    this.broker = base as B
-
-    this.riskManager = riskManager
-    this.clock = new MarketClock()
-    this.runner = new StrategyRunner(strategy, this.broker, this.portfolio, riskManager, this.clock)
-    this.instance = this.runner.instance
-    this.executionConfig = executionModel.config
-    this.riskConfig = riskManager.config
+    const stack = buildSessionStack(config, decorateBroker)
+    this.candles = stack.candles
+    this.timeframe = stack.timeframe
+    this.portfolio = stack.portfolio
+    this.riskManager = stack.riskManager
+    this.clock = stack.clock
+    this.instance = stack.instance
+    this.broker = stack.broker
+    this.executionConfig = stack.executionConfig
+    this.riskConfig = stack.riskConfig
+    this.runner = stack.runner
   }
 
   /** Velas procesadas; 0 antes del primer avance. */
