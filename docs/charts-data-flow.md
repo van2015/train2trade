@@ -36,7 +36,7 @@ flowchart TB
 
     subgraph Registry["Registry — useWindows (una ventana por vista)"]
         CW["ChartWindow<br/>range · candles · lines<br/>busy · status"]
-        Plan["planWindowRequests<br/>huecos → trozos ≤ 1000 (techo 5000)"]
+        Plan["planWindowRequests<br/>huecos → trozos ≤ 1000<br/>techos: 5000 velas · 20 peticiones"]
     end
 
     subgraph Entrada["Sidebar (escritura)"]
@@ -77,17 +77,17 @@ flowchart TB
     SP -.->|"sin datos"| Vacio
 ```
 
-| Tramo                | Qué pasa                                                                                        | Dónde                                                   |
-| -------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| Descarga manual      | `onFetch` llama al proveedor, guarda el resultado y recarga el estado global                    | `useMarketData.ts` (`onFetch`)                          |
-| Importación CSV      | El panel parsea y valida; el **padre** decide guardar                                           | `CsvImportPanel.tsx` → `useMarketData.onImport`         |
-| Persistencia         | Merge por clave (`candles:PAR:timeframe`): dedupe donde gana la nueva + orden ascendente        | `candleRepository.ts` (`save`)                          |
-| Selección            | Cambiar instrumento/timeframe dispara `reload()` → `find` → nuevo `candles` global              | `useMarketData.ts` (`reload`)                           |
-| Auto-carga (ventana) | El chart escribe su rango → huecos → trozos ≤ 1000 (techo 5000) → proveedor → `save` → `reload` | `useChartWindow.ts` (`ensureData`) + `windowFetch.ts`   |
-| Recorte anti-futuro  | Con sesión activa la ventana de cada vista solo expone lo ya consumido                          | `useChartWindow.ts` (`exposedCandles`)                  |
-| Indicadores          | `buildLines(serie completa)` y recorte a la ventana: SMA/EMA/RSI conservan su memoria           | `chartData.ts` (`buildLines`) + `useChartWindow.ts`     |
-| Dibujo               | Conversiones a `CandlestickData`/`HistogramData`/`LineData` y `setData`                         | `chartData.ts` + `CandleChart.tsx`                      |
-| Retroalimentación    | El rango visible del chart escribe la ventana; el crosshair devuelve la vela al hover (leyenda) | `CandleChart.tsx` (viewport + `subscribeCrosshairMove`) |
+| Tramo                | Qué pasa                                                                                                                                        | Dónde                                                   |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Descarga manual      | `onFetch` llama al proveedor, guarda el resultado y recarga el estado global                                                                    | `useMarketData.ts` (`onFetch`)                          |
+| Importación CSV      | El panel parsea y valida; el **padre** decide guardar                                                                                           | `CsvImportPanel.tsx` → `useMarketData.onImport`         |
+| Persistencia         | Merge por clave (`candles:PAR:timeframe`): dedupe donde gana la nueva + orden ascendente                                                        | `candleRepository.ts` (`save`)                          |
+| Selección            | Cambiar instrumento/timeframe relee el repositorio **en el mismo render** (`useMemo` del par + versión) → nuevo `candles` sin render «mezclado» | `useMarketData.ts`                                      |
+| Auto-carga (ventana) | El chart escribe su rango → huecos → trozos ≤ 1000 (techo: 5000 velas y 20 peticiones) → proveedor → `save` → `reload`                          | `useChartWindow.ts` (`ensureData`) + `windowFetch.ts`   |
+| Recorte anti-futuro  | Con sesión activa la ventana de cada vista solo expone lo ya consumido                                                                          | `useChartWindow.ts` (`exposedCandles`)                  |
+| Indicadores          | `buildLines(serie completa)` y recorte a la ventana: SMA/EMA/RSI conservan su memoria                                                           | `chartData.ts` (`buildLines`) + `useChartWindow.ts`     |
+| Dibujo               | Conversiones a `CandlestickData`/`HistogramData`/`LineData` y `setData`                                                                         | `chartData.ts` + `CandleChart.tsx`                      |
+| Retroalimentación    | El rango visible del chart escribe la ventana; el crosshair devuelve la vela al hover (leyenda)                                                 | `CandleChart.tsx` (viewport + `subscribeCrosshairMove`) |
 
 ## 2. Ciclos: descarga manual y auto-carga de la ventana
 
@@ -244,8 +244,10 @@ desmonta su estado, así que el rango de cada vista se conserva.
   se conservan la escala y el hueco al panear hacia el futuro, cambiar un indicador no lo
   resetea, y cambiar de pestaña y volver lo recupera.
 - **La ventana es la única que pide datos en diferido**: el rango visible pasa por
-  `planWindowRequests` (huecos + techo) antes de tocar al proveedor; `DataControls` sigue siendo el
-  atajo manual.
+  `planWindowRequests` (huecos + techos de velas y de peticiones) antes de tocar al proveedor;
+  `DataControls` sigue siendo el atajo manual. Y solo planifica sobre un par coherente: el
+  timeframe y sus velas cambian juntos en el render, así que la separación entre velas siempre es
+  la del timeframe que dice representar (si no, «huecos» fantasma → lluvia de peticiones).
 - **Los `null` de calentamiento no se dibujan**: van como `WhitespaceData`, para que la línea no
   une dos extremos con un segmento falso.
 - **El chart no escribe precios**: solo lee su ventana. Las escrituras (descarga, import, cambio de

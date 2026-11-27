@@ -73,8 +73,9 @@ export interface UseMarketDataOptions {
 export function useMarketData({ repository, provider }: UseMarketDataOptions): MarketDataSlice {
   const [instrument, setInstrument] = useState<Instrument>(() => Instrument.of('BTC', 'USDT'))
   const [timeframe, setTimeframe] = useState<Timeframe>(Timeframe.HOUR)
-  const [candles, setCandles] = useState<readonly Candle[]>([])
-  const [instruments, setInstruments] = useState<readonly Instrument[]>([])
+  const [instruments, setInstruments] = useState<readonly Instrument[]>(() =>
+    repository.listInstruments(),
+  )
   const [settings, setSettings] = useState<IndicatorSettings>(DEFAULT_INDICATOR_SETTINGS)
   const [profiles, setProfiles] = useState<readonly VolumeProfileSpec[]>([])
   const [profileSettings, setProfileSettings] = useState<VolumeProfileSettings>(
@@ -83,20 +84,35 @@ export function useMarketData({ repository, provider }: UseMarketDataOptions): M
   const [drawing, setDrawing] = useState(false)
   const [status, setStatus] = useState<Status>(null)
   const [busy, setBusy] = useState(false)
+  /** Cambia en cada `reload()` (guardar/importar): fuerza releer el repositorio. */
+  const [version, setVersion] = useState(0)
+
+  /**
+   * Velas del par activo derivadas **durante el render**: instrumento,
+   * timeframe y serie cambian juntos. Derivarlas en un `useEffect` dejaba un
+   * render «mezclado» (timeframe nuevo con velas del anterior) y, como el chart
+   * emite su rango en ese mismo flush, el auto-fetch trataba la separación
+   * entre las velas viejas como huecos perdidos: lluvia de peticiones al bajar
+   * de timeframe (1h → 1m/5m/15m), nunca al subirlo.
+   */
+  const read = useMemo(() => {
+    try {
+      return { candles: repository.find(instrument, timeframe), error: null as string | null }
+    } catch (error) {
+      return { candles: [] as readonly Candle[], error: describeError(error) }
+    }
+  }, [repository, instrument, timeframe, version])
+
+  useEffect(() => {
+    if (read.error !== null) setStatus({ kind: 'error', text: read.error })
+  }, [read])
+
+  const candles = read.candles
 
   const reload = useCallback(() => {
     setInstruments(repository.listInstruments())
-    try {
-      setCandles(repository.find(instrument, timeframe))
-    } catch (error) {
-      setStatus({ kind: 'error', text: describeError(error) })
-      setCandles([])
-    }
-  }, [repository, instrument, timeframe])
-
-  useEffect(() => {
-    reload()
-  }, [reload])
+    setVersion((current) => current + 1)
+  }, [repository])
 
   const onFetch = async (range: TimeRange | undefined) => {
     setBusy(true)

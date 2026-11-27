@@ -42,17 +42,43 @@ export const seriesMock = {
 }
 
 export const timeScaleMock = {
-  fitContent: vi.fn(),
+  fitContent: vi.fn(() => {
+    // Emisión fiel: en la librería real `fitContent` recalcula el rango y dispara
+    // `subscribeVisibleTimeRangeChange` síncronamente (recalculateAllPanes →
+    // visibleStrictRange). Apagada por defecto; la enciende el test que lo necesite.
+    if (!chartEvents.emitRangeOnFitContent || chartEvents.rangeHandler === null) return
+    const first = chartEvents.candleTimes[0]
+    const last = chartEvents.candleTimes[chartEvents.candleTimes.length - 1]
+    if (first === undefined || last === undefined) return
+    chartEvents.rangeHandler({ from: first, to: last })
+  }),
   setVisibleRange: vi.fn<(range: { from: number; to: number }) => void>(),
-  subscribeVisibleTimeRangeChange: vi.fn<(handler: unknown) => void>(),
+  subscribeVisibleTimeRangeChange: vi.fn((handler: unknown) => {
+    chartEvents.rangeHandler = handler as (visible: { from: number; to: number }) => void
+  }),
   timeToCoordinate: vi.fn<(time: number) => number | null>(() => null),
   coordinateToTime: vi.fn<(x: number) => number | null>(() => null),
+}
+
+/** Estado de la emisión del rango visible (ver `timeScaleMock.fitContent`). */
+export const chartEvents = {
+  emitRangeOnFitContent: false,
+  rangeHandler: null as ((visible: { from: number; to: number }) => void) | null,
+  /** Tiempos (s) de la última serie de velas: de ahí sale el rango emitido. */
+  candleTimes: [] as number[],
 }
 
 export const chartMock = {
   addSeries: vi.fn<(definition: unknown, options?: unknown, paneIndex?: number) => SeriesMock>(
     () => {
       const series = makeSeries()
+      if (seriesMock.created.length === 0) {
+        // La serie de velas (siempre la primera) deja constancia de sus tiempos:
+        // es de donde sale el rango que `fitContent` emite.
+        series.setData.mockImplementation((data) => {
+          chartEvents.candleTimes = data.map((row) => (row as { time: number }).time)
+        })
+      }
       seriesMock.created.push(series)
       return series
     },

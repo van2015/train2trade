@@ -13,7 +13,12 @@ import type { StrategySpec } from '@/domain/strategies/spec'
 import { jsonResponse, kline } from '../../support/api'
 import { MemoryStorage } from '../../support/memoryStorage'
 import { smaCrossSpec } from '../../support/specs'
-import { chartMock, seriesMock, timeScaleMock } from '../../support/lightweightChartsMock'
+import {
+  chartEvents,
+  chartMock,
+  seriesMock,
+  timeScaleMock,
+} from '../../support/lightweightChartsMock'
 
 vi.mock('lightweight-charts', () => import('../../support/lightweightChartsMock'))
 
@@ -93,6 +98,7 @@ function clickChart(x: number) {
 beforeEach(() => {
   vi.clearAllMocks()
   seriesMock.created.length = 0
+  chartEvents.emitRangeOnFitContent = false
   // El eje de tiempo del mock devuelve las coordenadas en segundos (identidad).
   timeScaleMock.coordinateToTime.mockImplementation((x) => x)
   repository = new CandleRepository(new MemoryStorage())
@@ -709,6 +715,19 @@ describe('App', () => {
       await waitFor(() => expect(getCandles).toHaveBeenCalledTimes(2))
       await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('velas cargadas'))
       expect(screen.queryByRole('button', { name: 'Reintentar' })).not.toBeInTheDocument()
+    })
+
+    it('cambiar a un timeframe menor no dispara auto-fetch con velas de otro timeframe', async () => {
+      seedCandles(Array.from({ length: 200 }, () => 100)) // 200 velas de 1h
+      chartEvents.emitRangeOnFitContent = true // el chart real emite el rango en fitContent
+      const { fetchImpl } = renderApp()
+
+      fireEvent.change(screen.getByLabelText('Timeframe'), { target: { value: '1m' } })
+      await act(async () => {})
+
+      expect(screen.getByLabelText('Timeframe')).toHaveValue('1m')
+      // Sin serie mezclada (1m con velas de 1h) no hay «huecos» que rellenar.
+      expect(fetchImpl).not.toHaveBeenCalled()
     })
   })
 

@@ -6,6 +6,13 @@ import { Timeframe } from '@/domain/candles/timeframe'
 /** Velas acumuladas que la ventana acepta cargar en una ampliación (techo de auto-fetch). */
 export const MAX_WINDOW_CANDLES = 5 * MAX_CANDLES
 
+/**
+ * Peticiones que una sola pasada de auto-carga puede hacer: complementa el techo
+ * de velas, que no limita el número de peticiones cuando los huecos son
+ * pequeños (p. ej. la separación entre velas de otro timeframe).
+ */
+export const MAX_WINDOW_REQUESTS = 20
+
 /** Rango con ambos límites decididos (el planificador trabaja sobre estos). */
 interface Span {
   from: number
@@ -37,7 +44,7 @@ export function planWindowRequests(
   let budget = MAX_WINDOW_CANDLES
 
   for (const gap of gaps) {
-    if (budget <= 0) break
+    if (budget <= 0 || requests.length >= MAX_WINDOW_REQUESTS) break
     const candles = Math.min(spanCount(gap, timeframe), budget)
     budget -= candles
     requests.push(

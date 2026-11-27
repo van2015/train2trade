@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { MAX_CANDLES } from '@/api/candleRequest'
-import { MAX_WINDOW_CANDLES, planWindowRequests } from '@/api/windowFetch'
+import { MAX_WINDOW_CANDLES, MAX_WINDOW_REQUESTS, planWindowRequests } from '@/api/windowFetch'
 import { Timeframe } from '@/domain/candles/timeframe'
 import { candle } from '../support/candles'
 
@@ -96,5 +96,15 @@ describe('planWindowRequests', () => {
     expect(() => planWindowRequests({ from: T0 + HOUR, to: T0 }, [], Timeframe.HOUR)).toThrow(
       RangeError,
     )
+  })
+
+  it('limita el número de peticiones por pasada aunque los huecos sean pequeños', () => {
+    // 50 velas de 1h → 49 huecos de 58 velas (2842 en total): el techo de velas
+    // no limita aquí el número de peticiones, solo lo hace el techo de peticiones.
+    const available = Array.from({ length: 50 }, (_, index) => at(index))
+
+    const plan = planWindowRequests({ from: T0, to: T0 + 49 * HOUR }, available, Timeframe.MINUTE)
+
+    expect(plan.length).toBe(MAX_WINDOW_REQUESTS)
   })
 })

@@ -207,6 +207,13 @@ persistente y auto-fetch). Diferencias respecto a los contratos propuestos de ar
   en cada `setData` (la librería conserva el rango lógico) — y el rango que emite el propio chart
   se marca como _ya aplicado_: su `to` viene recortado a la última vela y re-aplicarlo
   recalcularía `barSpacing`, cerrando el hueco (zoom automático al panear hacia el futuro).
+- **Par y velas atómicos**: `useMarketData` deriva `candles` **en el render** (`useMemo` sobre
+  instrumento + timeframe + versión, no en un `useEffect`). Antes había un render con el timeframe
+  nuevo y las velas del anterior; como el chart emite su rango en ese mismo flush, el auto-fetch
+  medía las velas viejas con el paso nuevo → un «hueco» por cada par de velas → decenas de
+  peticiones al **bajar** de timeframe (1h → 1m/5m/15m) y ninguna al subirlo (el paso crece).
+  `planWindowRequests` suma además el techo de **peticiones** por pasada
+  (`MAX_WINDOW_REQUESTS = 20`), que el techo de velas no limitaba con huecos pequeños.
 
 ## Riesgos y trampas
 
