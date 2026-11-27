@@ -1,18 +1,9 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import {
-  CandlestickSeries,
-  ColorType,
-  CrosshairMode,
-  HistogramSeries,
-  createChart,
-  type IChartApi,
-  type ISeriesApi,
-} from 'lightweight-charts'
+import type { IChartApi, ISeriesApi } from 'lightweight-charts'
 import type { TimeRange } from '@/api/marketDataProvider'
 import { equivalentRanges, type ChartWindow } from '@/components/hooks/useChartWindow'
 import { Candle } from '@/domain/candles/candle'
 import {
-  CHART_COLORS,
   formatChartPrice,
   formatChartTime,
   priceFormatFor,
@@ -22,6 +13,8 @@ import {
 } from '@/components/utils/chartData'
 import { syncLineSeries } from '@/components/utils/lineSeries'
 import { bindChartPointer } from '@/components/utils/chartPointer'
+import { createCandleChart } from '@/components/utils/chartSetup'
+import { createDrawPointerHandlers, type DrawPointerProps } from '@/components/utils/drawPointer'
 import {
   buildProfileRender,
   DEFAULT_VOLUME_PROFILE_SETTINGS,
@@ -31,21 +24,13 @@ import {
 } from '@/components/utils/volumeProfileData'
 import { VolumeProfilePrimitive } from '@/components/utils/volumeProfilePrimitive'
 import {
-  boxGeometry,
-  nextBoxDrawing,
-  nextBoxId,
   DEFAULT_BOX_STYLE,
   type BoxDrawingState,
   type BoxStyle,
   type ChartBox,
 } from '@/components/utils/boxDrawing'
 import { BoxDrawingPrimitive } from '@/components/utils/boxPrimitive'
-import {
-  nextDrawing,
-  nextProfileId,
-  snapToCandle,
-  type DrawingState,
-} from '@/components/utils/profileDrawing'
+import { type DrawingState } from '@/components/utils/profileDrawing'
 
 export interface CandleChartProps {
   /** Ventana de su vista: de ella lee velas/líneas/rango y hacia ella escribe el viewport. */
@@ -74,6 +59,42 @@ export interface CandleChartProps {
   onBoxToolChange?: (armed: boolean) => void
   /** Clic sobre una caja (su id) o sobre el fondo (`null`). */
   onSelectedBoxChange?: (id: string | null) => void
+}
+
+interface DisarmToolConfig<S> {
+  armed: boolean
+  stateRef: { current: S }
+  idle: S
+  clearDraft: () => void
+  /** Con Escape: desactiva el modo en el padre. */
+  notifyOff?: () => void
+}
+
+/**
+ * Desarma una herramienta al soltar su prop o con Escape: resetea su máquina
+ * de dibujo y limpia su draft (con Escape avisa al padre). Los callbacks solo
+ * leen refs, así que los effects dependen de `armed` y de nada más.
+ */
+function useDisarmTool<S>({ armed, stateRef, idle, clearDraft, notifyOff }: DisarmToolConfig<S>) {
+  const disarm = () => {
+    stateRef.current = idle
+    clearDraft()
+  }
+
+  useEffect(() => {
+    if (!armed) disarm()
+  }, [armed])
+
+  useEffect(() => {
+    if (!armed) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      disarm()
+      notifyOff?.()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [armed])
 }
 
 /**
@@ -117,8 +138,8 @@ export function CandleChart({
   const drawingStateRef = useRef<DrawingState>({ phase: 'idle' })
   /** Estado de la máquina de dibujo de cajas. */
   const boxStateRef = useRef<BoxDrawingState>({ phase: 'idle' })
-  /** Últimos props para los handlers del chart (registrados al montar). */
-  const drawPropsRef = useRef({
+  /** Props que leen los handlers del puntero (se registran al montar). */
+  const drawProps: DrawPointerProps = {
     profiles,
     drawing,
     onProfilesChange,
@@ -130,7 +151,8 @@ export function CandleChart({
     onBoxesChange,
     onBoxToolChange,
     onSelectedBoxChange,
-  })
+  }
+  const drawPropsRef = useRef(drawProps)
   const [hovered, setHovered] = useState<Candle | null>(null)
 
   // Render de los perfiles: función pura de las velas expuestas + specs + ajustes
@@ -144,19 +166,7 @@ export function CandleChart({
   )
 
   useEffect(() => {
-    drawPropsRef.current = {
-      profiles,
-      drawing,
-      onProfilesChange,
-      onDrawingChange,
-      boxes,
-      boxStyle,
-      boxTool,
-      selectedBoxId,
-      onBoxesChange,
-      onBoxToolChange,
-      onSelectedBoxChange,
-    }
+    drawPropsRef.current = drawProps
   })
 
   useEffect(() => {
@@ -171,41 +181,21 @@ export function CandleChart({
     boxPrimitiveRef.current?.setSelected(selectedBoxId)
   }, [selectedBoxId])
 
-  useEffect(() => {
-    if (drawing) return
-    drawingStateRef.current = { phase: 'idle' }
-    profilePrimitiveRef.current?.setDraft(null)
-  }, [drawing])
+  useDisarmTool({
+    armed: drawing,
+    stateRef: drawingStateRef,
+    idle: { phase: 'idle' },
+    clearDraft: () => profilePrimitiveRef.current?.setDraft(null),
+    notifyOff: () => drawPropsRef.current.onDrawingChange?.(false),
+  })
 
-  useEffect(() => {
-    if (boxTool) return
-    boxStateRef.current = { phase: 'idle' }
-    boxPrimitiveRef.current?.setDraft(null)
-  }, [boxTool])
-
-  useEffect(() => {
-    if (!drawing) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
-      drawingStateRef.current = { phase: 'idle' }
-      profilePrimitiveRef.current?.setDraft(null)
-      drawPropsRef.current.onDrawingChange?.(false)
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [drawing])
-
-  useEffect(() => {
-    if (!boxTool) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
-      boxStateRef.current = { phase: 'idle' }
-      boxPrimitiveRef.current?.setDraft(null)
-      drawPropsRef.current.onBoxToolChange?.(false)
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [boxTool])
+  useDisarmTool({
+    armed: boxTool,
+    stateRef: boxStateRef,
+    idle: { phase: 'idle' },
+    clearDraft: () => boxPrimitiveRef.current?.setDraft(null),
+    notifyOff: () => drawPropsRef.current.onBoxToolChange?.(false),
+  })
 
   /**
    * Selección con teclado: Escape deselecciona (si no hay modo armado, que ya
@@ -259,140 +249,31 @@ export function CandleChart({
     const container = containerRef.current
     if (container === null) return
 
-    const chart = createChart(container, {
-      autoSize: true,
-      layout: {
-        background: { type: ColorType.Solid, color: CHART_COLORS.background },
-        textColor: CHART_COLORS.text,
-        fontSize: 12,
-      },
-      grid: {
-        vertLines: { color: CHART_COLORS.grid },
-        horzLines: { color: CHART_COLORS.grid },
-      },
-      rightPriceScale: { borderColor: CHART_COLORS.border },
-      timeScale: { borderColor: CHART_COLORS.border, timeVisible: true, secondsVisible: false },
-      crosshair: { mode: CrosshairMode.Normal },
-      handleScale: true,
-      handleScroll: true,
-    })
-
-    const candleSeries = chart.addSeries(CandlestickSeries, {
-      upColor: CHART_COLORS.up,
-      downColor: CHART_COLORS.down,
-      borderUpColor: CHART_COLORS.up,
-      borderDownColor: CHART_COLORS.down,
-      wickUpColor: CHART_COLORS.up,
-      wickDownColor: CHART_COLORS.down,
-      priceLineVisible: false,
-    })
-
-    const volumeSeries = chart.addSeries(HistogramSeries, {
-      priceFormat: { type: 'volume' },
-      priceScaleId: '',
-      priceLineVisible: false,
-      lastValueVisible: false,
-    })
-    volumeSeries.priceScale().applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } })
-
-    const profilePrimitive = new VolumeProfilePrimitive()
-    candleSeries.attachPrimitive(profilePrimitive)
-    // El effect de renders corre antes que este al montar: siembra el primitive.
-    profilePrimitive.setRenders(renders)
-
-    const boxPrimitive = new BoxDrawingPrimitive()
-    candleSeries.attachPrimitive(boxPrimitive)
-    // Ídem: los effects de boxes/selección ya han pasado.
-    boxPrimitive.setBoxes(boxes)
-    boxPrimitive.setSelected(selectedBoxId)
-
+    const { chart, candleSeries, volumeSeries, profilePrimitive, boxPrimitive } = createCandleChart(
+      container,
+      { renders, boxes, selectedBoxId },
+    )
     chartRef.current = chart
     candleSeriesRef.current = candleSeries
     volumeSeriesRef.current = volumeSeries
     profilePrimitiveRef.current = profilePrimitive
     boxPrimitiveRef.current = boxPrimitive
 
-    /** Precio bajo un px vertical del panel; `null` sin escala de precios. */
-    const priceAt = (y: number): number | null => candleSeries.coordinateToPrice(y)
-
-    // Puntero del chart en una sola forma: eventos nativos vía `bindChartPointer`
-    // (hover de la leyenda + dibujo de rangos + dibujo/selección de cajas). Por
-    // qué no las suscripciones de puntero de la librería, en `utils/chartPointer.ts`.
-    const unbindPointer = bindChartPointer(container, {
-      timeAt: (x) => {
-        const time = chart.timeScale().coordinateToTime(x)
-        return typeof time === 'number' ? time : null
-      },
-      onHover: (point) => {
-        if (point === null) {
-          setHovered(null)
-          profilePrimitive.setDraft(null)
-          boxPrimitive.setDraft(null)
-          return
-        }
-        setHovered(candlesBySecondRef.current.get(point.time) ?? null)
-
-        const state = drawingStateRef.current
-        if (!drawPropsRef.current.drawing || state.phase !== 'anchored') {
-          profilePrimitive.setDraft(null)
-        } else {
-          const snapped = snapToCandle(candlesRef.current, point.time * 1000)
-          profilePrimitive.setDraft(snapped === null ? null : { from: state.from, to: snapped })
-        }
-
-        const boxState = boxStateRef.current
-        const price = priceAt(point.y)
-        if (!drawPropsRef.current.boxTool || boxState.phase !== 'anchored' || price === null) {
-          boxPrimitive.setDraft(null)
-          return
-        }
-        boxPrimitive.setDraft({
-          geometry: boxGeometry(boxState.corner, { time: point.time * 1000, price }),
-          style: drawPropsRef.current.boxStyle,
-        })
-      },
-      onSelect: (point) => {
-        const props = drawPropsRef.current
-
-        if (props.drawing) {
-          const snapped = snapToCandle(candlesRef.current, point.time * 1000)
-          if (snapped === null) return
-
-          const outcome = nextDrawing(drawingStateRef.current, { kind: 'click', time: snapped })
-          drawingStateRef.current = outcome.state
-          if (outcome.committed === undefined) return
-
-          const { from, to } = outcome.committed
-          props.onProfilesChange?.([...props.profiles, { id: nextProfileId(), from, to }])
-          props.onDrawingChange?.(false)
-          profilePrimitive.setDraft(null)
-          return
-        }
-
-        if (props.boxTool) {
-          const price = priceAt(point.y)
-          if (price === null) return
-
-          const outcome = nextBoxDrawing(boxStateRef.current, {
-            kind: 'click',
-            point: { time: point.time * 1000, price },
-          })
-          boxStateRef.current = outcome.state
-          const committed = outcome.committed
-          if (committed === undefined) return
-
-          // Caja nueva: estilo por defecto vigente, seleccionada y modo desarmado.
-          const box: ChartBox = { id: nextBoxId(), ...committed, style: props.boxStyle }
-          props.onBoxesChange?.([...props.boxes, box])
-          props.onSelectedBoxChange?.(box.id)
-          props.onBoxToolChange?.(false)
-          boxPrimitive.setDraft(null)
-          return
-        }
-
-        props.onSelectedBoxChange?.(boxPrimitive.hitTest(point.x, point.y)?.externalId ?? null)
-      },
-    })
+    const unbindPointer = bindChartPointer(
+      container,
+      createDrawPointerHandlers({
+        chart,
+        candleSeries,
+        profilePrimitive,
+        boxPrimitive,
+        candlesRef,
+        candlesBySecondRef,
+        drawingStateRef,
+        boxStateRef,
+        propsRef: drawPropsRef,
+        setHovered,
+      }),
+    )
 
     // El viewport del chart escribe la ventana (zoom persistente por pestaña).
     chart.timeScale().subscribeVisibleTimeRangeChange((visible) => {
