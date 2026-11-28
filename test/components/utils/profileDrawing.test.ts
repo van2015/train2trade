@@ -52,6 +52,12 @@ describe('snapToCandle', () => {
   it('sin velas devuelve null', () => {
     expect(snapToCandle([], time(0))).toBeNull()
   })
+
+  it('en el hueco el tiempo queda libre (sin imán a los extremos)', () => {
+    // D2: fuera de los datos no hay vela a la que anclar.
+    expect(snapToCandle(candles, time(2) + 10_000)).toBe(time(2) + 10_000)
+    expect(snapToCandle(candles, time(0) - 10_000)).toBe(time(0) - 10_000)
+  })
 })
 
 describe('nextProfileId', () => {

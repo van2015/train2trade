@@ -1,6 +1,7 @@
-import type { IChartApi, ISeriesApi } from 'lightweight-charts'
 import type { Candle } from '@/domain/candles/candle'
 import type { ChartPointerHandlers } from '@/components/utils/chartPointer'
+import { toChartTime } from '@/components/utils/chartData'
+import type { GapScale } from '@/components/utils/chartTimeScale'
 import {
   boxGeometry,
   nextBoxDrawing,
@@ -39,8 +40,8 @@ interface Ref<T> {
 }
 
 export interface DrawPointerContext {
-  chart: IChartApi
-  candleSeries: ISeriesApi<'Candlestick'>
+  /** Conversión tiempo/precio ↔ px con hueco (D4): la misma que pintan los primitives. */
+  scale: GapScale
   profilePrimitive: VolumeProfilePrimitive
   boxPrimitive: BoxDrawingPrimitive
   candlesRef: Ref<readonly Candle[]>
@@ -57,12 +58,14 @@ export interface DrawPointerContext {
  * Leen las props actuales por `propsRef` porque se registran una vez, al montar.
  */
 export function createDrawPointerHandlers(ctx: DrawPointerContext): ChartPointerHandlers {
-  const { chart, candleSeries, profilePrimitive, boxPrimitive } = ctx
+  const { scale, profilePrimitive, boxPrimitive } = ctx
 
   return {
+    // El contrato del puntero sigue en segundos (convención del chart); la
+    // escala trabaja en ms, la unidad de las velas y de los dibujos.
     timeAt: (x) => {
-      const time = chart.timeScale().coordinateToTime(x)
-      return typeof time === 'number' ? time : null
+      const time = scale.xToTime(x)
+      return time === null ? null : toChartTime(time)
     },
 
     onHover: (point) => {
@@ -84,7 +87,7 @@ export function createDrawPointerHandlers(ctx: DrawPointerContext): ChartPointer
       }
 
       const boxState = ctx.boxStateRef.current
-      const price = candleSeries.coordinateToPrice(point.y)
+      const price = ctx.scale.yToPrice(point.y)
       if (!props.boxTool || boxState.phase !== 'anchored' || price === null) {
         boxPrimitive.setDraft(null)
         return
@@ -114,7 +117,7 @@ export function createDrawPointerHandlers(ctx: DrawPointerContext): ChartPointer
       }
 
       if (props.boxTool) {
-        const price = candleSeries.coordinateToPrice(point.y)
+        const price = ctx.scale.yToPrice(point.y)
         if (price === null) return
 
         const outcome = nextBoxDrawing(ctx.boxStateRef.current, {

@@ -15,6 +15,7 @@ import { syncLineSeries } from '@/components/utils/lineSeries'
 import { bindChartPointer } from '@/components/utils/chartPointer'
 import { createCandleChart } from '@/components/utils/chartSetup'
 import { createDrawPointerHandlers, type DrawPointerProps } from '@/components/utils/drawPointer'
+import { createGapScale } from '@/components/utils/chartTimeScale'
 import {
   buildProfileRender,
   DEFAULT_VOLUME_PROFILE_SETTINGS,
@@ -259,11 +260,28 @@ export function CandleChart({
     profilePrimitiveRef.current = profilePrimitive
     boxPrimitiveRef.current = boxPrimitive
 
+    // Escala con hueco (D4): el puntero y los primitives comparten la misma
+    // conversión tiempo/precio ↔ px, también fuera de los datos.
+    const scale = createGapScale(
+      {
+        timeToX: (time) => chart.timeScale().timeToCoordinate(toChartTime(time)),
+        xToTime: (x) => {
+          const time = chart.timeScale().coordinateToTime(x)
+          return typeof time === 'number' ? time * 1000 : null
+        },
+        priceToY: (price) => candleSeries.priceToCoordinate(price),
+        yToPrice: (y) => {
+          const price = candleSeries.coordinateToPrice(y)
+          return typeof price === 'number' ? price : null
+        },
+      },
+      () => candlesRef.current,
+    )
+
     const unbindPointer = bindChartPointer(
       container,
       createDrawPointerHandlers({
-        chart,
-        candleSeries,
+        scale,
         profilePrimitive,
         boxPrimitive,
         candlesRef,

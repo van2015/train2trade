@@ -367,6 +367,29 @@ describe('CandleChart', () => {
       expect(chartMock.subscribeClick).not.toHaveBeenCalled()
     })
 
+    it('ancla en el hueco: fuera de los datos el tiempo queda libre', () => {
+      const onProfilesChange = vi.fn()
+      // Como la librería: el canal de tiempo solo responde dentro de los datos
+      // (x en «segundos» alineado con las velas de 1–3 s) y se corta fuera.
+      timeScaleMock.coordinateToTime.mockImplementation((x) => (x >= 10 && x <= 30 ? x / 10 : null))
+      timeScaleMock.timeToCoordinate.mockImplementation((seconds) => seconds * 10)
+      render(
+        <CandleChart
+          window={chartWindowStub({ candles })}
+          drawing
+          onProfilesChange={onProfilesChange}
+          onDrawingChange={vi.fn()}
+        />,
+      )
+
+      clickChart(10) // ancla en la primera vela (1 s → 1000 ms)
+      clickChart(50) // hueco derecho: sin datos → 5000 ms
+
+      expect(onProfilesChange).toHaveBeenCalledWith([
+        { id: expect.stringMatching(/^vp\d+$/), from: 1_000, to: 5_000 },
+      ])
+    })
+
     it('sin modo dibujo los clics no crean perfiles', () => {
       const onProfilesChange = vi.fn()
       render(
@@ -509,6 +532,21 @@ describe('CandleChart', () => {
       ])
       expect(onSelectedBoxChange).toHaveBeenCalledTimes(1)
       expect(onBoxToolChange).toHaveBeenCalledWith(false)
+    })
+
+    it('una caja puede cerrarse en el hueco (más allá de la última vela)', () => {
+      const onBoxesChange = vi.fn()
+      const onSelectedBoxChange = vi.fn()
+      renderChart({ boxTool: true, onBoxesChange, onSelectedBoxChange })
+      timeScaleMock.coordinateToTime.mockImplementation((x) => (x >= 10 && x <= 30 ? x / 10 : null))
+      timeScaleMock.timeToCoordinate.mockImplementation((seconds) => seconds * 10)
+
+      clickChart(10, 100)
+      clickChart(50, 100)
+
+      expect(onBoxesChange).toHaveBeenCalledWith([
+        expect.objectContaining({ from: 1_000, to: 5_000 }),
+      ])
     })
 
     it('las cajas nuevas usan el estilo por defecto recibido por props', () => {

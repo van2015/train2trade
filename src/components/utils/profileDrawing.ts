@@ -30,8 +30,17 @@ export function nextDrawing(state: DrawingState, event: DrawingEvent): DrawingOu
   }
 }
 
-/** Timestamp (ms) de la vela más cercana a `time`; `null` si no hay velas. */
+/**
+ * Timestamp (ms) de la vela más cercana a `time`; `null` si no hay velas.
+ * En el hueco (fuera de los datos) no hay vela a la que anclar: el tiempo
+ * queda **libre** (D2), igual para crear y para redimensionar.
+ */
 export function snapToCandle(candles: readonly Candle[], time: number): number | null {
+  const first = candles[0]
+  const last = candles[candles.length - 1]
+  if (first === undefined || last === undefined) return null
+  if (time < first.time || time > last.time) return time
+
   let best: number | null = null
   let bestDistance = Infinity
   for (const candle of candles) {
