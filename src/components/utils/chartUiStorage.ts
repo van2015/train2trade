@@ -44,6 +44,19 @@ export interface StoredChartUi {
 
 export const CHART_UI_KEY = 'ui:chart-state'
 
+/** Piezas vivas de las que se serializa el estado (`v` y `rangePair` se derivan). */
+export interface ChartUiPieces {
+  instrument: Instrument
+  timeframe: Timeframe
+  view: MainViewId
+  indicators: IndicatorSettings
+  profiles: readonly VolumeProfileSpec[]
+  profileSettings: VolumeProfileSettings
+  boxes: readonly ChartBox[]
+  boxStyle: BoxStyle
+  ranges: Partial<Record<WindowKind, TimeRange>>
+}
+
 const SCHEMA_VERSION = 1
 const DEFAULT_INSTRUMENT = Instrument.of('BTC', 'USDT').toString()
 const WINDOW_KINDS = ['chart', 'replay', 'testforward'] as const satisfies readonly WindowKind[]
@@ -62,7 +75,23 @@ const PROFILE_PLACEMENTS = ['left', 'right'] as const satisfies readonly VolumeP
  * Carga el estado persistido. **Tolerante** (patrón `sidebarState`, D3): sin
  * storage, JSON roto, versión desconocida o forma ajena ⇒ `null` (defaults);
  * un campo inválido se sustituye por su default sin tirar el resto.
- */
+ */ /** Estado persistido a partir de las piezas vivas; `rangePair` se deriva (D6). */
+export function buildStoredChartUi(pieces: ChartUiPieces): StoredChartUi {
+  return {
+    v: SCHEMA_VERSION,
+    instrument: pieces.instrument.toString(),
+    timeframe: pieces.timeframe.code,
+    view: pieces.view,
+    indicators: pieces.indicators,
+    profiles: pieces.profiles,
+    profileSettings: pieces.profileSettings,
+    boxes: pieces.boxes,
+    boxStyle: pieces.boxStyle,
+    ranges: pieces.ranges,
+    rangePair: `${pieces.instrument}:${pieces.timeframe}`,
+  }
+}
+
 export function loadChartUi(storage: Storage | null): StoredChartUi | null {
   if (storage === null) return null
   try {
