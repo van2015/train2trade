@@ -1,0 +1,259 @@
+import type { TimeRange } from '@/api/marketDataProvider'
+import type { MainViewId } from '@/components/atoms/MainTabs'
+import type { WindowKind } from '@/components/hooks/useChartWindow'
+import {
+  DEFAULT_INDICATOR_SETTINGS,
+  type IndicatorSettings,
+  type IndicatorToggle,
+} from '@/components/utils/chartData'
+import { DEFAULT_BOX_STYLE, type BoxStyle, type ChartBox } from '@/components/utils/boxDrawing'
+import {
+  DEFAULT_VOLUME_PROFILE_SETTINGS,
+  type VolumeProfileMode,
+  type VolumeProfilePlacement,
+  type VolumeProfileSettings,
+  type VolumeProfileSpec,
+} from '@/components/utils/volumeProfileData'
+import { Timeframe, type TimeframeCode } from '@/domain/candles/timeframe'
+import { isFiniteNumber, isRecord } from '@/domain/guards'
+import { Instrument } from '@/domain/instruments/instrument'
+
+/**
+ * Estado de la vista de análisis que sobrevive a una recarga (plan
+ * `chart-persistence-plan.md`, D1): ajustes de indicadores, ventanas, cajas,
+ * perfiles FRVP, pestaña e instrumento. Solo viven aquí entradas del usuario;
+ * velas, líneas y renders se recalculan (D5).
+ */
+export interface StoredChartUi {
+  /** Versión del esquema: distinta ⇒ el blob entero se descarta (§12C). */
+  v: 1
+  /** Par activo (`BTC/USDT`), validado con `Instrument.from`. */
+  instrument: string
+  timeframe: TimeframeCode
+  view: MainViewId
+  indicators: IndicatorSettings
+  profiles: readonly VolumeProfileSpec[]
+  profileSettings: VolumeProfileSettings
+  boxes: readonly ChartBox[]
+  boxStyle: BoxStyle
+  /** Rango visible por ventana; ausente si aún no lo fijó el usuario. */
+  ranges: Partial<Record<WindowKind, TimeRange>>
+  /** Par al que pertenecen los rangos: cambiar de par los invalida (D6). */
+  rangePair: string
+}
+
+export const CHART_UI_KEY = 'ui:chart-state'
+
+const SCHEMA_VERSION = 1
+const DEFAULT_INSTRUMENT = Instrument.of('BTC', 'USDT').toString()
+const WINDOW_KINDS = ['chart', 'replay', 'testforward'] as const satisfies readonly WindowKind[]
+const MAIN_VIEWS = {
+  chart: true,
+  backtest: true,
+  replay: true,
+  testforward: true,
+  optimization: true,
+  history: true,
+} as const satisfies Record<MainViewId, true>
+const PROFILE_MODES = ['total', 'updown', 'delta'] as const satisfies readonly VolumeProfileMode[]
+const PROFILE_PLACEMENTS = ['left', 'right'] as const satisfies readonly VolumeProfilePlacement[]
+
+/**
+ * Carga el estado persistido. **Tolerante** (patrón `sidebarState`, D3): sin
+ * storage, JSON roto, versión desconocida o forma ajena ⇒ `null` (defaults);
+ * un campo inválido se sustituye por su default sin tirar el resto.
+ */
+export function loadChartUi(storage: Storage | null): StoredChartUi | null {
+  if (storage === null) return null
+  try {
+    const raw = storage.getItem(CHART_UI_KEY)
+    if (raw === null) return null
+    return parseChartUi(JSON.parse(raw))
+  } catch {
+    return null
+  }
+}
+
+/** Escribe el estado completo; cualquier fallo (cuota, modo privado) ⇒ no-op. */
+export function saveChartUi(storage: Storage | null, state: StoredChartUi): void {
+  if (storage === null) return
+  try {
+    storage.setItem(CHART_UI_KEY, JSON.stringify(state))
+  } catch {
+    // Storage no disponible: la UI sigue funcionando con el estado en memoria.
+  }
+}
+
+function parseChartUi(value: unknown): StoredChartUi | null {
+  if (!isRecord(value) || value.v !== SCHEMA_VERSION) return null
+  return {
+    v: SCHEMA_VERSION,
+    instrument: parseInstrument(value.instrument),
+    timeframe: parseTimeframe(value.timeframe),
+    view: parseView(value.view),
+    indicators: parseIndicatorSettings(value.indicators),
+    profiles: parseProfiles(value.profiles),
+    profileSettings: parseProfileSettings(value.profileSettings),
+    boxes: parseBoxes(value.boxes),
+    boxStyle: parseBoxStyle(value.boxStyle),
+    ranges: parseRanges(value.ranges),
+    rangePair: typeof value.rangePair === 'string' ? value.rangePair : '',
+  }
+}
+
+function parseInstrument(value: unknown): string {
+  if (typeof value !== 'string') return DEFAULT_INSTRUMENT
+  try {
+    return Instrument.from(value).toString()
+  } catch {
+    return DEFAULT_INSTRUMENT
+  }
+}
+
+function parseTimeframe(value: unknown): TimeframeCode {
+  return Timeframe.isCode(value) ? value : Timeframe.HOUR.code
+}
+
+function parseView(value: unknown): MainViewId {
+  if (typeof value !== 'string' || !(value in MAIN_VIEWS)) return 'chart'
+  return value as MainViewId
+}
+
+function parseIndicatorSettings(value: unknown): IndicatorSettings {
+  if (!isRecord(value)) return DEFAULT_INDICATOR_SETTINGS
+  const sma = parseToggle(value.sma)
+  const ema = parseToggle(value.ema)
+  const rsi = parseToggle(value.rsi)
+  const lowestLow = parseToggle(value.lowestLow)
+  if (sma === null || ema === null || rsi === null || lowestLow === null) {
+    return DEFAULT_INDICATOR_SETTINGS
+  }
+  return { sma, ema, rsi, lowestLow }
+}
+
+function parseToggle(value: unknown): IndicatorToggle | null {
+  if (!isRecord(value) || typeof value.enabled !== 'boolean') return null
+  if (!isPositiveInteger(value.period)) return null
+  return { enabled: value.enabled, period: value.period }
+}
+
+function parseProfiles(value: unknown): readonly VolumeProfileSpec[] {
+  if (!Array.isArray(value)) return []
+  return value.filter(isProfileSpec)
+}
+
+function isProfileSpec(value: unknown): value is VolumeProfileSpec {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    value.id !== '' &&
+    isFiniteNumber(value.from) &&
+    isFiniteNumber(value.to)
+  )
+}
+
+function parseProfileSettings(value: unknown): VolumeProfileSettings {
+  if (!isRecord(value)) return DEFAULT_VOLUME_PROFILE_SETTINGS
+  const { rows, valueAreaPct, mode, widthPct, placement, showPoc, showVah, showVal, showBox } =
+    value
+  if (!isPositiveInteger(rows)) return DEFAULT_VOLUME_PROFILE_SETTINGS
+  if (!isFiniteNumber(valueAreaPct) || valueAreaPct < 0 || valueAreaPct > 100) {
+    return DEFAULT_VOLUME_PROFILE_SETTINGS
+  }
+  if (typeof mode !== 'string' || !(PROFILE_MODES as readonly string[]).includes(mode)) {
+    return DEFAULT_VOLUME_PROFILE_SETTINGS
+  }
+  if (!isPositiveInteger(widthPct)) return DEFAULT_VOLUME_PROFILE_SETTINGS
+  if (
+    typeof placement !== 'string' ||
+    !(PROFILE_PLACEMENTS as readonly string[]).includes(placement)
+  ) {
+    return DEFAULT_VOLUME_PROFILE_SETTINGS
+  }
+  if (
+    typeof showPoc !== 'boolean' ||
+    typeof showVah !== 'boolean' ||
+    typeof showVal !== 'boolean' ||
+    typeof showBox !== 'boolean'
+  ) {
+    return DEFAULT_VOLUME_PROFILE_SETTINGS
+  }
+  return {
+    rows,
+    valueAreaPct,
+    mode: mode as VolumeProfileMode,
+    widthPct,
+    placement: placement as VolumeProfilePlacement,
+    showPoc,
+    showVah,
+    showVal,
+    showBox,
+  }
+}
+
+function parseBoxes(value: unknown): readonly ChartBox[] {
+  if (!Array.isArray(value)) return []
+  return value.filter(isChartBox)
+}
+
+function isChartBox(value: unknown): value is ChartBox {
+  if (
+    !isRecord(value) ||
+    typeof value.id !== 'string' ||
+    value.id === '' ||
+    !isFiniteNumber(value.from) ||
+    !isFiniteNumber(value.to) ||
+    !isFiniteNumber(value.top) ||
+    !isFiniteNumber(value.bottom)
+  ) {
+    return false
+  }
+  return isBoxStyle(value.style)
+}
+
+function parseBoxStyle(value: unknown): BoxStyle {
+  return isBoxStyle(value) ? value : DEFAULT_BOX_STYLE
+}
+
+function isBoxStyle(value: unknown): value is BoxStyle {
+  if (!isRecord(value)) return false
+  const { fill, fillOpacity, stroke, strokeOpacity } = value
+  return (
+    typeof fill === 'string' &&
+    typeof stroke === 'string' &&
+    isFiniteNumber(fillOpacity) &&
+    fillOpacity >= 0 &&
+    fillOpacity <= 1 &&
+    isFiniteNumber(strokeOpacity) &&
+    strokeOpacity >= 0 &&
+    strokeOpacity <= 1
+  )
+}
+
+function parseRanges(value: unknown): Partial<Record<WindowKind, TimeRange>> {
+  if (!isRecord(value)) return {}
+  const ranges: Partial<Record<WindowKind, TimeRange>> = {}
+  for (const kind of WINDOW_KINDS) {
+    const range = parseTimeRange(value[kind])
+    if (range !== null) ranges[kind] = range
+  }
+  return ranges
+}
+
+function parseTimeRange(value: unknown): TimeRange | null {
+  if (!isRecord(value)) return null
+  const range: TimeRange = {}
+  if (value.from !== undefined) {
+    if (!isFiniteNumber(value.from)) return null
+    range.from = value.from
+  }
+  if (value.to !== undefined) {
+    if (!isFiniteNumber(value.to)) return null
+    range.to = value.to
+  }
+  return range
+}
+
+function isPositiveInteger(value: unknown): value is number {
+  return isFiniteNumber(value) && Number.isInteger(value) && value >= 1
+}
