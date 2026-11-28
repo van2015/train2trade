@@ -1,7 +1,7 @@
 # Tutorial: crear y editar estrategias
 
 > Guía de uso del formulario de estrategias (sidebar → sección **Estrategias**).
-> Contexto y decisiones de diseño: [`estrategias-testforward-plan.md`](./estrategias-testforward-plan.md);
+> Contexto y decisiones de diseño: [`plans/estrategias-testforward-plan.md`](./plans/estrategias-testforward-plan.md);
 > estado del proyecto: [`proyectstate.md`](./proyectstate.md).
 
 ## 1. Dónde está y flujo general

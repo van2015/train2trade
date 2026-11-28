@@ -15,7 +15,7 @@ referencia estable citada por el resto de `docs/`; no renumerar.
 - Estado de la implementación: [`docs/proyectstate.md`](docs/proyectstate.md)
 - Mapa del código (diagramas): [`docs/domain-diagram.md`](docs/domain-diagram.md) — ver
   [Documentación y diagramas](#documentación-y-diagramas)
-- Planes por fase y decisiones cerradas: `docs/*-plan.md`; otros registros:
+- Planes por fase y decisiones cerradas: `docs/plans/*-plan.md`; otros registros:
   `docs/mutation-triage.md`, `docs/refactors-no-realizados.md`, `docs/tutorial-estrategias.md`
 
 ## Estructura de carpetas

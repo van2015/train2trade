@@ -1,6 +1,6 @@
 # Plan de la Fase 4 — Backtesting
 
-> Desglose de tareas para la Fase 4 de [`architecture.md`](./architecture.md) (§7A Backtesting, §9 Results &
+> Desglose de tareas para la Fase 4 de [`architecture.md`](../architecture.md) (§7A Backtesting, §9 Results &
 > Analytics, §12A/§12C, §13 Fase 4): _"ejecutar un experimento completo sobre datos históricos"_.
 >
 > **Estado: completado (2026-11-11)** — T1…T8 implementados con TDD; `pnpm test && pnpm typecheck &&

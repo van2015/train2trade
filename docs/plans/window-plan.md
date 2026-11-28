@@ -8,9 +8,9 @@
 > **Estado: implementado (2026-11-26).** Estudio de viabilidad cerrado el 2026-11-25; las
 > decisiones cerradas con el usuario siguen siendo las de abajo y las diferencias de la
 > implementación están al final, en «Notas de implementación». Requisitos:
-> [`architecture.md`](./architecture.md) §2/§3A;
-> flujo actual: [`charts-data-flow.md`](./charts-data-flow.md); estructura:
-> [`domain-diagram.md`](./domain-diagram.md).
+> [`architecture.md`](../architecture.md) §2/§3A;
+> flujo actual: [`charts-data-flow.md`](../charts-data-flow.md); estructura:
+> [`domain-diagram.md`](../domain-diagram.md).
 >
 > **Alcance: `src/components/**` + un módulo puro nuevo.** No toca `src/domain/**`,
 > `src/storage/**` ni el contrato `MarketDataProvider` → `domain-diagram.md` no cambia.
@@ -62,7 +62,7 @@ flowchart TB
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Instrumento/timeframe    | **Globales y compartidos**: el sidebar sigue eligiendo el par para todas las ventanas; cada ventana posee solo **rango, visibilidad y carga**.                        |
 | Carga de datos           | **Auto-fetch con techo**: al acercar el rango la ventana rellena huecos (repositorio → proveedor) con límite de alcance; el botón manual de `DataControls` **sigue**. |
-| Destino                  | Este fichero (`docs/window-plan.md`).                                                                                                                                 |
+| Destino                  | Este fichero (`docs/plans/window-plan.md`).                                                                                                                           |
 | Consumidores sin ventana | `BacktestPanel`, `OptimizationPanel`, `TestForwardPanel`, `StrategyPanel`, `CsvImportPanel` siguen leyendo **`data.candles` completo** de la fuente global.           |
 | Naming                   | `ChartWindow` para la ventana nueva; **`PreviewWindow` no se toca** (`strategyPreview.ts`, índices `from/to` del preview) — nombres distintos para no colisionar.     |
 | Dónde vive               | `src/components/hooks/` (patrón de `useMarketData`): es orquestación con I/O, no dominio puro. La lógica pura de huecos va a un módulo aparte (ver T1).               |

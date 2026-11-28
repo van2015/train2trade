@@ -59,6 +59,6 @@ Convención completa para agentes (imports, gates al terminar una tarea, git): [
 | [`docs/domain-diagram.md`](docs/domain-diagram.md)                   | Mapa vivo del código: paquetes, clases, errores y flujos (Mermaid)       |
 | [`docs/casos-de-uso.md`](docs/casos-de-uso.md)                       | Catálogo de casos de uso (agnóstico de tecnología) y su diagrama         |
 | [`docs/tutorial-estrategias.md`](docs/tutorial-estrategias.md)       | Guía de uso del editor de estrategias                                    |
-| `docs/*-plan.md`                                                     | Planes de las fases y features (decisiones cerradas y tareas TDD)        |
+| `docs/plans/*-plan.md`                                               | Planes de las fases y features (decisiones cerradas y tareas TDD)        |
 | [`docs/mutation-triage.md`](docs/mutation-triage.md)                 | Registro de triage de mutation testing (Stryker)                         |
 | [`docs/refactors-no-realizados.md`](docs/refactors-no-realizados.md) | Refactors aplazados y sus disparadores                                   |

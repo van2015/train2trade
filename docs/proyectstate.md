@@ -32,10 +32,10 @@ Finalmente, el **arranque es tolerante a storage de estrategias corrupto** (2026
 omite entradas ilegibles, un aviso en el sidebar permite **repararlas sin devtools** y, si no
 queda nada válido, se re-siembra la demo. Y el **Fixed Range Volume Profile** (2026-11-27): rango
 dibujado con dos clics en el gráfico, histograma con POC/VAH/VAL y ajustes de TradingView (ver
-[`frvp-plan.md`](./frvp-plan.md)). Y las **cajas dibujables** (2026-11-27): dos clics para
+[`plans/frvp-plan.md`](./plans/frvp-plan.md)). Y las **cajas dibujables** (2026-11-27): dos clics para
 colocarlas, interior y contorno con color y opacidad propios de cada caja, selección con clic
 (desde ahí se edita el estilo o se borran con ✕ o Supr), capa superior al resto del chart (ver
-[`box-drawings-plan.md`](./box-drawings-plan.md)).
+[`plans/box-drawings-plan.md`](./plans/box-drawings-plan.md)).
 
 ## Estructura de componentes (Atomic Design, 2026-11-18)
 
@@ -114,7 +114,7 @@ precio objetivo, y ciclo de vida de la instancia con eventos. El estado `Profit`
 
 ### Fase 3 — Ejecución simulada (completa)
 
-Plan detallado: [`fase3-plan.md`](./fase3-plan.md). Sin UI (visualización, Fase 4); long-only.
+Plan detallado: [`plans/fase3-plan.md`](./plans/fase3-plan.md). Sin UI (visualización, Fase 4); long-only.
 
 | Módulo                                                                                                                                   | Archivos                                                              | Tests |
 | ---------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ----- |
@@ -143,7 +143,7 @@ queda resuelto vía `Position`/`Portfolio` (decisión de alcance, ver plan).
 
 ### Fase 4 — Backtesting (completa)
 
-Plan detallado: [`fase4-plan.md`](./fase4-plan.md). Decisiones de alcance: UI mínima (panel con
+Plan detallado: [`plans/fase4-plan.md`](./plans/fase4-plan.md). Decisiones de alcance: UI mínima (panel con
 estrategia demo de cruce SMA, sin trades sobre el gráfico), 8 métricas (§9 mínimo), experimentos en
 memoria (persistencia → Fase 6) y ≤ 1000 velas (sin paginación).
 
@@ -165,7 +165,7 @@ El Sharpe es `media/desv de retornos por vela × √(año/timeframe)` sin riesgo
 
 ### Fase 5 — Simulación interactiva (completa)
 
-Plan detallado: [`fase5-plan.md`](./fase5-plan.md). Decisiones de alcance: velocidad en **tiempo
+Plan detallado: [`plans/fase5-plan.md`](./plans/fase5-plan.md). Decisiones de alcance: velocidad en **tiempo
 real** (1× = `timeframe.ms`, presets 0.5×–3600×, clamp `[16 ms, 1 h]`), operaciones manuales por
 fracción con sizing de `RiskManager` (**orden única en vuelo** global), log en panel (últimas 100
 entradas) + `CandleChart` **recortado** a las velas consumidas (velas e indicadores), sin métricas
@@ -189,7 +189,7 @@ vela N rellena en N+1); **motor único** — una sesión paso a paso produce los
 
 ### Fase 6 — Experimentación avanzada (completa)
 
-Plan detallado: [`fase6-plan.md`](./fase6-plan.md). Decisiones de alcance: **T0** corrige
+Plan detallado: [`plans/fase6-plan.md`](./plans/fase6-plan.md). Decisiones de alcance: **T0** corrige
 `architecture.md` (el modelo real es _un experimento = una estrategia + su propio capital_, sin capital
 compartido), UI mínima (3 paneles), **grid search determinista** (sin walk-forward), persistencia
 en localStorage con **id determinístico** (re-ejecutar = overwrite) y optimización **sin** guardar
@@ -219,7 +219,7 @@ comparación es entre experimentos.
 
 ### Mejora UI — sidebar colapsable y pestañas del área principal (completa, Fases 1–3)
 
-Plan detallado: [`ui-plan.md`](./ui-plan.md). Decisiones: **acordeón de secciones** en el sidebar
+Plan detallado: [`plans/ui-plan.md`](./plans/ui-plan.md). Decisiones: **acordeón de secciones** en el sidebar
 (`Datos` con datos/CSV/indicadores; `Experimentos` con los formularios de backtest, test-forward y
 optimización + selector de estrategia; `Estrategias` con el CRUD de definiciones — añadida por el
 plan de editor) con una sola abierta por defecto (`Datos`), paneles plegados **sin desmontar** (el
@@ -248,7 +248,7 @@ pestañas y cualquier router/responsive nuevo.
 
 ## Plan: editor de estrategias + test-forward interactivo (completa, 2026-11-14)
 
-Plan detallado: [`estrategias-testforward-plan.md`](./estrategias-testforward-plan.md) — rondas A–I
+Plan detallado: [`plans/estrategias-testforward-plan.md`](./plans/estrategias-testforward-plan.md) — rondas A–I
 con TDD. Decisiones clave: **precios sin literales** (solo indicadores y relaciones entre ellos,
 decisión 9), reglas como **árbol arbitrario AND/OR/NOT** con validación de clase por condición
 (decisión 12), **TP/SL como reglas de toque** evaluadas por el runner (sin órdenes condicionales),
@@ -274,7 +274,7 @@ cuatro paneles (§1.9), editor de **plantilla** (no editor libre de reglas por e
 
 ### Regla `first_since` — secuencia con ancla (2026-11-15)
 
-Plan detallado: [`rule-first-since-plan.md`](./rule-first-since-plan.md). Habilita confirmaciones de
+Plan detallado: [`plans/rule-first-since-plan.md`](./plans/rule-first-since-plan.md). Habilita confirmaciones de
 entrada **secuenciales**, p. ej. _"primera vela que cierra por encima de la EMA(15) a partir del
 mínimo de 100 velas"_:
 
@@ -314,7 +314,7 @@ mismo RNG (§12C); el gráfico nunca muestra futuro de la sesión activa.
 
 ## Plan: previsualización del editor (minichart de estrategia) (completa, 2026-11-14)
 
-Plan detallado: [`strategy-preview-plan.md`](./strategy-preview-plan.md) — T1…T5 con TDD.
+Plan detallado: [`plans/strategy-preview-plan.md`](./plans/strategy-preview-plan.md) — T1…T5 con TDD.
 Decisiones cerradas con el usuario: **dentro del editor** (sidebar, bajo el `<h3>`), alcance
 **C — estructura configurada** (velas + indicadores + niveles; sin backtest ni decisiones: §14
 mantiene el editor dentro de Strategy Design), render con **lightweight-charts** (2ª instancia
@@ -436,7 +436,7 @@ arranque sin ruta de recuperación.
 
 ## Plan: Fixed Range Volume Profile (completa, 2026-11-27)
 
-Plan detallado: [`frvp-plan.md`](./frvp-plan.md) — T1…T6 con TDD. Decisiones cerradas con el
+Plan detallado: [`plans/frvp-plan.md`](./plans/frvp-plan.md) — T1…T6 con TDD. Decisiones cerradas con el
 usuario: **dibujable en el gráfico** (dos clics, estilo herramienta de dibujo de TradingView),
 **volumen por vela repartido uniformemente en su `high–low`** (sin datos de timeframe inferior) y
 perfiles **solo en la pestaña Gráfico**. Fuera de alcance v1: `Ticks Per Row` (no hay tick size),
@@ -463,7 +463,7 @@ ver [`domain-diagram.md`](./domain-diagram.md), paquete `volumeProfile/`).
 
 ## Plan: Cajas dibujables sobre el gráfico (completa, 2026-11-27)
 
-Plan detallado: [`box-drawings-plan.md`](./box-drawings-plan.md) — T1…T6 con TDD. Decisiones
+Plan detallado: [`plans/box-drawings-plan.md`](./plans/box-drawings-plan.md) — T1…T6 con TDD. Decisiones
 cerradas con el usuario: **dos clics** para colocarla (sin snap manual: `coordinateToTime` ya
 devuelve la vela bajo el puntero), **v1 = seleccionar, cambiar estilo y borrar** (sin mover ni
 redimensionar), **estilo por caja** con un estilo por defecto para las nuevas y **en memoria**
@@ -499,7 +499,7 @@ borrado no actúa con el foco en un campo del formulario.
 
 - **Eventos y observabilidad (§12D)**: los eventos se devuelven en las transiciones pero no hay
   despacho/suscripción; el log del replay (Fase 5) y del test-forward interactivo (plan
-  `estrategias-testforward-plan.md`) los consumen por diff del `RecordingBroker`.
+  `plans/estrategias-testforward-plan.md`) los consumen por diff del `RecordingBroker`.
 - **Indicadores restantes**: MACD, ATR, Bollinger, VWAP (el contrato `Indicator` ya los admite).
 - **Versionado**: el editor asigna `version = max + 1` al guardar (enmienda 13) y el repositorio
   garantiza `name@version` → contenido único; para construcciones programáticas de

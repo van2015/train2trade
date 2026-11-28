@@ -1,6 +1,6 @@
 # Plan de la Fase 5 — Simulación interactiva (replay)
 
-> Desglose de tareas para la Fase 5 de [`architecture.md`](./architecture.md) (§7B Historical Replay, §12A,
+> Desglose de tareas para la Fase 5 de [`architecture.md`](../architecture.md) (§7B Historical Replay, §12A,
 > §13 Fase 5): _"investigar el comportamiento de una estrategia observando cómo evoluciona el
 > mercado"_.
 >

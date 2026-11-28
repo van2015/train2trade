@@ -376,7 +376,7 @@ No lo consideraría simplemente otro tipo de backtest, sino un experimento con u
 > **Estado (2026-11-14): el split dev/eval automático aquí descrito fue sustituido por el
 > test-forward interactivo** (puntos de confirmación aleatorios, decisiones del usuario y overrides
 > de TP/SL); `split.ts` y `testForward.ts` se eliminaron. Implementación en `src/domain/testforward/`,
-> decisiones en [`estrategias-testforward-plan.md`](./estrategias-testforward-plan.md).
+> decisiones en [`plans/estrategias-testforward-plan.md`](./plans/estrategias-testforward-plan.md).
 
 ### Una decisión arquitectónica importante: compartir el motor de ejecución temporal
 
@@ -594,8 +594,8 @@ Por ejemplo, cuando se ejecuta una operación, el gráfico puede recibir el even
 ## 13. Orden de implementación propuesto
 
 > **Estado (2026-11-18): las seis fases están completas.** El detalle por fase vive en
-> [`proyectstate.md`](./proyectstate.md) y los desgloses de tareas en `fase3-plan.md` …
-> `fase6-plan.md`, `ui-plan.md`, `estrategias-testforward-plan.md` y `strategy-preview-plan.md`.
+> [`proyectstate.md`](./proyectstate.md) y los desgloses de tareas en `plans/fase3-plan.md` …
+> `plans/fase6-plan.md`, `plans/ui-plan.md`, `plans/estrategias-testforward-plan.md` y `plans/strategy-preview-plan.md`.
 > Este orden se conserva como roadmap histórico.
 
 No intentaría implementar todos los subsistemas simultáneamente. Los organizaría en fases que permitan obtener un sistema funcional desde bastante pronto.

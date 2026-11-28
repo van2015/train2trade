@@ -2,7 +2,7 @@
 
 > Diagramas Mermaid de la colaboración entre el **subsistema de datos de precios** (§2 de
 > [`architecture.md`](./architecture.md)) y los **gráficos** (§3A «Charting»), mediada por la
-> abstracción **Ventana** (plan: [`window-plan.md`](./window-plan.md)). Fuente de verdad: el
+> abstracción **Ventana** (plan: [`plans/window-plan.md`](./plans/window-plan.md)). Fuente de verdad: el
 > código actual de `src/api/`, `src/storage/candleRepository.ts`,
 > `src/components/hooks/{useMarketData,useChartWindow,useWindows}.ts` y
 > `src/components/{templates,organisms,utils}/`.

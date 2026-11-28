@@ -1,6 +1,6 @@
 # Plan de la Fase 6 — Experimentación avanzada
 
-> Desglose de tareas para la Fase 6 de [`architecture.md`](./architecture.md) (§7B Historical Replay como base
+> Desglose de tareas para la Fase 6 de [`architecture.md`](../architecture.md) (§7B Historical Replay como base
 > de datos divididos, §7C Test-forward, §9 Results & Analytics, §12C Reproducibilidad, §13 Fase 6):
 > _"un laboratorio para desarrollar y validar sistemas de trading"_.
 >
