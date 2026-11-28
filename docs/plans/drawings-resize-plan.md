@@ -120,17 +120,22 @@ export interface GapScale {
   priceToY(price: number): number | null
   yToPrice(y: number): number | null
 }
-export function createGapScale(channels: ScaleChannels, candles: readonly Candle[]): GapScale
+// `getCandles` es un **accesor**: la instancia de la escala es estable (se
+// registra una vez) y lee siempre las velas frescas, aunque lleguen después.
+export function createGapScale(
+  channels: ScaleChannels,
+  getCandles: () => readonly Candle[],
+): GapScale
 
 // T2 — imán con hueco (D2)
 export function snapToCandle(candles: readonly Candle[], time: number): number | null
 
-// T4 — sesión de arrastre en el puntero
+// T4 — sesión de arrastre en el puntero (tipo real en `chartPointer.ts`)
 export interface ChartPointerHandlers {
-  timeAt
-  onHover
-  onSelect
-  grabAt?
+  timeAt(x: number): number | null
+  onHover(point: ChartPointerPoint | null): void
+  onSelect(point: ChartPointerPoint): void
+  grabAt?(point: ChartPointerPoint): ChartDragSession | null
 }
 
 // T5 — tiradores de caja (puro)
