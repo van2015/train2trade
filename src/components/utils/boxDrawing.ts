@@ -175,3 +175,60 @@ export function boxAt(
   }
   return null
 }
+
+/** Borde de una caja sobre el que se puede tirar para redimensionarla. */
+export type BoxHandle =
+  'left' | 'right' | 'top' | 'bottom' | 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'
+
+/** Lado (px) de un tirador: tamaño fijo, no depende de la escala (D5). */
+export const BOX_HANDLE_PX = 8
+
+/** Centro (px) de los ocho tiradores: primero las esquinas, luego los bordes. */
+export function handleCenters(rect: BoxRect): { handle: BoxHandle; x: number; y: number }[] {
+  const right = rect.x + rect.width
+  const bottom = rect.y + rect.height
+  const midX = rect.x + rect.width / 2
+  const midY = rect.y + rect.height / 2
+
+  return [
+    { handle: 'top-left', x: rect.x, y: rect.y },
+    { handle: 'top-right', x: right, y: rect.y },
+    { handle: 'bottom-right', x: right, y: bottom },
+    { handle: 'bottom-left', x: rect.x, y: bottom },
+    { handle: 'top', x: midX, y: rect.y },
+    { handle: 'right', x: right, y: midY },
+    { handle: 'bottom', x: midX, y: bottom },
+    { handle: 'left', x: rect.x, y: midY },
+  ]
+}
+
+/**
+ * Tirador bajo el punto (`null` si no hay ninguno): cuadrado de
+ * `BOX_HANDLE_PX` centrado en cada tirador; con cajas pequeñas ganan las
+ * esquinas, que son la acción más específica.
+ */
+export function boxHandleAt(
+  rect: BoxRect,
+  x: number,
+  y: number,
+  size: number = BOX_HANDLE_PX,
+): BoxHandle | null {
+  const half = size / 2
+  for (const { handle, x: handleX, y: handleY } of handleCenters(rect)) {
+    if (Math.abs(x - handleX) <= half && Math.abs(y - handleY) <= half) return handle
+  }
+  return null
+}
+
+/**
+ * Mueve solo los bordes que toca el tirador y re-normaliza la geometría
+ * (`from <= to`, `top >= bottom`): cruzar el borde opuesto es válido.
+ */
+export function resizeBox(box: ChartBox, handle: BoxHandle, point: BoxCorner): ChartBox {
+  const from = handle.includes('left') ? point.time : box.from
+  const to = handle.includes('right') ? point.time : box.to
+  const top = handle.includes('top') ? point.price : box.top
+  const bottom = handle.includes('bottom') ? point.price : box.bottom
+
+  return { ...box, ...boxGeometry({ time: from, price: top }, { time: to, price: bottom }) }
+}

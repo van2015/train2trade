@@ -99,6 +99,8 @@ export const chartMock = {
   ),
   removeSeries: vi.fn<(series: unknown) => void>(),
   remove: vi.fn(),
+  options: vi.fn(() => ({ handleScroll: true })),
+  applyOptions: vi.fn<(options: unknown) => void>(),
   timeScale: vi.fn(() => timeScaleMock),
   timeScaleMock,
   subscribeCrosshairMove: vi.fn<(handler: unknown) => void>(),

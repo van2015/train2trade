@@ -12,8 +12,10 @@ import type {
 import { CHART_COLORS, toChartTime } from '@/components/utils/chartData'
 import type { GapScale } from '@/components/utils/chartTimeScale'
 import {
+  BOX_HANDLE_PX,
   boxAt,
   boxRect,
+  handleCenters,
   type BoxCoordinates,
   type BoxGeometry,
   type BoxRect,
@@ -109,6 +111,28 @@ export function layoutSelection(box: ChartBox, coords: BoxCoordinates): BoxShape
   ]
 }
 
+/** Tiradores de redimensionado de la caja seleccionada (relleno + contorno). */
+export function layoutHandles(rect: BoxRect): BoxShape[] {
+  const half = BOX_HANDLE_PX / 2
+  const shapes: BoxShape[] = []
+  for (const { x, y } of handleCenters(rect)) {
+    const handleRect = {
+      x: x - half,
+      y: y - half,
+      width: BOX_HANDLE_PX,
+      height: BOX_HANDLE_PX,
+    }
+    shapes.push({ kind: 'fill', rect: handleRect, color: CHART_COLORS.background })
+    shapes.push({
+      kind: 'stroke',
+      rect: handleRect,
+      color: CHART_COLORS.boxSelection,
+      lineWidth: 1,
+    })
+  }
+  return shapes
+}
+
 function paint(context: CanvasRenderingContext2D, shapes: readonly BoxShape[]): void {
   for (const shape of shapes) {
     if (shape.kind === 'fill') {
@@ -197,6 +221,14 @@ export class BoxDrawingPrimitive implements ISeriesPrimitive<Time> {
     this.requestUpdate?.()
   }
 
+  /** Rectángulo px de una caja (`null` si el chart no la conoce): dan los tiradores. */
+  rectOf(id: string): BoxRect | null {
+    const box = this.boxes.find((candidate) => candidate.id === id)
+    if (box === undefined) return null
+    const coordinates = this.coordinates()
+    return coordinates === null ? null : boxRect(box, coordinates)
+  }
+
   /** Id de la caja bajo el puntero (`null` si no hay ninguna); con cursor de mano. */
   hitTest(x: number, y: number): PrimitiveHoveredItem | null {
     const coordinates = this.coordinates()
@@ -222,7 +254,11 @@ export class BoxDrawingPrimitive implements ISeriesPrimitive<Time> {
       for (const box of this.boxes) shapes.push(...layoutBox(box, coords))
       if (this.draft !== null) shapes.push(...layoutDraft(this.draft, coords))
       const selected = this.boxes.find((box) => box.id === this.selectedId)
-      if (selected !== undefined) shapes.push(...layoutSelection(selected, coords))
+      if (selected !== undefined) {
+        shapes.push(...layoutSelection(selected, coords))
+        const rect = boxRect(selected, coords)
+        if (rect !== null) shapes.push(...layoutHandles(rect))
+      }
       paint(context, shapes)
     })
   }

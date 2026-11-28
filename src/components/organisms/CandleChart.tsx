@@ -285,6 +285,7 @@ export function CandleChart({
     const unbindPointer = bindChartPointer(
       container,
       createDrawPointerHandlers({
+        chart,
         scale,
         profilePrimitive,
         boxPrimitive,

@@ -1,7 +1,9 @@
+import type { IChartApi } from 'lightweight-charts'
 import type { Candle } from '@/domain/candles/candle'
 import type { ChartPointerHandlers } from '@/components/utils/chartPointer'
 import { toChartTime } from '@/components/utils/chartData'
 import type { GapScale } from '@/components/utils/chartTimeScale'
+import { boxHandleAt, resizeBox } from '@/components/utils/boxDrawing'
 import {
   boxGeometry,
   nextBoxDrawing,
@@ -40,6 +42,8 @@ interface Ref<T> {
 }
 
 export interface DrawPointerContext {
+  /** Para apagar el paneo mientras se arrastra un tirador (D7). */
+  chart: IChartApi
   /** Conversión tiempo/precio ↔ px con hueco (D4): la misma que pintan los primitives. */
   scale: GapScale
   profilePrimitive: VolumeProfilePrimitive
@@ -138,6 +142,58 @@ export function createDrawPointerHandlers(ctx: DrawPointerContext): ChartPointer
       }
 
       props.onSelectedBoxChange?.(boxPrimitive.hitTest(point.x, point.y)?.externalId ?? null)
+    },
+
+    grabAt: (point) => {
+      const props = ctx.propsRef.current
+      // Los modos armados crean dibujos nuevos: primero eso, nunca redimensionar.
+      if (props.drawing || props.boxTool) return null
+
+      const id = props.selectedBoxId
+      const box = id === null || id === undefined ? undefined : props.boxes.find((b) => b.id === id)
+      if (box === undefined) return null
+
+      const rect = ctx.boxPrimitive.rectOf(box.id)
+      if (rect === null) return null
+      const handle = boxHandleAt(rect, point.x, point.y)
+      if (handle === null) return null
+
+      // D7: mientras se arrastra no hay paneo; se restaura al soltar.
+      const scroll = ctx.chart.options().handleScroll ?? true
+      ctx.chart.applyOptions({ handleScroll: false })
+
+      const nextAt = (p: typeof point): ChartBox | null => {
+        const price = ctx.scale.yToPrice(p.y)
+        return price === null ? null : resizeBox(box, handle, { time: p.time * 1000, price })
+      }
+
+      return {
+        move: (p) => {
+          const next = nextAt(p)
+          if (next !== null) ctx.boxPrimitive.setDraft({ geometry: next, style: next.style })
+        },
+        end: (p) => {
+          ctx.chart.applyOptions({ handleScroll: scroll })
+          ctx.boxPrimitive.setDraft(null)
+
+          const next = nextAt(p)
+          const current = ctx.propsRef.current
+          // Sin commit si durante el arrastre se deseleccionó (Escape) o se borró.
+          if (next === null || current.selectedBoxId !== box.id) return
+          if (!current.boxes.some((candidate) => candidate.id === box.id)) return
+          if (
+            next.from === box.from &&
+            next.to === box.to &&
+            next.top === box.top &&
+            next.bottom === box.bottom
+          ) {
+            return
+          }
+          current.onBoxesChange?.(
+            current.boxes.map((candidate) => (candidate.id === box.id ? next : candidate)),
+          )
+        },
+      }
     },
   }
 }

@@ -2,12 +2,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { IPrimitivePaneRenderer } from 'lightweight-charts'
 import { CHART_COLORS } from '@/components/utils/chartData'
 import {
+  BOX_HANDLE_PX,
   DEFAULT_BOX_STYLE,
   type BoxCoordinates,
   type ChartBox,
 } from '@/components/utils/boxDrawing'
 import {
   BoxDrawingPrimitive,
+  layoutHandles,
   layoutBox,
   layoutDraft,
   layoutSelection,
@@ -218,8 +220,8 @@ describe('BoxDrawingPrimitive', () => {
     // Los tiempos se convierten a segundos antes de consultarse al chart.
     expect(chartMock.timeScaleMock.timeToCoordinate).toHaveBeenCalledWith(time(0) / 1000)
     expect(context.fillRect).toHaveBeenCalledWith(0, 210, 120, 30)
-    expect(context.fillStyle).toBe('rgba(41, 98, 255, 1)')
-    expect(context.strokeRect).toHaveBeenCalledTimes(2)
+    // contorno de la caja + marco de selección + 8 tiradores (no discontinuos).
+    expect(context.strokeRect).toHaveBeenCalledTimes(10)
     expect(context.setLineDash).toHaveBeenCalledWith([])
   })
 
@@ -294,5 +296,61 @@ describe('escala con hueco', () => {
 
     expect(context.fillRect).toHaveBeenCalled()
     expect(primitive.hitTest(150, 220)?.externalId).toBe('box1')
+  })
+})
+
+describe('layoutHandles', () => {
+  it('pinta los ocho tiradores centrados en sus puntos', () => {
+    const shapes = layoutHandles({ x: 0, y: 0, width: 100, height: 50 })
+    const fills = shapes.filter((shape) => shape.kind === 'fill')
+
+    expect(fills).toHaveLength(8)
+    expect(fills[0]?.rect).toEqual({
+      x: -BOX_HANDLE_PX / 2,
+      y: -BOX_HANDLE_PX / 2,
+      width: BOX_HANDLE_PX,
+      height: BOX_HANDLE_PX,
+    })
+    // El último es el borde izquierdo, en el centro vertical del rectángulo.
+    expect(fills[7]?.rect).toEqual({
+      x: -BOX_HANDLE_PX / 2,
+      y: 25 - BOX_HANDLE_PX / 2,
+      width: BOX_HANDLE_PX,
+      height: BOX_HANDLE_PX,
+    })
+  })
+})
+
+describe('BoxDrawingPrimitive — tiradores', () => {
+  it('rectOf devuelve el rectángulo px de una caja conocida', () => {
+    const primitive = new BoxDrawingPrimitive()
+    attach(primitive)
+    attachCoordinates()
+    primitive.setBoxes([BOX])
+
+    expect(primitive.rectOf('box1')).toEqual({ x: 0, y: 210, width: 120, height: 30 })
+    expect(primitive.rectOf('otra')).toBeNull()
+  })
+
+  it('rectOf sin chart adjunto no hay rectángulo', () => {
+    const primitive = new BoxDrawingPrimitive()
+
+    expect(primitive.rectOf('box1')).toBeNull()
+  })
+
+  it('solo la caja seleccionada pinta sus tiradores', () => {
+    const primitive = new BoxDrawingPrimitive()
+    attach(primitive)
+    attachCoordinates()
+    primitive.setBoxes([BOX])
+    const { context, target } = fakeTarget()
+
+    primitive.paneViews()[0]?.renderer()?.draw(target)
+    expect(context.fillRect).toHaveBeenCalledTimes(1) // la caja
+
+    primitive.setSelected('box1')
+    primitive.paneViews()[0]?.renderer()?.draw(target)
+    // Acumulado: 1 de la primera pasada + (caja + 8 tiradores) de esta.
+    expect(context.fillRect).toHaveBeenCalledTimes(10)
   })
 })

@@ -549,6 +549,33 @@ describe('CandleChart', () => {
       ])
     })
 
+    it('arrastrar el tirador derecho cambia el ancho y deja intacta la altura', () => {
+      const onBoxesChange = vi.fn()
+      const onBoxToolChange = vi.fn()
+      renderChart({
+        boxes: [
+          { id: 'box1', from: 1_000, to: 3_000, top: 90, bottom: 60, style: DEFAULT_BOX_STYLE },
+        ],
+        selectedBoxId: 'box1',
+        onBoxesChange,
+        onBoxToolChange,
+      })
+      stubBoxCoordinates()
+
+      // Tirador derecho: centro en (180, 225) con la escala del helper.
+      fireEvent.pointerDown(chartContainer(), { clientX: 180, clientY: 225 })
+      fireEvent.pointerMove(chartContainer(), { clientX: 240, clientY: 225 })
+      fireEvent.pointerUp(window, { clientX: 240, clientY: 225 })
+
+      expect(onBoxesChange).toHaveBeenCalledWith([
+        { id: 'box1', from: 1_000, to: 240_000, top: 90, bottom: 60, style: DEFAULT_BOX_STYLE },
+      ])
+      // D7: el paneo está apagado durante el arrastre y se restaura al soltar.
+      expect(chartMock.applyOptions).toHaveBeenCalledWith({ handleScroll: false })
+      expect(chartMock.applyOptions).toHaveBeenCalledWith({ handleScroll: true })
+      expect(onBoxToolChange).not.toHaveBeenCalled()
+    })
+
     it('la escala con hueco llega al primitive: una caja fuera de datos se golpea', () => {
       renderChart({
         boxes: [

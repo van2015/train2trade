@@ -1,13 +1,17 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
+  BOX_HANDLE_PX,
   BOX_HIT_TOLERANCE_PX,
   boxAt,
   boxGeometry,
+  boxHandleAt,
   boxRect,
   DEFAULT_BOX_STYLE,
   nextBoxDrawing,
   nextBoxId,
+  resizeBox,
   type BoxCoordinates,
+  type ChartBox,
 } from '@/components/utils/boxDrawing'
 import { profileTime as time } from '../../support/candles'
 
@@ -181,5 +185,78 @@ describe('DEFAULT_BOX_STYLE', () => {
     expect(DEFAULT_BOX_STYLE.fillOpacity).toBeGreaterThanOrEqual(0)
     expect(DEFAULT_BOX_STYLE.fillOpacity).toBeLessThan(1)
     expect(DEFAULT_BOX_STYLE.strokeOpacity).toBe(1)
+  })
+})
+
+describe('boxHandleAt', () => {
+  const rect = { x: 0, y: 0, width: 100, height: 50 }
+
+  it('distingue las esquinas y los bordes por su centro', () => {
+    expect(boxHandleAt(rect, 0, 0)).toBe('top-left')
+    expect(boxHandleAt(rect, 100, 0)).toBe('top-right')
+    expect(boxHandleAt(rect, 100, 50)).toBe('bottom-right')
+    expect(boxHandleAt(rect, 0, 50)).toBe('bottom-left')
+    expect(boxHandleAt(rect, 50, 0)).toBe('top')
+    expect(boxHandleAt(rect, 100, 25)).toBe('right')
+    expect(boxHandleAt(rect, 50, 50)).toBe('bottom')
+    expect(boxHandleAt(rect, 0, 25)).toBe('left')
+  })
+
+  it('el interior y los puntos lejos no son tiradores', () => {
+    expect(boxHandleAt(rect, 50, 25)).toBeNull()
+    expect(boxHandleAt(rect, 5, 0)).toBeNull()
+    expect(boxHandleAt(rect, 120, 0)).toBeNull()
+  })
+
+  it('en una caja pequeña las esquinas mandan sobre los bordes', () => {
+    const small = { x: 0, y: 0, width: BOX_HANDLE_PX, height: BOX_HANDLE_PX }
+
+    expect(boxHandleAt(small, BOX_HANDLE_PX, 0)).toBe('top-right')
+  })
+})
+
+describe('resizeBox', () => {
+  const box: ChartBox = {
+    id: 'box1',
+    from: time(0),
+    to: time(2),
+    top: 90,
+    bottom: 60,
+    style: DEFAULT_BOX_STYLE,
+  }
+
+  it('un borde solo mueve ese lado', () => {
+    expect(resizeBox(box, 'right', { time: time(5), price: 999 })).toMatchObject({
+      from: time(0),
+      to: time(5),
+      top: 90,
+      bottom: 60,
+    })
+    expect(resizeBox(box, 'left', { time: time(-1), price: 999 })).toMatchObject({
+      from: time(-1),
+      to: time(2),
+    })
+    expect(resizeBox(box, 'top', { time: 0, price: 120 })).toMatchObject({ top: 120, bottom: 60 })
+    expect(resizeBox(box, 'bottom', { time: 0, price: 40 })).toMatchObject({ top: 90, bottom: 40 })
+  })
+
+  it('una esquina mueve los dos ejes a la vez', () => {
+    expect(resizeBox(box, 'bottom-left', { time: time(-1), price: 40 })).toMatchObject({
+      from: time(-1),
+      to: time(2),
+      top: 90,
+      bottom: 40,
+    })
+  })
+
+  it('normaliza si el tirador cruza el borde opuesto', () => {
+    const crossed = resizeBox(box, 'left', { time: time(5), price: 999 })
+
+    expect(crossed.from).toBeLessThanOrEqual(crossed.to)
+    expect(crossed.top).toBeGreaterThanOrEqual(crossed.bottom)
+  })
+
+  it('conserva el id y el estilo de la caja', () => {
+    expect(resizeBox(box, 'right', { time: time(5), price: 999 })).toEqual({ ...box, to: time(5) })
   })
 })
