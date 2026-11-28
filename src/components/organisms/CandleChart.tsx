@@ -278,6 +278,10 @@ export function CandleChart({
       () => candlesRef.current,
     )
 
+    // La misma escala para pintar y para seleccionar (D4).
+    profilePrimitive.setScale(scale)
+    boxPrimitive.setScale(scale)
+
     const unbindPointer = bindChartPointer(
       container,
       createDrawPointerHandlers({

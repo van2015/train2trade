@@ -275,3 +275,24 @@ describe('BoxDrawingPrimitive', () => {
     })
   })
 })
+
+describe('escala con hueco', () => {
+  it('con la escala, una caja fuera de datos se pinta y se golpea', () => {
+    const primitive = new BoxDrawingPrimitive()
+    attach(primitive)
+    // El canal del chart no sabe qué está más allá de time(3); la escala sí.
+    primitive.setScale({
+      timeToX: (ms) => (ms === time(3) ? 200 : ((ms - time(0)) / 60_000) * 60),
+      xToTime: () => null,
+      priceToY: (price) => 300 - price,
+      yToPrice: () => null,
+    })
+    primitive.setBoxes([{ ...BOX, to: time(3) }])
+
+    const { context, target } = fakeTarget()
+    primitive.paneViews()[0]?.renderer()?.draw(target)
+
+    expect(context.fillRect).toHaveBeenCalled()
+    expect(primitive.hitTest(150, 220)?.externalId).toBe('box1')
+  })
+})

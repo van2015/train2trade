@@ -329,3 +329,29 @@ describe('VolumeProfilePrimitive', () => {
     expect(context.fillRect).toHaveBeenLastCalledWith(60, 0, 60, 300)
   })
 })
+
+describe('escala con hueco', () => {
+  it('con la escala, un perfil que termina fuera de datos se pinta', () => {
+    const primitive = new VolumeProfilePrimitive()
+    attach(primitive)
+    primitive.setScale({
+      timeToX: (ms) => (ms > time(2) ? 300 : coords.timeToX(ms)),
+      xToTime: () => null,
+      priceToY: (price) => 300 - price,
+      yToPrice: () => null,
+    })
+    const render = buildProfileRender(
+      CANDLES,
+      { id: 'p1', from: time(0), to: time(5) },
+      settings({
+        rows: 3,
+      }),
+    )
+    primitive.setRenders([render!])
+
+    const { context, target } = fakeTarget()
+    primitive.paneViews()[0]?.renderer()?.draw(target)
+
+    expect(context.fillRect).toHaveBeenCalled()
+  })
+})

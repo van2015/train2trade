@@ -549,6 +549,21 @@ describe('CandleChart', () => {
       ])
     })
 
+    it('la escala con hueco llega al primitive: una caja fuera de datos se golpea', () => {
+      renderChart({
+        boxes: [
+          { id: 'box1', from: 1_000, to: 5_000, top: 100, bottom: 90, style: DEFAULT_BOX_STYLE },
+        ],
+      })
+      // Como la librería: el canal solo convierte tiempos de vela (1–3 s).
+      timeScaleMock.timeToCoordinate.mockImplementation((seconds) =>
+        seconds >= 1 && seconds <= 3 ? seconds * 10 : null,
+      )
+      seriesMock.created[0]?.priceToCoordinate.mockImplementation((price) => 300 - price)
+
+      expect(boxPrimitive().hitTest(30, 205)).not.toBeNull()
+    })
+
     it('las cajas nuevas usan el estilo por defecto recibido por props', () => {
       const onBoxesChange = vi.fn()
       const style = { fill: '#ef5350', fillOpacity: 0.5, stroke: '#26a69a', strokeOpacity: 0.25 }

@@ -26,6 +26,19 @@ describe('buildProfileRender', () => {
     expect(buildProfileRender(candles, spec, settings())).toBeNull()
   })
 
+  it('recorta el tramo sin velas y conserva el rango del usuario', () => {
+    // Inicio antes de la primera vela: solo entran las velas 0 y 1 (hasta 60).
+    const render = buildProfileRender(
+      candles,
+      { id: 'p1', from: time(-3), to: time(1) },
+      settings(),
+    )
+
+    expect(render).not.toBeNull()
+    expect(render?.maxPrice).toBe(60)
+    expect(render?.from).toBe(time(-3))
+  })
+
   it('devuelve null si los ajustes son inválidos (no lanza)', () => {
     expect(buildProfileRender(candles, SPEC, settings({ rows: 0 }))).toBeNull()
     expect(buildProfileRender(candles, SPEC, settings({ valueAreaPct: 120 }))).toBeNull()

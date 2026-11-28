@@ -10,6 +10,7 @@ import type {
   Time,
 } from 'lightweight-charts'
 import { CHART_COLORS, toChartTime } from '@/components/utils/chartData'
+import type { GapScale } from '@/components/utils/chartTimeScale'
 import {
   boxAt,
   boxRect,
@@ -140,6 +141,7 @@ export class BoxDrawingPrimitive implements ISeriesPrimitive<Time> {
   private boxes: readonly ChartBox[] = []
   private draft: BoxDraft | null = null
   private selectedId: string | null = null
+  private scale: GapScale | null = null
   private readonly paneView: IPrimitivePaneView
   private readonly paneRenderer: IPrimitivePaneRenderer
 
@@ -176,6 +178,16 @@ export class BoxDrawingPrimitive implements ISeriesPrimitive<Time> {
   /** Cambia la caja en curso (`null` = ocultarla). */
   setDraft(draft: BoxDraft | null): void {
     this.draft = draft
+    this.requestUpdate?.()
+  }
+
+  /**
+   * Escala con hueco (plan `drawings-resize-plan.md`, D4): la misma que usa el
+   * puntero, de modo que pintar y seleccionar resuelven lo mismo — también
+   * fuera de los datos. Sin escala se usan los canales del chart adjunto.
+   */
+  setScale(scale: GapScale): void {
+    this.scale = scale
     this.requestUpdate?.()
   }
 
@@ -221,12 +233,16 @@ export class BoxDrawingPrimitive implements ISeriesPrimitive<Time> {
     const series = this.series
     if (chart === null || series === null) return null
 
+    const scale = this.scale
+
     return {
       timeToX: (ms) => {
+        if (scale !== null) return scale.timeToX(ms)
         const coordinate = chart.timeScale().timeToCoordinate(toChartTime(ms))
         return coordinate === null ? null : Number(coordinate)
       },
       priceToY: (price) => {
+        if (scale !== null) return scale.priceToY(price)
         const coordinate = series.priceToCoordinate(price)
         return coordinate === null ? null : Number(coordinate)
       },

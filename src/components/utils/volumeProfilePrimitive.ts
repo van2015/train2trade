@@ -9,6 +9,7 @@ import type {
   Time,
 } from 'lightweight-charts'
 import { CHART_COLORS, toChartTime } from '@/components/utils/chartData'
+import type { GapScale } from '@/components/utils/chartTimeScale'
 import {
   ProfileLineKind,
   ProfileRender,
@@ -197,6 +198,7 @@ export class VolumeProfilePrimitive implements ISeriesPrimitive<Time> {
   private requestUpdate: (() => void) | null = null
   private renders: readonly ProfileRender[] = []
   private draft: ProfileDraft | null = null
+  private scale: GapScale | null = null
   private readonly paneView: IPrimitivePaneView
   private readonly paneRenderer: IPrimitivePaneRenderer
 
@@ -229,6 +231,16 @@ export class VolumeProfilePrimitive implements ISeriesPrimitive<Time> {
     this.requestUpdate?.()
   }
 
+  /**
+   * Escala con hueco (plan `drawings-resize-plan.md`, D4): la misma que usa el
+   * puntero, de modo que un rango que termina fuera de datos se pinta igual que
+   * se selecciona. Sin escala se usan los canales del chart adjunto.
+   */
+  setScale(scale: GapScale): void {
+    this.scale = scale
+    this.requestUpdate?.()
+  }
+
   /** Cambia la caja de previsualización del rango en curso (`null` = ocultarla). */
   setDraft(draft: ProfileDraft | null): void {
     this.draft = draft
@@ -253,12 +265,16 @@ export class VolumeProfilePrimitive implements ISeriesPrimitive<Time> {
     const series = this.series
     if (chart === null || series === null) return null
 
+    const scale = this.scale
+
     return {
       timeToX: (ms) => {
+        if (scale !== null) return scale.timeToX(ms)
         const coordinate = chart.timeScale().timeToCoordinate(toChartTime(ms))
         return coordinate === null ? null : Number(coordinate)
       },
       priceToY: (price) => {
+        if (scale !== null) return scale.priceToY(price)
         const coordinate = series.priceToCoordinate(price)
         return coordinate === null ? null : Number(coordinate)
       },
