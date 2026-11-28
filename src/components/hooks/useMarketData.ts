@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { MarketDataProvider, TimeRange } from '@/api/marketDataProvider'
 import { DEFAULT_INDICATOR_SETTINGS, type IndicatorSettings } from '@/components/utils/chartData'
 import {
@@ -6,7 +6,14 @@ import {
   type VolumeProfileSettings,
   type VolumeProfileSpec,
 } from '@/components/utils/volumeProfileData'
-import { DEFAULT_BOX_STYLE, type BoxStyle, type ChartBox } from '@/components/utils/boxDrawing'
+import {
+  DEFAULT_BOX_STYLE,
+  syncBoxSequence,
+  type BoxStyle,
+  type ChartBox,
+} from '@/components/utils/boxDrawing'
+import { syncProfileSequence } from '@/components/utils/profileDrawing'
+import type { StoredChartUi } from '@/components/utils/chartUiStorage'
 import { describeError } from '@/domain/errors'
 import { Candle } from '@/domain/candles/candle'
 import { Timeframe } from '@/domain/candles/timeframe'
@@ -81,23 +88,46 @@ export interface MarketDataSlice {
 export interface UseMarketDataOptions {
   repository: CandleRepository
   provider: MarketDataProvider
+  /**
+   * Estado persistido del gráfico (plan `chart-persistence-plan.md`): semilla
+   * del arranque. `null`/ausente ⇒ defaults. Las herramientas de dibujo no
+   * vienen aquí: son estado de sesión (D5).
+   */
+  initial?: StoredChartUi | null
 }
 
-export function useMarketData({ repository, provider }: UseMarketDataOptions): MarketDataSlice {
-  const [instrument, setInstrument] = useState<Instrument>(() => Instrument.of('BTC', 'USDT'))
-  const [timeframe, setTimeframe] = useState<Timeframe>(Timeframe.HOUR)
+export function useMarketData({
+  repository,
+  provider,
+  initial = null,
+}: UseMarketDataOptions): MarketDataSlice {
+  // Los ids restaurados adelantan los contadores (D8) antes del primer
+  // `nextBoxId()`/`nextProfileId()`; una sola vez, aunque el render se repita.
+  const seeded = useRef(false)
+  if (!seeded.current) {
+    seeded.current = true
+    syncBoxSequence((initial?.boxes ?? []).map((stored) => stored.id))
+    syncProfileSequence((initial?.profiles ?? []).map((stored) => stored.id))
+  }
+
+  const [instrument, setInstrument] = useState<Instrument>(() => restoredInstrument(initial))
+  const [timeframe, setTimeframe] = useState<Timeframe>(() => restoredTimeframe(initial))
   const [instruments, setInstruments] = useState<readonly Instrument[]>(() =>
     repository.listInstruments(),
   )
-  const [settings, setSettings] = useState<IndicatorSettings>(DEFAULT_INDICATOR_SETTINGS)
-  const [profiles, setProfiles] = useState<readonly VolumeProfileSpec[]>([])
+  const [settings, setSettings] = useState<IndicatorSettings>(
+    () => initial?.indicators ?? DEFAULT_INDICATOR_SETTINGS,
+  )
+  const [profiles, setProfiles] = useState<readonly VolumeProfileSpec[]>(
+    () => initial?.profiles ?? [],
+  )
   const [profileSettings, setProfileSettings] = useState<VolumeProfileSettings>(
-    DEFAULT_VOLUME_PROFILE_SETTINGS,
+    () => initial?.profileSettings ?? DEFAULT_VOLUME_PROFILE_SETTINGS,
   )
   const [drawing, setDrawing] = useState(false)
   const [boxTool, setBoxTool] = useState(false)
-  const [boxes, setBoxes] = useState<readonly ChartBox[]>([])
-  const [boxStyle, setBoxStyle] = useState<BoxStyle>(DEFAULT_BOX_STYLE)
+  const [boxes, setBoxes] = useState<readonly ChartBox[]>(() => initial?.boxes ?? [])
+  const [boxStyle, setBoxStyle] = useState<BoxStyle>(() => initial?.boxStyle ?? DEFAULT_BOX_STYLE)
   const [selectedBoxId, setSelectedBoxId] = useState<string | null>(null)
   const [status, setStatus] = useState<Status>(null)
   const [busy, setBusy] = useState(false)
@@ -233,5 +263,23 @@ export function useMarketData({ repository, provider }: UseMarketDataOptions): M
     onFetch,
     onImport,
     onError,
+  }
+}
+
+/** Par del arranque; un valor ajeno en el estado persistido cae al default. */
+function restoredInstrument(initial: StoredChartUi | null): Instrument {
+  try {
+    return Instrument.from(initial?.instrument ?? '')
+  } catch {
+    return Instrument.of('BTC', 'USDT')
+  }
+}
+
+/** Ídem para el timeframe (`Timeframe.from` lanza en un código desconocido). */
+function restoredTimeframe(initial: StoredChartUi | null): Timeframe {
+  try {
+    return Timeframe.from(initial?.timeframe ?? '')
+  } catch {
+    return Timeframe.HOUR
   }
 }
