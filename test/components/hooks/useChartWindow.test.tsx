@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { MarketDataProvider } from '@/api/marketDataProvider'
+import type { MarketDataProvider, TimeRange } from '@/api/marketDataProvider'
 import { type WindowKind, useChartWindow } from '@/components/hooks/useChartWindow'
 import { type MarketDataSource, type Status } from '@/components/hooks/useMarketData'
 import { DEFAULT_INDICATOR_SETTINGS, type IndicatorSettings } from '@/components/utils/chartData'
+import { DEFAULT_VOLUME_PROFILE_SETTINGS } from '@/components/utils/volumeProfileData'
+import { DEFAULT_BOX_STYLE } from '@/components/utils/boxDrawing'
+import type { StoredChartUi } from '@/components/utils/chartUiStorage'
 import { Candle } from '@/domain/candles/candle'
 import { Timeframe } from '@/domain/candles/timeframe'
 import { Instrument } from '@/domain/instruments/instrument'
@@ -66,11 +69,16 @@ function useHarness(seed: readonly Candle[], getCandles: MarketDataProvider['get
   return { source, statuses, setInstrument }
 }
 
-function renderWindow(kind: WindowKind, seed: readonly Candle[], getCandles = NO_FETCH) {
+function renderWindow(
+  kind: WindowKind,
+  seed: readonly Candle[],
+  getCandles = NO_FETCH,
+  initial: StoredChartUi | null = null,
+) {
   return renderHook(
     ({ cursor }: { cursor: number | null }) => {
       const harness = useHarness(seed, getCandles)
-      const window = useChartWindow(kind, harness.source, cursor)
+      const window = useChartWindow(kind, harness.source, cursor, initial)
       return { window, harness }
     },
     { initialProps: { cursor: null as number | null } },
@@ -322,5 +330,69 @@ describe('useChartWindow', () => {
       })
       await waitFor(() => expect(result.current.window.candles).toHaveLength(6))
     })
+  })
+})
+
+describe('rango inicial persistido', () => {
+  /** Estado persistido con el par y los rangos dados (plan D6). */
+  function chartUi(
+    rangePair: string,
+    ranges: Partial<Record<WindowKind, TimeRange>>,
+  ): StoredChartUi {
+    return {
+      v: 1,
+      instrument: 'BTC/USDT',
+      timeframe: '1h',
+      view: 'chart',
+      indicators: DEFAULT_INDICATOR_SETTINGS,
+      profiles: [],
+      profileSettings: DEFAULT_VOLUME_PROFILE_SETTINGS,
+      boxes: [],
+      boxStyle: DEFAULT_BOX_STYLE,
+      ranges,
+      rangePair,
+    }
+  }
+
+  it('el rango inicial llega al snapshot y dispara la auto-carga', async () => {
+    const getCandles = vi.fn(NO_FETCH)
+    const initial = chartUi('BTC/USDT:1h', { chart: { from: T0, to: T0 + 8 * HOUR } })
+
+    const { result } = renderWindow('chart', series(0, 1), getCandles, initial)
+    await act(async () => {})
+
+    // R1: sin ensureData en el ctor, el eco de equivalentRanges impediría la
+    // petición y el rango se pintaría sin datos.
+    expect(result.current.window.range).toEqual({ from: T0, to: T0 + 8 * HOUR })
+    expect(getCandles).toHaveBeenCalledTimes(1)
+  })
+
+  it('sin rango persistido la ventana arranca vacía y no pide nada', () => {
+    const getCandles = vi.fn(NO_FETCH)
+
+    const { result } = renderWindow('chart', series(0, 1), getCandles)
+
+    expect(result.current.window.range).toEqual({})
+    expect(getCandles).not.toHaveBeenCalled()
+  })
+
+  it('un rango de otro par no se aplica', () => {
+    const getCandles = vi.fn(NO_FETCH)
+    const initial = chartUi('ETH/USDT:1h', { chart: { from: T0, to: T0 + 8 * HOUR } })
+
+    const { result } = renderWindow('chart', series(0, 1), getCandles, initial)
+
+    expect(result.current.window.range).toEqual({})
+    expect(getCandles).not.toHaveBeenCalled()
+  })
+
+  it('cada ventana solo lee el rango guardado para su tipo', () => {
+    const getCandles = vi.fn(NO_FETCH)
+    const initial = chartUi('BTC/USDT:1h', { chart: { from: T0, to: T0 + HOUR } })
+
+    const { result } = renderWindow('replay', series(0, 1), getCandles, initial)
+
+    expect(result.current.window.range).toEqual({})
+    expect(getCandles).not.toHaveBeenCalled()
   })
 })

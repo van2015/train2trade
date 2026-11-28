@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { TimeRange } from '@/api/marketDataProvider'
 import { planWindowRequests } from '@/api/windowFetch'
 import { type MarketDataSource, type Status } from '@/components/hooks/useMarketData'
+import type { StoredChartUi } from '@/components/utils/chartUiStorage'
 import { type ChartLine, buildLines } from '@/components/utils/chartData'
 import { describeError } from '@/domain/errors'
 import { Candle } from '@/domain/candles/candle'
@@ -70,20 +71,29 @@ class WindowStore implements ChartWindow {
   /** Cambia al cambiar de par: invalida las auto-cargas en vuelo del par anterior. */
   private generation = 0
 
-  constructor(kind: WindowKind, source: MarketDataSource, cursor: number | null) {
+  constructor(
+    kind: WindowKind,
+    source: MarketDataSource,
+    cursor: number | null,
+    initialRange: TimeRange = {},
+  ) {
     this.kind = kind
     this.source = source
     this.cursor = cursor
     this.indicators = buildLines(source.candles, source.settings)
     const candles = exposedCandles(source.candles, cursor)
     this.state = {
-      range: {},
+      range: initialRange,
       candles,
       lines: cropLines(this.indicators, candles),
       busy: false,
       status: null,
     }
     this.snapshot = this.buildSnapshot()
+    // R1: un rango sembrado pide sus datos ya; si no, el chart lo emite
+    // equivalente y `setVisibleRange` lo descarta por eco sin llegar a
+    // `ensureData`.
+    void this.ensureData(initialRange)
   }
 
   get range(): TimeRange {
@@ -232,12 +242,29 @@ export function useChartWindow(
   kind: WindowKind,
   source: MarketDataSource,
   cursor: number | null,
+  initial?: StoredChartUi | null,
 ): ChartWindow {
-  const [store] = useState(() => new WindowStore(kind, source, cursor))
+  const [store] = useState(
+    () => new WindowStore(kind, source, cursor, initialRangeFor(kind, source, initial)),
+  )
   useEffect(() => {
     store.sync(source, cursor)
   })
   return store
+}
+
+/**
+ * Rango persistido de esta ventana si el par coincide (D6): un rango de otro
+ * activo no describe nada aquí y `sync` lo borraría al detectar el cambio.
+ */
+function initialRangeFor(
+  kind: WindowKind,
+  source: MarketDataSource,
+  initial?: StoredChartUi | null,
+): TimeRange {
+  if (initial === null || initial === undefined) return {}
+  if (initial.rangePair !== `${source.instrument}:${source.timeframe}`) return {}
+  return initial.ranges?.[kind] ?? {}
 }
 
 /** Velas que la vista puede pintar: toda la serie o lo consumido por la sesión. */
