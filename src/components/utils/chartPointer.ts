@@ -12,6 +12,14 @@ export interface ChartPointerHandlers {
   onHover(point: ChartPointerPoint | null): void
   /** Clic válido (sin arrastre) sobre el chart, con tiempo y px del punto. */
   onSelect(point: ChartPointerPoint): void
+  /** Enganche de arrastre: ausente o `null` ⇒ el puntero sigue siendo un clic. */
+  grabAt?: (point: ChartPointerPoint) => ChartDragSession | null
+}
+
+/** Arrastre iniciado sobre un tirador (plan `drawings-resize-plan.md`, T4). */
+export interface ChartDragSession {
+  move(point: ChartPointerPoint): void
+  end(point: ChartPointerPoint): void
 }
 
 /** Distancia manhattan (px) a partir de la cual un `pointerdown`+`click` es un arrastre. */
@@ -37,6 +45,8 @@ const CLICK_MOVE_THRESHOLD_PX = 5
  */
 export function bindChartPointer(target: HTMLElement, handlers: ChartPointerHandlers): () => void {
   let down: { x: number; y: number } | null = null
+  /** Arrastre en curso; `last` es el último punto válido (respaldo del cierre). */
+  let drag: { session: ChartDragSession; last: ChartPointerPoint } | null = null
 
   const pointAt = (event: MouseEvent): ChartPointerPoint | null => {
     const rect = target.getBoundingClientRect()
@@ -46,15 +56,46 @@ export function bindChartPointer(target: HTMLElement, handlers: ChartPointerHand
     return time === null ? null : { time, x, y }
   }
 
+  /** El soltar llega a `window`: el puntero puede quedar fuera del contenedor. */
+  const onDragEnd = (event: PointerEvent) => {
+    const active = drag
+    if (active === null) return
+    drag = null
+    window.removeEventListener('pointerup', onDragEnd)
+    window.removeEventListener('pointercancel', onDragEnd)
+    active.session.end(pointAt(event) ?? active.last)
+  }
+
   const onPointerDown = (event: PointerEvent) => {
+    const point = pointAt(event)
+    if (point !== null && handlers.grabAt !== undefined) {
+      const session = handlers.grabAt(point)
+      if (session !== null) {
+        drag = { session, last: point }
+        down = null // no es un clic: es un arrastre
+        window.addEventListener('pointerup', onDragEnd)
+        window.addEventListener('pointercancel', onDragEnd)
+        return
+      }
+    }
     down = { x: event.clientX, y: event.clientY }
   }
 
   const onPointerMove = (event: PointerEvent) => {
+    const active = drag
+    if (active !== null) {
+      const point = pointAt(event)
+      if (point === null) return
+      active.last = point
+      active.session.move(point)
+      return
+    }
     handlers.onHover(pointAt(event))
   }
 
   const onPointerLeave = () => {
+    // Un arrastre no se corta al salir: lo cierra el `pointerup` de window.
+    if (drag !== null) return
     handlers.onHover(null)
   }
 
@@ -74,6 +115,10 @@ export function bindChartPointer(target: HTMLElement, handlers: ChartPointerHand
   target.addEventListener('click', onClick)
 
   return () => {
+    // Un arrastre sin cerrar se abandona: al desmontar no hay nada que commitear.
+    drag = null
+    window.removeEventListener('pointerup', onDragEnd)
+    window.removeEventListener('pointercancel', onDragEnd)
     target.removeEventListener('pointerdown', onPointerDown)
     target.removeEventListener('pointermove', onPointerMove)
     target.removeEventListener('pointerleave', onPointerLeave)

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent } from '@testing-library/react'
-import { bindChartPointer } from '@/components/utils/chartPointer'
+import { bindChartPointer, type ChartDragSession } from '@/components/utils/chartPointer'
 
 function setup() {
   const target = document.createElement('div')
@@ -106,5 +106,110 @@ describe('bindChartPointer', () => {
 
     expect(onHover).not.toHaveBeenCalled()
     expect(onSelect).not.toHaveBeenCalled()
+  })
+})
+
+describe('sesión de arrastre (grabAt)', () => {
+  function setupDrag(
+    grabAt: (point: { time: number; x: number; y: number }) => ChartDragSession | null,
+  ) {
+    const target = document.createElement('div')
+    document.body.append(target)
+    const timeAt = vi.fn<(x: number) => number | null>((x) => x)
+    const onHover = vi.fn()
+    const onSelect = vi.fn()
+    const unbind = bindChartPointer(target, { timeAt, onHover, onSelect, grabAt })
+    return { target, onHover, onSelect, unbind }
+  }
+
+  function session() {
+    return { move: vi.fn(), end: vi.fn() }
+  }
+
+  it('pointerdown sobre un tirador abre la sesión y la alimenta con move/end', () => {
+    const drag = session()
+    const { target, onSelect } = setupDrag(() => drag)
+
+    fireEvent.pointerDown(target, { clientX: 10, clientY: 20 })
+    fireEvent.pointerMove(target, { clientX: 30, clientY: 20 })
+    fireEvent.pointerUp(window, { clientX: 30, clientY: 20 })
+
+    expect(drag.move).toHaveBeenCalledWith({ time: 30, x: 30, y: 20 })
+    expect(drag.end).toHaveBeenCalledWith({ time: 30, x: 30, y: 20 })
+    expect(onSelect).not.toHaveBeenCalled()
+  })
+
+  it('el click que sigue a un arrastre no selecciona', () => {
+    const drag = session()
+    const { target, onSelect } = setupDrag(() => drag)
+
+    fireEvent.pointerDown(target, { clientX: 10, clientY: 20 })
+    fireEvent.pointerMove(target, { clientX: 40, clientY: 20 })
+    fireEvent.pointerUp(window, { clientX: 40, clientY: 20 })
+    fireEvent.click(target, { clientX: 40, clientY: 20 })
+
+    expect(onSelect).not.toHaveBeenCalled()
+    expect(drag.end).toHaveBeenCalledTimes(1)
+  })
+
+  it('pointerleave no corta el arrastre: lo cierra el pointerup', () => {
+    const drag = session()
+    const { target } = setupDrag(() => drag)
+
+    fireEvent.pointerDown(target, { clientX: 10, clientY: 20 })
+    fireEvent.pointerLeave(target)
+    expect(drag.end).not.toHaveBeenCalled()
+
+    fireEvent.pointerUp(window, { clientX: 50, clientY: 5 })
+    expect(drag.end).toHaveBeenCalledTimes(1)
+  })
+
+  it('mientras arrastra no se actualiza el hover', () => {
+    const drag = session()
+    const { target, onHover } = setupDrag(() => drag)
+
+    fireEvent.pointerDown(target, { clientX: 10, clientY: 20 })
+    fireEvent.pointerMove(target, { clientX: 12, clientY: 20 })
+
+    expect(onHover).not.toHaveBeenCalled()
+    expect(drag.move).toHaveBeenCalledTimes(1)
+  })
+
+  it('si grabAt devuelve null el puntero sigue siendo un clic normal', () => {
+    const { target, onSelect } = setupDrag(() => null)
+
+    fireEvent.pointerDown(target, { clientX: 10, clientY: 20 })
+    fireEvent.click(target, { clientX: 10, clientY: 20 })
+
+    expect(onSelect).toHaveBeenCalledTimes(1)
+  })
+
+  it('si el pointerup no tiene punto válido se cierra con el último', () => {
+    const drag = session()
+    const target = document.createElement('div')
+    document.body.append(target)
+    bindChartPointer(target, {
+      timeAt: (x) => (x > 40 ? null : x),
+      onHover: vi.fn(),
+      onSelect: vi.fn(),
+      grabAt: () => drag,
+    })
+
+    fireEvent.pointerDown(target, { clientX: 10, clientY: 20 })
+    fireEvent.pointerMove(target, { clientX: 30, clientY: 20 })
+    fireEvent.pointerUp(window, { clientX: 60, clientY: 20 })
+
+    expect(drag.end).toHaveBeenCalledWith({ time: 30, x: 30, y: 20 })
+  })
+
+  it('unbind durante un arrastre lo abandona sin cerrarlo', () => {
+    const drag = session()
+    const { target, unbind } = setupDrag(() => drag)
+
+    fireEvent.pointerDown(target, { clientX: 10, clientY: 20 })
+    unbind()
+    fireEvent.pointerUp(window, { clientX: 10, clientY: 20 })
+
+    expect(drag.end).not.toHaveBeenCalled()
   })
 })
