@@ -18,6 +18,11 @@ const TABS: readonly { id: MainViewId; label: string }[] = [
   { id: 'history', label: 'Historial' },
 ]
 
+/** ¿Es un id de vista conocido? (para descartar pestañas de otra versión). */
+export function isMainViewId(value: unknown): value is MainViewId {
+  return typeof value === 'string' && TABS.some((tab) => tab.id === value)
+}
+
 export function MainTabs({ active, onChange, results }: MainTabsProps) {
   return (
     <div className="main-tabs" role="tablist" aria-label="Vistas del área principal">

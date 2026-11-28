@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { MainViewId } from '@/components/atoms/MainTabs'
+import { isMainViewId, type MainViewId } from '@/components/atoms/MainTabs'
 import type { OptimizationViewState } from '@/components/organisms/OptimizationResults'
 import type { Experiment } from '@/domain/backtest/experiment'
 
@@ -18,9 +18,14 @@ export interface MainViewSlice {
 /**
  * Navegación por estado (sin router) con auto-conmutación: ejecutar un
  * experimento abre su pestaña y abrir el editor vuelve al Gráfico.
+ *
+ * `initialView` es la pestaña persistida: un id desconocido (otra versión del
+ * repo, storage editado a mano) se descarta y se arranca en `chart`.
  */
-export function useMainView(): MainViewSlice {
-  const [view, setView] = useState<MainViewId>('chart')
+export function useMainView(initialView?: MainViewId | null): MainViewSlice {
+  const [view, setView] = useState<MainViewId>(() =>
+    isMainViewId(initialView) ? initialView : 'chart',
+  )
   const [lastExperiment, setLastExperiment] = useState<Experiment | null>(null)
   const [lastOptimization, setLastOptimization] = useState<OptimizationViewState | null>(null)
 
