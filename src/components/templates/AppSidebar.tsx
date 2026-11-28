@@ -18,6 +18,7 @@ import type { MainViewSlice } from '@/components/hooks/useMainView'
 import type { MarketDataSlice } from '@/components/hooks/useMarketData'
 import type { StrategyCatalogSlice } from '@/components/hooks/useStrategyCatalog'
 import { type Windows, windowForView } from '@/components/hooks/useWindows'
+import { browserStorage } from '@/components/utils/browserStorage'
 import { loadOpenSection, saveOpenSection } from '@/storage/sidebarState'
 import { Button } from '@/components/atoms/Button'
 
@@ -29,15 +30,6 @@ export interface AppSidebarProps {
   store: ExperimentStoreSlice
   nav: MainViewSlice
   sessions: ActiveSessionsSlice
-}
-
-/** localStorage del navegador; inaccesible (sandbox/cuota) → null y la UI sigue en memoria. */
-function browserStorage(): Storage | null {
-  try {
-    return window.localStorage
-  } catch {
-    return null
-  }
 }
 
 interface SectionShellProps {

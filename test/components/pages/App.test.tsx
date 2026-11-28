@@ -203,6 +203,32 @@ describe('App', () => {
     )
   })
 
+  it('restaura indicadores, instrumento y pestaña tras recargar', () => {
+    const first = renderApp()
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /RSI/ }))
+    fireEvent.change(screen.getByLabelText('Instrumento'), { target: { value: 'ETH/USDT' } })
+    fireEvent.click(screen.getByRole('tab', { name: 'Historial' }))
+
+    first.unmount()
+    renderApp()
+
+    expect(screen.getByRole('checkbox', { name: /RSI/ })).toBeChecked()
+    expect(screen.getByTestId('chart-instrument')).toHaveTextContent('ETH/USDT · 1h')
+    expect(screen.getByRole('tab', { name: 'Historial' })).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('un estado persistido inválido no impide arrancar (vuelve a los defaults)', () => {
+    uiStorage.setItem('ui:chart-state', '{no es json')
+
+    renderApp()
+
+    expect(screen.getByTestId('chart-empty')).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: /RSI/ })).not.toBeChecked()
+    expect(screen.getByRole('checkbox', { name: /SMA/ })).toBeChecked()
+    expect(screen.getByRole('tab', { name: 'Gráfico' })).toHaveAttribute('aria-selected', 'true')
+  })
+
   it('incluye el panel de backtest (deshabilitado sin datos)', () => {
     renderApp()
     openSection('Experimentos')

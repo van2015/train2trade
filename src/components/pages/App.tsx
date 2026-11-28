@@ -1,3 +1,4 @@
+import { useMemo, useState } from 'react'
 import type { MarketDataProvider } from '@/api/marketDataProvider'
 import { CandleRepository } from '@/storage/candleRepository'
 import { ExperimentRepository } from '@/storage/experimentRepository'
@@ -5,11 +6,14 @@ import { StrategyRepository } from '@/storage/strategyRepository'
 import { AppSidebar } from '@/components/templates/AppSidebar'
 import { MainArea } from '@/components/templates/MainArea'
 import { useActiveSessions } from '@/components/hooks/useActiveSessions'
+import { useChartUiPersistence } from '@/components/hooks/useChartUiPersistence'
 import { useExperimentStore } from '@/components/hooks/useExperimentStore'
 import { useMainView } from '@/components/hooks/useMainView'
 import { useMarketData } from '@/components/hooks/useMarketData'
 import { useStrategyCatalog } from '@/components/hooks/useStrategyCatalog'
 import { useWindows } from '@/components/hooks/useWindows'
+import { browserStorage } from '@/components/utils/browserStorage'
+import { loadChartUi } from '@/components/utils/chartUiStorage'
 
 export interface AppProps {
   repository: CandleRepository
@@ -28,12 +32,40 @@ export interface AppProps {
  * su pestaña.
  */
 export function App({ repository, provider, experiments, strategies, uiStorage }: AppProps) {
-  const nav = useMainView()
-  const data = useMarketData({ repository, provider })
+  // Resolución única del almacén de UI: `undefined` ⇒ localStorage del navegador,
+  // `null` ⇒ la UI vive solo en memoria.
+  const storage = useMemo(
+    () => (uiStorage === undefined ? browserStorage() : uiStorage),
+    [uiStorage],
+  )
+  /** Estado persistido del gráfico (plan T7): semilla de los hooks de arranque. */
+  const [initial] = useState(() => loadChartUi(storage))
+
+  const nav = useMainView(initial?.view)
+  const data = useMarketData({ repository, provider, initial })
   const catalog = useStrategyCatalog({ strategies, onEditingOpened: nav.openChart })
   const store = useExperimentStore({ experiments })
   const sessions = useActiveSessions({ onSessionStarted: nav.openTestForward })
-  const windows = useWindows(data.source, sessions.activeCursor)
+  const windows = useWindows(data.source, sessions.activeCursor, initial)
+
+  useChartUiPersistence({
+    storage,
+    pieces: {
+      instrument: data.instrument,
+      timeframe: data.timeframe,
+      view: nav.view,
+      indicators: data.settings,
+      profiles: data.profiles,
+      profileSettings: data.profileSettings,
+      boxes: data.boxes,
+      boxStyle: data.boxStyle,
+      ranges: {
+        chart: windows.chart.range,
+        replay: windows.replay.range,
+        testforward: windows.testforward.range,
+      },
+    },
+  })
 
   return (
     <div className="app">
@@ -44,7 +76,7 @@ export function App({ repository, provider, experiments, strategies, uiStorage }
 
       <div className="app__body">
         <AppSidebar
-          uiStorage={uiStorage}
+          uiStorage={storage}
           data={data}
           windows={windows}
           catalog={catalog}
