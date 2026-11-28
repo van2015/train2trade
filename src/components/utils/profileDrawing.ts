@@ -46,11 +46,27 @@ export function snapToCandle(candles: readonly Candle[], time: number): number |
 
 let profileSequence = 0
 
-/**
- * Id de perfil único para la sesión (los perfiles no se persisten; el
- * contador evita depender de `crypto.randomUUID` en jsdom).
- */
+/** Id de perfil único de la sesión (evita `crypto.randomUUID` en jsdom). */
 export function nextProfileId(): string {
   profileSequence += 1
   return `vp${profileSequence}`
+}
+
+/**
+ * Adelanta el contador por encima de los ids restaurados del storage: un `vp3`
+ * viejo no puede colisionar con el `vp3` de esta sesión. Solo sube: bajar
+ * reutilizaría un id ya entregado.
+ */
+export function syncProfileSequence(ids: readonly string[]): void {
+  profileSequence = Math.max(
+    profileSequence,
+    ...ids.map(profileNumber).filter((number) => number > 0),
+  )
+}
+
+/** Sufijo numérico de un id `vp<n>`; `0` si no sigue el patrón. */
+function profileNumber(id: string): number {
+  if (!id.startsWith('vp')) return 0
+  const suffix = id.slice('vp'.length)
+  return /^\d+$/.test(suffix) ? Number(suffix) : 0
 }

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { nextDrawing, nextProfileId, snapToCandle } from '@/components/utils/profileDrawing'
 import { profileCandle, profileTime as time } from '../../support/candles'
 
@@ -57,5 +57,37 @@ describe('snapToCandle', () => {
 describe('nextProfileId', () => {
   it('devuelve ids distintos', () => {
     expect(nextProfileId()).not.toBe(nextProfileId())
+  })
+})
+
+describe('syncProfileSequence', () => {
+  /** Módulo recién importado: el contador es estado de módulo. */
+  async function freshProfileDrawing() {
+    vi.resetModules()
+    return import('@/components/utils/profileDrawing')
+  }
+
+  it('el siguiente id queda por encima de los ids restaurados', async () => {
+    const module = await freshProfileDrawing()
+
+    module.syncProfileSequence(['vp1', 'vp7'])
+
+    expect(module.nextProfileId()).toBe('vp8')
+  })
+
+  it('los ids que no siguen el patrón se ignoran', async () => {
+    const module = await freshProfileDrawing()
+
+    module.syncProfileSequence(['vpx', 'other9', 'vp'])
+
+    expect(module.nextProfileId()).toBe('vp1')
+  })
+
+  it('sin ids no cambia nada', async () => {
+    const module = await freshProfileDrawing()
+
+    module.syncProfileSequence([])
+
+    expect(module.nextProfileId()).toBe('vp1')
   })
 })

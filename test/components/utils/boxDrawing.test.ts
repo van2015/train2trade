@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   BOX_HIT_TOLERANCE_PX,
   boxAt,
@@ -129,6 +129,48 @@ describe('boxAt', () => {
 describe('nextBoxId', () => {
   it('devuelve ids distintos', () => {
     expect(nextBoxId()).not.toBe(nextBoxId())
+  })
+})
+
+describe('syncBoxSequence', () => {
+  /** Módulo recién importado: el contador es estado de módulo. */
+  async function freshBoxDrawing() {
+    vi.resetModules()
+    return import('@/components/utils/boxDrawing')
+  }
+
+  it('el siguiente id queda por encima de los ids restaurados', async () => {
+    const module = await freshBoxDrawing()
+
+    module.syncBoxSequence(['box1', 'box7'])
+
+    expect(module.nextBoxId()).toBe('box8')
+  })
+
+  it('nunca baja el contador: un id restaurado menor no reutiliza uno ya dado', async () => {
+    const module = await freshBoxDrawing()
+    module.syncBoxSequence(['box7'])
+    expect(module.nextBoxId()).toBe('box8')
+
+    module.syncBoxSequence(['box2'])
+
+    expect(module.nextBoxId()).toBe('box9')
+  })
+
+  it('los ids que no siguen el patrón se ignoran', async () => {
+    const module = await freshBoxDrawing()
+
+    module.syncBoxSequence(['boxx', 'other9', 'box'])
+
+    expect(module.nextBoxId()).toBe('box1')
+  })
+
+  it('sin ids no cambia nada', async () => {
+    const module = await freshBoxDrawing()
+
+    module.syncBoxSequence([])
+
+    expect(module.nextBoxId()).toBe('box1')
   })
 })
 

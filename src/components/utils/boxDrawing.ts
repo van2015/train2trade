@@ -108,13 +108,26 @@ export function nextBoxDrawing(state: BoxDrawingState, event: BoxDrawingEvent): 
 
 let boxSequence = 0
 
-/**
- * Id de caja único para la sesión (las cajas no se persisten; el contador
- * evita depender de `crypto.randomUUID` en jsdom, como `nextProfileId`).
- */
+/** Id de caja único de la sesión (evita `crypto.randomUUID` en jsdom). */
 export function nextBoxId(): string {
   boxSequence += 1
   return `box${boxSequence}`
+}
+
+/**
+ * Adelanta el contador por encima de los ids restaurados del storage: una
+ * `box3` vieja no puede colisionar con la `box3` de esta sesión. Solo sube:
+ * bajar reutilizaría un id ya entregado.
+ */
+export function syncBoxSequence(ids: readonly string[]): void {
+  boxSequence = Math.max(boxSequence, ...ids.map(boxNumber).filter((number) => number > 0))
+}
+
+/** Sufijo numérico de un id `box<n>`; `0` si no sigue el patrón. */
+function boxNumber(id: string): number {
+  if (!id.startsWith('box')) return 0
+  const suffix = id.slice('box'.length)
+  return /^\d+$/.test(suffix) ? Number(suffix) : 0
 }
 
 /** Rectángulo en px de una caja; `null` si el chart no conoce sus esquinas. */
