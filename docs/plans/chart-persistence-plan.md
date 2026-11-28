@@ -1,6 +1,6 @@
 # Plan: persistencia del estado del gráfico de análisis
 
-> **Estado: propuesto (2026-11-28).**
+> **Estado: implementado (2026-11-28).** — T1…T7 completados con TDD.
 > **Objetivo:** que ajustes de indicadores, ventanas (viewport), cajas, perfiles FRVP, pestaña
 > activa e instrumento/timeframe **sobrevivan a una recarga** del navegador, con el mismo patrón
 > tolerante que ya usa la sección del sidebar.
@@ -108,7 +108,7 @@ puede importar cualquier capa.
 3. **Secuencias de ids** (`syncBoxSequence`, `syncProfileSequence`) — en cuanto entran las
    cajas/perfiles, y **antes** de cualquier `nextBoxId()`/`nextProfileId()` posterior (D8).
 4. **Rangos** — solo si `rangePair === \`${instrument}:${timeframe}\``; se siembran en el ctor
-del `WindowStore`**disparando`ensureData`** (trampa en §8 R1).
+del `WindowStore`**disparando`ensureData`** (trampa en §9 R1).
 5. **`view`** — último: solo selecciona qué pestaña se monta; id desconocido ⇒ `'chart'`.
 6. Nunca se restauran las herramientas de dibujo ni la selección (D5).
 
@@ -201,7 +201,30 @@ Convención: rojo → verde → `pnpm test && pnpm typecheck && pnpm format:chec
   restaurado (patrón del test de la sección del sidebar, `App.test.tsx:189-204`); segundo caso:
   storage con un blob inválido ⇒ arranca con defaults y la app funciona.
 
-## 7. Invariantes
+## 7. Notas de implementación (2026-11-28)
+
+**T1…T7 completados** (rojo → verde por tarea): **1394 tests, 98 ficheros**, `typecheck`,
+`format:check`, `imports:check` y `docs:check` en verde. Deltas reales frente a los contratos
+propuestos:
+
+- **T6 cambió de firma**: `useChartUiPersistence({ storage, pieces })` en vez de
+  `{ storage, data, nav, windows }`. `App` compone las piezas con el nuevo
+  `buildStoredChartUi(pieces)` (que deriva `v` y `rangePair`, imposible de desincronizar del par
+  activo) y el hook queda como «persiste este objeto»: testeable sin fabricar tres slices.
+- **T5**: el guard `isMainViewId` se deriva de la tabla `TABS` de `MainTabs`, no de una lista
+  paralela de ids (fuente única en runtime).
+- **T4**: el chequeo de par vive en `initialRangeFor` (dentro de `useChartWindow`) y no en
+  `useWindows`, para poder probarlo en el mismo fichero de tests; la trampa **R1** quedó fijada por
+  un test que cuenta la petición al proveedor (`getCandles` llamado 1 vez; sin el `ensureData` del
+  constructor, 0).
+- **T7**: `browserStorage()` se movió de `AppSidebar` a `utils/browserStorage.ts` y `App` resuelve
+  el almacén **una vez** (le baja a `AppSidebar` ya resuelto); `main.tsx` no cambia.
+- **T1**: la tolerancia es en **dos niveles** — el blob entero solo se descarta si `v !== 1`; un
+  campo inválido cae a su default sin tirar el resto del estado.
+- Utilidades de test: `CountingStorage` (subclase de `MemoryStorage` que cuenta `setItem`) en T6 y
+  `vi.resetModules()` con import dinámico en T2 (los contadores `boxN`/`vpN` son estado de módulo).
+
+## 8. Invariantes
 
 - **Roundtrip:** `loadChartUi` de lo que escribió `saveChartUi` devuelve el mismo estado (§12C:
   el registro tiene versión y se puede leer o descartar, nunca interpretarse a medias).
@@ -215,7 +238,7 @@ Convención: rojo → verde → `pnpm test && pnpm typecheck && pnpm format:chec
   por su cuenta. `src/storage/**` y `src/domain/**` **no cambian** → `docs/domain-diagram.md`
   queda intacto.
 
-## 8. Riesgos y trampas
+## 9. Riesgos y trampas
 
 | Riesgo                                                                                                                                                                                      | Mitución                                                                                           |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
@@ -229,7 +252,7 @@ Convención: rojo → verde → `pnpm test && pnpm typecheck && pnpm format:chec
 | **R8** Cuota de `localStorage` (riesgo ya documentado en `plans/window-plan.md`)                                                                                                            | Estado ~2 KB es desprecilable; escritura best-effort sin lanza                                     |
 | **R9** Restaurar una pestaña cuyo contenido no existe (histórico borrado)                                                                                                                   | Validación de id (T5); el render ya tolera paneles vacíos                                          |
 
-## 9. Fuera de alcance
+## 10. Fuera de alcance
 
 - Persistir **sesiones** de replay/test-forward (log, equity, cursor): exige un `SessionRecord`
   (`proyectstate.md:507`), no forma parte de este plan.
@@ -239,7 +262,7 @@ Convención: rojo → verde → `pnpm test && pnpm typecheck && pnpm format:chec
   dispositivos.
 - Auto-guardado de estrategias (ya existe en `StrategyRepository`).
 
-## 10. Gates de cierre
+## 11. Gates de cierre
 
 ```bash
 pnpm test && pnpm typecheck && pnpm format:check && pnpm imports:check   # los cuatro en verde
@@ -250,7 +273,7 @@ pnpm format                                                              # antes
 Actualizaciones de documentación al cerrar: sección `## Plan: …` en `docs/proyectstate.md`
 (tabla Módulo/Archivos/Tests) y el diagrama de persistencia de `docs/charts-data-flow.md`.
 
-## 11. Mensajes de commit sugeridos (AGENTS.md §Git: el agente no hace commits)
+## 12. Mensajes de commit sugeridos (AGENTS.md §Git: el agente no hace commits)
 
 ```
 feat: persist analysis chart state (indicators, viewport, boxes, FRVP, tab)

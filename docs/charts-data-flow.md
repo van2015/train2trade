@@ -4,7 +4,7 @@
 > [`architecture.md`](./architecture.md)) y los **gráficos** (§3A «Charting»), mediada por la
 > abstracción **Ventana** (plan: [`plans/window-plan.md`](./plans/window-plan.md)). Fuente de verdad: el
 > código actual de `src/api/`, `src/storage/candleRepository.ts`,
-> `src/components/hooks/{useMarketData,useChartWindow,useWindows}.ts` y
+> `src/components/hooks/{useMarketData,useChartWindow,useWindows,useChartUiPersistence}.ts` y
 > `src/components/{templates,organisms,utils}/`.
 >
 > Los diagramas de **estructura** de ese código (paquetes, clases, errores) viven en
@@ -25,6 +25,7 @@ flowchart TB
     subgraph Persist["Persistencia (Storage inyectado)"]
         Repo["CandleRepository<br/>save: merge + dedupe + orden<br/>find: por instrumento + timeframe"]
         LS[("localStorage<br/>candles:BTC/USDT:1h")]
+        ChartState[("localStorage<br/>ui:chart-state")]
     end
 
     subgraph Estado["Fuente global — useMarketData"]
@@ -37,6 +38,11 @@ flowchart TB
     subgraph Registry["Registry — useWindows (una ventana por vista)"]
         CW["ChartWindow<br/>range · candles · lines<br/>busy · status"]
         Plan["planWindowRequests<br/>huecos → trozos ≤ 1000<br/>techos: 5000 velas · 20 peticiones"]
+    end
+
+    subgraph UiState["Estado persistido de la vista de análisis"]
+        Load["loadChartUi (arranque)<br/>semillas: par · indicadores · cajas · pestaña"]
+        Save["useChartUiPersistence<br/>debounce 300 ms · flush en pagehide"]
     end
 
     subgraph Entrada["Sidebar (escritura)"]
@@ -66,6 +72,12 @@ flowchart TB
     Repo -->|"candles del par activo"| Reload
     Reload --> Slice
     Slice -->|"source (instrumento · timeframe · velas · settings)"| Registry
+    Slice -->|"settings · par · cajas · perfiles"| Save
+    Registry -->|"range por ventana"| Save
+    Save -->|"saveChartUi"| ChartState
+    ChartState -->|"loadChartUi al montar"| Load
+    Load -->|"initial"| Estado
+    Load -->|"initial"| Registry
     Plan -->|"trozos que faltan"| Binance
     CW -->|"save + reload"| Repo
     Registry -->|"una ventana por tipo"| Area
@@ -77,17 +89,18 @@ flowchart TB
     SP -.->|"sin datos"| Vacio
 ```
 
-| Tramo                | Qué pasa                                                                                                                                        | Dónde                                                   |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| Descarga manual      | `onFetch` llama al proveedor, guarda el resultado y recarga el estado global                                                                    | `useMarketData.ts` (`onFetch`)                          |
-| Importación CSV      | El panel parsea y valida; el **padre** decide guardar                                                                                           | `CsvImportPanel.tsx` → `useMarketData.onImport`         |
-| Persistencia         | Merge por clave (`candles:PAR:timeframe`): dedupe donde gana la nueva + orden ascendente                                                        | `candleRepository.ts` (`save`)                          |
-| Selección            | Cambiar instrumento/timeframe relee el repositorio **en el mismo render** (`useMemo` del par + versión) → nuevo `candles` sin render «mezclado» | `useMarketData.ts`                                      |
-| Auto-carga (ventana) | El chart escribe su rango → huecos → trozos ≤ 1000 (techo: 5000 velas y 20 peticiones) → proveedor → `save` → `reload`                          | `useChartWindow.ts` (`ensureData`) + `windowFetch.ts`   |
-| Recorte anti-futuro  | Con sesión activa la ventana de cada vista solo expone lo ya consumido                                                                          | `useChartWindow.ts` (`exposedCandles`)                  |
-| Indicadores          | `buildLines(serie completa)` y recorte a la ventana: SMA/EMA/RSI conservan su memoria                                                           | `chartData.ts` (`buildLines`) + `useChartWindow.ts`     |
-| Dibujo               | Conversiones a `CandlestickData`/`HistogramData`/`LineData` y `setData`                                                                         | `chartData.ts` + `CandleChart.tsx`                      |
-| Retroalimentación    | El rango visible del chart escribe la ventana; el crosshair devuelve la vela al hover (leyenda)                                                 | `CandleChart.tsx` (viewport + `subscribeCrosshairMove`) |
+| Tramo                | Qué pasa                                                                                                                                                            | Dónde                                                   |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Descarga manual      | `onFetch` llama al proveedor, guarda el resultado y recarga el estado global                                                                                        | `useMarketData.ts` (`onFetch`)                          |
+| Importación CSV      | El panel parsea y valida; el **padre** decide guardar                                                                                                               | `CsvImportPanel.tsx` → `useMarketData.onImport`         |
+| Persistencia         | Merge por clave (`candles:PAR:timeframe`): dedupe donde gana la nueva + orden ascendente                                                                            | `candleRepository.ts` (`save`)                          |
+| Estado de la UI      | Un solo blob `ui:chart-state` (≈2 KB) con debounce de 300 ms y flush en `pagehide`; se lee **una vez** al arranque y cualquier fallo o forma desconocida ⇒ defaults | `chartUiStorage.ts` + `useChartUiPersistence.ts`        |
+| Selección            | Cambiar instrumento/timeframe relee el repositorio **en el mismo render** (`useMemo` del par + versión) → nuevo `candles` sin render «mezclado»                     | `useMarketData.ts`                                      |
+| Auto-carga (ventana) | El chart escribe su rango → huecos → trozos ≤ 1000 (techo: 5000 velas y 20 peticiones) → proveedor → `save` → `reload`                                              | `useChartWindow.ts` (`ensureData`) + `windowFetch.ts`   |
+| Recorte anti-futuro  | Con sesión activa la ventana de cada vista solo expone lo ya consumido                                                                                              | `useChartWindow.ts` (`exposedCandles`)                  |
+| Indicadores          | `buildLines(serie completa)` y recorte a la ventana: SMA/EMA/RSI conservan su memoria                                                                               | `chartData.ts` (`buildLines`) + `useChartWindow.ts`     |
+| Dibujo               | Conversiones a `CandlestickData`/`HistogramData`/`LineData` y `setData`                                                                                             | `chartData.ts` + `CandleChart.tsx`                      |
+| Retroalimentación    | El rango visible del chart escribe la ventana; el crosshair devuelve la vela al hover (leyenda)                                                                     | `CandleChart.tsx` (viewport + `subscribeCrosshairMove`) |
 
 ## 2. Ciclos: descarga manual y auto-carga de la ventana
 

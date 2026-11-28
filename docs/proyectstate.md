@@ -3,10 +3,9 @@
 > Resumen de implementado y lo pendiente. Fuente de verdad de requisitos: [`architecture.md`](./architecture.md)
 > (arquitectura y fases) y [`refactors-no-realizados.md`](./refactors-no-realizados.md) (refactors aplazados).
 >
-> Última actualización: 2026-11-27 — `pnpm test && pnpm typecheck && pnpm format:check &&
-pnpm imports:check` en verde (**1359 tests**, 95 archivos; **+84** del FRVP y **+47** de las cajas
-> dibujables). `pnpm build` compila
-> sin errores.
+> Última actualización: 2026-11-28 — `pnpm test && pnpm typecheck && pnpm format:check &&
+pnpm imports:check` en verde (**1394 tests**, 98 archivos; **+35** del plan de persistencia del
+> gráfico de análisis). `pnpm build` compila sin errores.
 
 ## Qué hay
 
@@ -36,6 +35,12 @@ dibujado con dos clics en el gráfico, histograma con POC/VAH/VAL y ajustes de T
 colocarlas, interior y contorno con color y opacidad propios de cada caja, selección con clic
 (desde ahí se edita el estilo o se borran con ✕ o Supr), capa superior al resto del chart (ver
 [`plans/box-drawings-plan.md`](./plans/box-drawings-plan.md)).
+
+Y la **persistencia del estado del gráfico de análisis** (2026-11-28): ajustes de indicadores,
+rango de las tres ventanas, cajas con su estilo, perfiles y ajustes FRVP, instrumento/timeframe y
+pestaña activa se guardan en **un único blob `ui:chart-state`** (≈2 KB, tolerante a fallos: forma
+desconocida ⇒ defaults) y se restauran al arranque (ver
+[`plans/chart-persistence-plan.md`](./plans/chart-persistence-plan.md)).
 
 ## Estructura de componentes (Atomic Design, 2026-11-18)
 
@@ -440,7 +445,8 @@ Plan detallado: [`plans/frvp-plan.md`](./plans/frvp-plan.md) — T1…T6 con TDD
 usuario: **dibujable en el gráfico** (dos clics, estilo herramienta de dibujo de TradingView),
 **volumen por vela repartido uniformemente en su `high–low`** (sin datos de timeframe inferior) y
 perfiles **solo en la pestaña Gráfico**. Fuera de alcance v1: `Ticks Per Row` (no hay tick size),
-`Values` por fila, developing POC/VA, extend right y persistencia.
+`Values` por fila, developing POC/VA, extend right y persistencia (**resuelta el 2026-11-28**:
+[`plans/chart-persistence-plan.md`](./plans/chart-persistence-plan.md)).
 
 | Módulo                                                                                                      | Archivos                                                         | Tests |
 | ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ----- |
@@ -468,7 +474,8 @@ cerradas con el usuario: **dos clics** para colocarla (sin snap manual: `coordin
 devuelve la vela bajo el puntero), **v1 = seleccionar, cambiar estilo y borrar** (sin mover ni
 redimensionar), **estilo por caja** con un estilo por defecto para las nuevas y **en memoria**
 (como los perfiles FRVP). Fuera de alcance v1: otras formas, mover/redimensionar, barra flotante
-de estilo y persistencia.
+de estilo y persistencia (**resuelta el 2026-11-28**:
+[`plans/chart-persistence-plan.md`](./plans/chart-persistence-plan.md)).
 
 | Módulo                                                                                                                                                        | Archivos                                                         | Tests |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ----- |
@@ -484,6 +491,29 @@ de estilo y persistencia.
 lo que se ve, tolerancia de 6 px); las cajas están en la capa `top` (encima de series e
 indicadores); solo puede haber un modo armado a la vez (el panel desarma el otro); la tecla de
 borrado no actúa con el foco en un campo del formulario.
+
+## Plan: persistencia del estado del gráfico (completa, 2026-11-28)
+
+Plan detallado: [`plans/chart-persistence-plan.md`](./plans/chart-persistence-plan.md) — T1…T7 con
+TDD. Decisiones cerradas con el usuario (2026-11-28): **alcance completo** (ajustes de indicadores,
+rango de las tres ventanas, cajas y su estilo, perfiles y ajustes FRVP, instrumento/timeframe y
+pestaña activa) y **un blob global** `ui:chart-state` (≈2 KB) en lugar de una clave por par.
+Persistencia tolerante al estilo del sidebar: cualquier fallo o forma desconocida ⇒ defaults.
+
+| Módulo                                                                                                                                                                                                                             | Archivos                                                                              | Tests |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ----- |
+| `chartUiStorage` — `StoredChartUi` (`v: 1`), `loadChartUi`/`saveChartUi` con tolerancia en dos niveles y `buildStoredChartUi` (deriva `rangePair`)                                                                                 | `src/components/utils/chartUiStorage.ts`                                              | 7     |
+| Secuencias de id — `syncBoxSequence`/`syncProfileSequence`: solo suben e ignoran lo que no sea `box<n>`/`vp<n>`                                                                                                                    | `src/components/utils/boxDrawing.ts`, `profileDrawing.ts`                             | +7    |
+| `useMarketData({ initial })` — 7 semillas perezosas + secuencias de id; las herramientas de dibujo siguen en memoria                                                                                                               | `src/components/hooks/useMarketData.ts`                                               | +5    |
+| Rangos — `WindowStore(initialRange)` con su `ensureData` (trampa R1) e `initialRangeFor` por par (D6)                                                                                                                              | `src/components/hooks/useChartWindow.ts`, `useWindows.ts`                             | +4    |
+| Pestaña — `useMainView(initialView)` + `isMainViewId` derivado de la tabla `TABS`                                                                                                                                                  | `src/components/hooks/useMainView.ts`, `atoms/MainTabs.tsx`                           | +5    |
+| Escritura — `useChartUiPersistence`: debounce de 300 ms, una escritura por lote, flush en `pagehide` y al desmontar                                                                                                                | `src/components/hooks/useChartUiPersistence.ts`                                       | +5    |
+| Integración y aceptación — `App` resuelve el almacén una vez, siembra los hooks y monta el guardado; `browserStorage` compartido. E2E: recargar restaura indicador + instrumento + pestaña y un blob inválido arranca con defaults | `src/components/pages/App.tsx`, `templates/AppSidebar.tsx`, `utils/browserStorage.ts` | +2    |
+
+**Invariantes:** el blob solo contiene entradas del usuario (velas, líneas y renders FRVP se
+recalculan); `rangePair` se deriva del par activo y un rango de otro par se descarta; el arranque
+solo **lee** (nunca reescribe lo que acaba de cargar); el estado de sesión (modos armados,
+selección) no se persiste; ninguna lectura ni escritura lanza hacia la UI.
 
 ## Pendiente
 
