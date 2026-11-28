@@ -9,6 +9,8 @@ import {
 import {
   layoutDraft,
   layoutProfile,
+  layoutProfileHandles,
+  profileRect,
   ProfileCoordinates,
   ProfileLineShape,
   ProfileRect,
@@ -353,5 +355,52 @@ describe('escala con hueco', () => {
     primitive.paneViews()[0]?.renderer()?.draw(target)
 
     expect(context.fillRect).toHaveBeenCalled()
+  })
+})
+
+describe('selección y tiradores del perfil', () => {
+  const render = buildProfileRender(CANDLES, SPEC, settings({ rows: 3 }))!
+
+  it('profileRect devuelve la caja px del rango dibujado', () => {
+    expect(profileRect(render, coords)).toEqual({ x: 0, y: 210, width: 120, height: 90 })
+    expect(profileRect(render, { ...coords, timeToX: () => null })).toBeNull()
+  })
+
+  it('rectOf devuelve el rectángulo de un perfil conocido', () => {
+    const primitive = new VolumeProfilePrimitive()
+    attach(primitive)
+    attachCoordinates()
+    primitive.setRenders([render])
+
+    expect(primitive.rectOf('p1')).toEqual({ x: 0, y: 210, width: 120, height: 90 })
+    expect(primitive.rectOf('otro')).toBeNull()
+  })
+
+  it('hitTest devuelve el perfil bajo el puntero (lo último pintado gana)', () => {
+    const primitive = new VolumeProfilePrimitive()
+    attach(primitive)
+    attachCoordinates()
+    primitive.setRenders([render])
+
+    expect(primitive.hitTest(60, 250)).toMatchObject({ externalId: 'p1', zOrder: 'normal' })
+    expect(primitive.hitTest(400, 400)).toBeNull()
+  })
+
+  it('los tiradores se pintan solo con el perfil seleccionado', () => {
+    const primitive = new VolumeProfilePrimitive()
+    attach(primitive)
+    attachCoordinates()
+    primitive.setRenders([render])
+    const { context, target } = fakeTarget()
+
+    primitive.paneViews()[0]?.renderer()?.draw(target)
+    expect(context.fillRect).not.toHaveBeenCalledWith(-4, 210, 8, 90)
+
+    primitive.setSelected('p1')
+    primitive.paneViews()[0]?.renderer()?.draw(target)
+
+    expect(context.fillRect).toHaveBeenCalledWith(-4, 210, 8, 90)
+    expect(context.fillRect).toHaveBeenCalledWith(116, 210, 8, 90)
+    expect(layoutProfileHandles(render, coords)).toHaveLength(2)
   })
 })

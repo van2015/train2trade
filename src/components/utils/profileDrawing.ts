@@ -1,4 +1,6 @@
 import { Candle } from '@/domain/candles/candle'
+import { BOX_HANDLE_PX, type BoxRect } from '@/components/utils/boxDrawing'
+import type { VolumeProfileSpec } from '@/components/utils/volumeProfileData'
 
 /** Estado del modo dibujo: sin ancla, o con el primer punto fijado. */
 export type DrawingState = { phase: 'idle' } | { phase: 'anchored'; from: number }
@@ -78,4 +80,30 @@ function profileNumber(id: string): number {
   if (!id.startsWith('vp')) return 0
   const suffix = id.slice('vp'.length)
   return /^\d+$/.test(suffix) ? Number(suffix) : 0
+}
+
+/** Extremo del rango bajo el punto (`null` si está fuera de la caja del perfil). */
+export function profileEdgeAt(
+  rect: BoxRect,
+  x: number,
+  y: number,
+  tolerance: number = BOX_HANDLE_PX / 2,
+): 'from' | 'to' | null {
+  if (y < rect.y - tolerance || y > rect.y + rect.height + tolerance) return null
+  if (Math.abs(x - rect.x) <= tolerance) return 'from'
+  if (Math.abs(x - rect.x - rect.width) <= tolerance) return 'to'
+  return null
+}
+
+/**
+ * Mueve un extremo del rango; no puede cruzar el opuesto: se queda pegado
+ * (arrastrar el inicio más allá del fin colapsa el rango a cero).
+ */
+export function resizeProfile(
+  profile: VolumeProfileSpec,
+  edge: 'from' | 'to',
+  time: number,
+): VolumeProfileSpec {
+  if (edge === 'from') return { ...profile, from: Math.min(time, profile.to) }
+  return { ...profile, to: Math.max(time, profile.from) }
 }

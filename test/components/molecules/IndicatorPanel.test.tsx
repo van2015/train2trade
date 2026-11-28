@@ -30,6 +30,24 @@ describe('IndicatorPanel', () => {
     expect(screen.getByLabelText('Periodo de Mínimo')).toHaveValue(20)
   })
 
+  it('resalta el perfil seleccionado en la lista', () => {
+    render(
+      <IndicatorPanel
+        settings={DEFAULT_INDICATOR_SETTINGS}
+        onChange={vi.fn()}
+        profiles={[
+          { id: 'vp1', from: 1_000, to: 2_000 },
+          { id: 'vp2', from: 3_000, to: 4_000 },
+        ]}
+        selectedProfileId="vp2"
+      />,
+    )
+
+    const items = screen.getByTestId('profile-list').querySelectorAll('li')
+    expect(items[0]?.className).toBe('profile-list__item')
+    expect(items[1]?.className).toBe('profile-list__item is-selected')
+  })
+
   it('notifica al activar un indicador', () => {
     const { onChange } = renderPanel()
 

@@ -12,6 +12,8 @@ import {
 
 export interface ProfileSettingsPanelProps {
   profiles: readonly VolumeProfileSpec[]
+  /** Perfil seleccionado en el gráfico (se resalta en la lista). */
+  selectedProfileId?: string | null
   settings: VolumeProfileSettings
   /** Modo "añadir rango" armado. */
   drawing: boolean
@@ -23,6 +25,7 @@ export interface ProfileSettingsPanelProps {
 /** Sección Fixed Range VP: rangos dibujados + ajustes del perfil. */
 export function ProfileSettingsPanel({
   profiles,
+  selectedProfileId = null,
   settings,
   drawing,
   onProfilesChange,
@@ -53,7 +56,14 @@ export function ProfileSettingsPanel({
       ) : (
         <ul className="profile-list" data-testid="profile-list">
           {profiles.map((profile) => (
-            <li key={profile.id} className="profile-list__item">
+            <li
+              key={profile.id}
+              className={
+                profile.id === selectedProfileId
+                  ? 'profile-list__item is-selected'
+                  : 'profile-list__item'
+              }
+            >
               <span>
                 {formatChartTime(profile.from)} → {formatChartTime(profile.to)}
               </span>

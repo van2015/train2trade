@@ -65,6 +65,8 @@ export interface MarketDataSlice {
   boxTool: boolean
   /** Caja seleccionada: para mostrar su estilo y poder borrarla. */
   selectedBoxId: string | null
+  /** Perfil seleccionado: para resaltarlo y poder borrarlo desde el gráfico. */
+  selectedProfileId: string | null
   busy: boolean
   status: Status
   /** Lo que necesitan las ventanas para exponer datos y rellenar huecos. */
@@ -79,6 +81,7 @@ export interface MarketDataSlice {
   onBoxStyleChange: (style: BoxStyle) => void
   onBoxToolChange: (armed: boolean) => void
   onSelectedBoxChange: (id: string | null) => void
+  onSelectedProfileChange: (id: string | null) => void
   onFetch: (range: TimeRange | undefined) => Promise<void>
   onImport: (candles: readonly Candle[]) => void
   /** Error de un panel (p. ej. el importador CSV) → mensaje en el sidebar. */
@@ -129,6 +132,7 @@ export function useMarketData({
   const [boxes, setBoxes] = useState<readonly ChartBox[]>(() => initial?.boxes ?? [])
   const [boxStyle, setBoxStyle] = useState<BoxStyle>(() => initial?.boxStyle ?? DEFAULT_BOX_STYLE)
   const [selectedBoxId, setSelectedBoxId] = useState<string | null>(null)
+  const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null)
   const [status, setStatus] = useState<Status>(null)
   const [busy, setBusy] = useState(false)
   /** Cambia en cada `reload()` (guardar/importar): fuerza releer el repositorio. */
@@ -234,6 +238,26 @@ export function useMarketData({
     )
   }
 
+  /** Ídem para los perfiles: si el seleccionado ya no existe, se deselecciona. */
+  const onProfilesChange = (next: VolumeProfileSpec[]) => {
+    setProfiles(next)
+    setSelectedProfileId((current) =>
+      current !== null && !next.some((profile) => profile.id === current) ? null : current,
+    )
+  }
+
+  /** Solo un dibujo seleccionado a la vez: elegir una caja deselecciona el perfil. */
+  const onSelectedBoxChange = (id: string | null) => {
+    setSelectedBoxId(id)
+    if (id !== null) setSelectedProfileId(null)
+  }
+
+  /** Ídem inverso (D1): el clic en el gráfico selecciona el perfil. */
+  const onSelectedProfileChange = (id: string | null) => {
+    setSelectedProfileId(id)
+    if (id !== null) setSelectedBoxId(null)
+  }
+
   return {
     instrument,
     timeframe,
@@ -247,19 +271,21 @@ export function useMarketData({
     boxStyle,
     boxTool,
     selectedBoxId,
+    selectedProfileId,
     busy,
     status,
     source,
     onInstrumentChange: setInstrument,
     onTimeframeChange: setTimeframe,
     onSettingsChange: setSettings,
-    onProfilesChange: setProfiles,
+    onProfilesChange,
     onProfileSettingsChange: setProfileSettings,
     onDrawingChange,
     onBoxesChange,
     onBoxStyleChange: setBoxStyle,
     onBoxToolChange,
-    onSelectedBoxChange: setSelectedBoxId,
+    onSelectedBoxChange,
+    onSelectedProfileChange,
     onFetch,
     onImport,
     onError,

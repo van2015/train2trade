@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
-import { nextDrawing, nextProfileId, snapToCandle } from '@/components/utils/profileDrawing'
+import {
+  nextDrawing,
+  nextProfileId,
+  profileEdgeAt,
+  resizeProfile,
+  snapToCandle,
+} from '@/components/utils/profileDrawing'
 import { profileCandle, profileTime as time } from '../../support/candles'
 
 describe('nextDrawing', () => {
@@ -95,5 +101,45 @@ describe('syncProfileSequence', () => {
     module.syncProfileSequence([])
 
     expect(module.nextProfileId()).toBe('vp1')
+  })
+})
+
+describe('resizeProfile', () => {
+  const profile = { id: 'p1', from: time(0), to: time(3) }
+
+  it('cada extremo solo mueve su lado', () => {
+    expect(resizeProfile(profile, 'to', time(5))).toEqual({ id: 'p1', from: time(0), to: time(5) })
+    expect(resizeProfile(profile, 'from', time(-2))).toEqual({
+      id: 'p1',
+      from: time(-2),
+      to: time(3),
+    })
+  })
+
+  it('no cruza el extremo opuesto: se queda pegado', () => {
+    expect(resizeProfile(profile, 'from', time(9))).toEqual({
+      id: 'p1',
+      from: time(3),
+      to: time(3),
+    })
+    expect(resizeProfile(profile, 'to', time(-9))).toEqual({ id: 'p1', from: time(0), to: time(0) })
+  })
+
+  it('conserva el id', () => {
+    expect(resizeProfile(profile, 'to', time(5)).id).toBe('p1')
+  })
+})
+
+describe('profileEdgeAt', () => {
+  const rect = { x: 100, y: 50, width: 200, height: 80 }
+
+  it('detecta los dos extremos dentro de la altura de la caja', () => {
+    expect(profileEdgeAt(rect, 100, 90)).toBe('from')
+    expect(profileEdgeAt(rect, 300, 90)).toBe('to')
+  })
+
+  it('fuera del extremo o de la altura no hay tirador', () => {
+    expect(profileEdgeAt(rect, 150, 90)).toBeNull()
+    expect(profileEdgeAt(rect, 100, 200)).toBeNull()
   })
 })

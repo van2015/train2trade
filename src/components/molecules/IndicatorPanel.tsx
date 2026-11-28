@@ -28,6 +28,8 @@ export interface IndicatorPanelProps {
   boxTool?: boolean
   /** Caja seleccionada: sus controles de estilo mandan sobre ella. */
   selectedBoxId?: string | null
+  /** Perfil seleccionado en el gráfico (se resalta en la lista). */
+  selectedProfileId?: string | null
   onBoxesChange?: (boxes: ChartBox[]) => void
   onBoxStyleChange?: (style: BoxStyle) => void
   onBoxToolChange?: (armed: boolean) => void
@@ -67,6 +69,7 @@ export function IndicatorPanel({
   boxStyle = DEFAULT_BOX_STYLE,
   boxTool = false,
   selectedBoxId = null,
+  selectedProfileId = null,
   onProfilesChange,
   onProfileSettingsChange,
   onDrawingChange,
@@ -115,6 +118,7 @@ export function IndicatorPanel({
 
       <ProfileSettingsPanel
         profiles={profiles}
+        selectedProfileId={selectedProfileId}
         settings={profileSettings}
         drawing={drawing}
         onProfilesChange={onProfilesChange}

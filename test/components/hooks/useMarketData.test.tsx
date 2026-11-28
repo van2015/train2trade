@@ -155,6 +155,29 @@ describe('useMarketData', () => {
     expect(nextProfileId()).toBe('vp4')
   })
 
+  it('solo hay un dibujo seleccionado a la vez (perfil y caja se excluyen)', () => {
+    const repository = new CandleRepository(new MemoryStorage())
+    const { result } = renderHook(() => useMarketData({ repository, provider: NO_PROVIDER }))
+
+    act(() => result.current.onSelectedProfileChange('vp1'))
+    expect(result.current.selectedProfileId).toBe('vp1')
+    expect(result.current.selectedBoxId).toBeNull()
+
+    act(() => result.current.onSelectedBoxChange('box1'))
+    expect(result.current.selectedBoxId).toBe('box1')
+    expect(result.current.selectedProfileId).toBeNull()
+  })
+
+  it('al borrar el perfil seleccionado queda deseleccionado', () => {
+    const repository = new CandleRepository(new MemoryStorage())
+    const { result } = renderHook(() => useMarketData({ repository, provider: NO_PROVIDER }))
+
+    act(() => result.current.onSelectedProfileChange('vp1'))
+    act(() => result.current.onProfilesChange([{ id: 'vp2', from: 1, to: 2 }]))
+
+    expect(result.current.selectedProfileId).toBeNull()
+  })
+
   it('un initial sin campos cae en defaults en lugar de romper', () => {
     const repository = new CandleRepository(new MemoryStorage())
     const partial = { v: 1 } as unknown as StoredChartUi

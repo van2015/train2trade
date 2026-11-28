@@ -72,6 +72,7 @@ function DataSection({
         boxStyle={data.boxStyle}
         boxTool={data.boxTool}
         selectedBoxId={data.selectedBoxId}
+        selectedProfileId={data.selectedProfileId}
         onProfilesChange={data.onProfilesChange}
         onProfileSettingsChange={data.onProfileSettingsChange}
         onDrawingChange={data.onDrawingChange}

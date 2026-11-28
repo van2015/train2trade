@@ -25,6 +25,9 @@ export interface ChartViewProps {
   onBoxesChange?: (boxes: ChartBox[]) => void
   onBoxToolChange?: (armed: boolean) => void
   onSelectedBoxChange?: (id: string | null) => void
+  /** Perfil seleccionado en el gráfico (tiradores de extremo) + su callback. */
+  selectedProfileId?: string | null
+  onSelectedProfileChange?: (id: string | null) => void
 }
 
 /**
@@ -48,6 +51,8 @@ export function ChartView({
   onBoxesChange,
   onBoxToolChange,
   onSelectedBoxChange,
+  selectedProfileId,
+  onSelectedProfileChange,
 }: ChartViewProps) {
   const win = useSyncExternalStore(store.subscribe, store.getSnapshot)
   if (!active) return null
@@ -71,6 +76,8 @@ export function ChartView({
           onBoxesChange={onBoxesChange}
           onBoxToolChange={onBoxToolChange}
           onSelectedBoxChange={onSelectedBoxChange}
+          selectedProfileId={selectedProfileId}
+          onSelectedProfileChange={onSelectedProfileChange}
         />
       )}
     </div>

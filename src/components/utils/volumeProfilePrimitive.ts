@@ -4,11 +4,13 @@ import type {
   IPrimitivePaneView,
   ISeriesApi,
   ISeriesPrimitive,
+  PrimitiveHoveredItem,
   SeriesAttachedParameter,
   SeriesType,
   Time,
 } from 'lightweight-charts'
 import { CHART_COLORS, toChartTime } from '@/components/utils/chartData'
+import { BOX_HANDLE_PX, BOX_HIT_TOLERANCE_PX, type BoxRect } from '@/components/utils/boxDrawing'
 import type { GapScale } from '@/components/utils/chartTimeScale'
 import {
   ProfileLineKind,
@@ -62,15 +64,52 @@ export interface ProfileDraft {
  * (caja → barras → líneas, con el POC encima). Sin canvas ni dependencias del
  * chart, para que los tests asiertan sobre las formas.
  */
-export function layoutProfile(render: ProfileRender, coords: ProfileCoordinates): ProfileShape[] {
+/** Conversión que necesita la geometría del perfil (sin tamaño del panel). */
+export type TimePriceCoords = Pick<ProfileCoordinates, 'timeToX' | 'priceToY'>
+
+/** Caja px del rango dibujado (`null` si algún extremo no tiene coordenada). */
+export function profileRect(render: ProfileRender, coords: TimePriceCoords): BoxRect | null {
   const startX = coords.timeToX(render.from)
   const endX = coords.timeToX(render.to)
   const boxTop = coords.priceToY(render.maxPrice)
   const boxBottom = coords.priceToY(render.minPrice)
-  if (startX === null || endX === null || boxTop === null || boxBottom === null) return []
+  if (startX === null || endX === null || boxTop === null || boxBottom === null) return null
 
-  const boxX = Math.min(startX, endX)
-  const boxWidth = Math.abs(endX - startX)
+  return {
+    x: Math.min(startX, endX),
+    y: Math.min(boxTop, boxBottom),
+    width: Math.abs(endX - startX),
+    height: Math.abs(boxBottom - boxTop),
+  }
+}
+
+/** Tiradores verticales de los extremos (los mismos que detecta `profileEdgeAt`). */
+export function layoutProfileHandles(
+  render: ProfileRender,
+  coords: TimePriceCoords,
+): ProfileShape[] {
+  const rect = profileRect(render, coords)
+  if (rect === null) return []
+
+  const half = BOX_HANDLE_PX / 2
+  return [rect.x, rect.x + rect.width].map((x) => ({
+    kind: 'rect' as const,
+    x: x - half,
+    y: rect.y,
+    width: BOX_HANDLE_PX,
+    height: rect.height,
+    color: CHART_COLORS.boxSelection,
+  }))
+}
+
+export function layoutProfile(render: ProfileRender, coords: ProfileCoordinates): ProfileShape[] {
+  const rect = profileRect(render, coords)
+  if (rect === null) return []
+
+  const boxX = rect.x
+  const boxWidth = rect.width
+  const boxTop = rect.y
+  const boxBottom = rect.y + rect.height
   const shapes: ProfileShape[] = []
 
   if (render.showBox) {
@@ -199,6 +238,7 @@ export class VolumeProfilePrimitive implements ISeriesPrimitive<Time> {
   private renders: readonly ProfileRender[] = []
   private draft: ProfileDraft | null = null
   private scale: GapScale | null = null
+  private selectedId: string | null = null
   private readonly paneView: IPrimitivePaneView
   private readonly paneRenderer: IPrimitivePaneRenderer
 
@@ -241,6 +281,48 @@ export class VolumeProfilePrimitive implements ISeriesPrimitive<Time> {
     this.requestUpdate?.()
   }
 
+  /** Marca el perfil seleccionado (`null` = ninguno). */
+  setSelected(id: string | null): void {
+    this.selectedId = id
+    this.requestUpdate?.()
+  }
+
+  /** Caja px del perfil (`null` si el chart no la conoce): dan sus tiradores. */
+  rectOf(id: string): BoxRect | null {
+    const render = this.renders.find((candidate) => candidate.id === id)
+    if (render === undefined) return null
+    const coords = this.conversion()
+    return coords === null ? null : profileRect(render, coords)
+  }
+
+  /** Perfil bajo el puntero (`null` si no hay ninguno); lo último pintado gana. */
+  hitTest(x: number, y: number): PrimitiveHoveredItem | null {
+    const coords = this.conversion()
+    if (coords === null) return null
+
+    for (let index = this.renders.length - 1; index >= 0; index -= 1) {
+      const render = this.renders[index]
+      if (render === undefined) continue
+      const rect = profileRect(render, coords)
+      if (rect === null) continue
+      const tolerance = BOX_HIT_TOLERANCE_PX
+      const inside =
+        x >= rect.x - tolerance &&
+        x <= rect.x + rect.width + tolerance &&
+        y >= rect.y - tolerance &&
+        y <= rect.y + rect.height + tolerance
+      if (inside) {
+        return {
+          externalId: render.id,
+          zOrder: 'normal',
+          cursorStyle: 'pointer',
+          hitTestPriority: 0,
+        }
+      }
+    }
+    return null
+  }
+
   /** Cambia la caja de previsualización del rango en curso (`null` = ocultarla). */
   setDraft(draft: ProfileDraft | null): void {
     this.draft = draft
@@ -255,12 +337,14 @@ export class VolumeProfilePrimitive implements ISeriesPrimitive<Time> {
       const shapes: ProfileShape[] = []
       for (const render of this.renders) shapes.push(...layoutProfile(render, coords))
       if (this.draft !== null) shapes.push(...layoutDraft(this.draft, coords))
+      const selected = this.renders.find((render) => render.id === this.selectedId)
+      if (selected !== undefined) shapes.push(...layoutProfileHandles(selected, coords))
       paint(context, shapes)
     })
   }
 
   /** Conversión datos → px con las APIs del chart adjunto (`null` sin adjuntar). */
-  private coordinates(width: number, height: number): ProfileCoordinates | null {
+  private conversion(): TimePriceCoords | null {
     const chart = this.chart
     const series = this.series
     if (chart === null || series === null) return null
@@ -278,8 +362,11 @@ export class VolumeProfilePrimitive implements ISeriesPrimitive<Time> {
         const coordinate = series.priceToCoordinate(price)
         return coordinate === null ? null : Number(coordinate)
       },
-      width,
-      height,
     }
+  }
+
+  private coordinates(width: number, height: number): ProfileCoordinates | null {
+    const base = this.conversion()
+    return base === null ? null : { ...base, width, height }
   }
 }

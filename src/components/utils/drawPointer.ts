@@ -15,6 +15,8 @@ import {
 import {
   nextDrawing,
   nextProfileId,
+  profileEdgeAt,
+  resizeProfile,
   snapToCandle,
   type DrawingState,
 } from '@/components/utils/profileDrawing'
@@ -35,6 +37,8 @@ export interface DrawPointerProps {
   onBoxesChange?: (boxes: ChartBox[]) => void
   onBoxToolChange?: (armed: boolean) => void
   onSelectedBoxChange?: (id: string | null) => void
+  selectedProfileId?: string | null
+  onSelectedProfileChange?: (id: string | null) => void
 }
 
 interface Ref<T> {
@@ -141,13 +145,66 @@ export function createDrawPointerHandlers(ctx: DrawPointerContext): ChartPointer
         return
       }
 
-      props.onSelectedBoxChange?.(boxPrimitive.hitTest(point.x, point.y)?.externalId ?? null)
+      // La caja está en la capa `top`: ante un solape manda ella sobre el perfil.
+      const boxId = boxPrimitive.hitTest(point.x, point.y)?.externalId ?? null
+      if (boxId !== null) {
+        props.onSelectedBoxChange?.(boxId)
+        props.onSelectedProfileChange?.(null)
+        return
+      }
+
+      const profileId = profilePrimitive.hitTest(point.x, point.y)?.externalId ?? null
+      props.onSelectedProfileChange?.(profileId)
+      if (profileId === null) props.onSelectedBoxChange?.(null)
     },
 
     grabAt: (point) => {
       const props = ctx.propsRef.current
       // Los modos armados crean dibujos nuevos: primero eso, nunca redimensionar.
       if (props.drawing || props.boxTool) return null
+
+      // Perfil seleccionado: sus tiradores son los extremos del rango.
+      const profileId = props.selectedProfileId
+      const profile =
+        profileId === null || profileId === undefined
+          ? undefined
+          : props.profiles.find((candidate) => candidate.id === profileId)
+      if (profile !== undefined) {
+        const rect = ctx.profilePrimitive.rectOf(profile.id)
+        const edge = rect === null ? null : profileEdgeAt(rect, point.x, point.y)
+        if (edge !== null) {
+          const scroll = ctx.chart.options().handleScroll ?? true
+          ctx.chart.applyOptions({ handleScroll: false })
+
+          // D2: dentro de los datos, imán a la vela; en el hueco, tiempo libre.
+          const nextAt = (p: typeof point) => {
+            const time = snapToCandle(ctx.candlesRef.current, p.time * 1000)
+            return time === null ? null : resizeProfile(profile, edge, time)
+          }
+
+          return {
+            move: (p) => {
+              const next = nextAt(p)
+              if (next !== null) ctx.profilePrimitive.setDraft({ from: next.from, to: next.to })
+            },
+            end: (p) => {
+              ctx.chart.applyOptions({ handleScroll: scroll })
+              ctx.profilePrimitive.setDraft(null)
+
+              const next = nextAt(p)
+              const current = ctx.propsRef.current
+              if (next === null || current.selectedProfileId !== profile.id) return
+              if (!current.profiles.some((candidate) => candidate.id === profile.id)) return
+              if (next.from === profile.from && next.to === profile.to) return
+              current.onProfilesChange?.(
+                current.profiles.map((candidate) =>
+                  candidate.id === profile.id ? next : candidate,
+                ),
+              )
+            },
+          }
+        }
+      }
 
       const id = props.selectedBoxId
       const box = id === null || id === undefined ? undefined : props.boxes.find((b) => b.id === id)

@@ -825,6 +825,40 @@ describe('App', () => {
       expect(screen.queryByTestId('profile-list')).not.toBeInTheDocument()
       expect(screen.getByText('Sin rangos dibujados.')).toBeInTheDocument()
     })
+
+    it('el perfil dibujado se selecciona desde el chart y se resalta en la lista', () => {
+      seedCandles()
+      renderApp()
+
+      // Se dibuja un rango entre las velas 0 y 1 (dos clics con el modo armado).
+      fireEvent.click(screen.getByRole('button', { name: 'Añadir rango' }))
+      clickChart(1_700_000_000)
+      clickChart(1_700_003_600)
+      expect(screen.getByTestId('profile-list')).toBeInTheDocument()
+
+      // Coordenadas del perfil: 60 px por vela desde la primera y 300 − precio.
+      // El canal trabaja en segundos: una vela = 3 600 s = 60 px.
+      timeScaleMock.timeToCoordinate.mockImplementation(
+        (seconds) => ((seconds - 1_700_000_000) / 3_600) * 60,
+      )
+      seriesMock.created[0]?.priceToCoordinate.mockImplementation((price) => 300 - price)
+      const primitive = seriesMock.created[0]?.attachPrimitive.mock.calls[0]?.[0] as {
+        setSelected: (id: string | null) => void
+      }
+      const setSelected = vi.spyOn(primitive, 'setSelected')
+
+      // Clic en el centro del perfil (x 0–60, y 190–220).
+      const container = document.querySelector('.candle-chart__canvas')
+      expect(container).not.toBeNull()
+      fireEvent.pointerDown(container as Element, { clientX: 30, clientY: 205 })
+      fireEvent.click(container as Element, { clientX: 30, clientY: 205 })
+
+      // La selección llega al chart (MainArea → ChartView) y la lista la respalta.
+      expect(setSelected).toHaveBeenCalledWith(expect.stringMatching(/^vp\d+$/))
+      expect(screen.getByTestId('profile-list').querySelector('li')?.className).toContain(
+        'is-selected',
+      )
+    })
   })
 
   describe('Cajas dibujables', () => {

@@ -54,12 +54,16 @@ export interface CandleChartProps {
   boxTool?: boolean
   /** Caja seleccionada: se marca con un marco de acento. */
   selectedBoxId?: string | null
+  /** Perfil seleccionado: muestra sus tiradores de extremo. */
+  selectedProfileId?: string | null
   /** Al cerrar una caja (o borrarla desde el panel o con Supr) lista completa. */
   onBoxesChange?: (boxes: ChartBox[]) => void
   /** Al armar/desarmar el modo caja, con `false` al cerrar una caja. */
   onBoxToolChange?: (armed: boolean) => void
   /** Clic sobre una caja (su id) o sobre el fondo (`null`). */
   onSelectedBoxChange?: (id: string | null) => void
+  /** Clic sobre un perfil (su id) o sobre el fondo (`null`); exclusivo con cajas. */
+  onSelectedProfileChange?: (id: string | null) => void
 }
 
 interface DisarmToolConfig<S> {
@@ -114,11 +118,13 @@ export function CandleChart({
   boxStyle = DEFAULT_BOX_STYLE,
   boxTool = false,
   selectedBoxId = null,
+  selectedProfileId = null,
   onProfilesChange,
   onDrawingChange,
   onBoxesChange,
   onBoxToolChange,
   onSelectedBoxChange,
+  onSelectedProfileChange,
 }: CandleChartProps) {
   const win = useSyncExternalStore(store.subscribe, store.getSnapshot)
   const candles = win.candles
@@ -152,6 +158,8 @@ export function CandleChart({
     onBoxesChange,
     onBoxToolChange,
     onSelectedBoxChange,
+    selectedProfileId,
+    onSelectedProfileChange,
   }
   const drawPropsRef = useRef(drawProps)
   const [hovered, setHovered] = useState<Candle | null>(null)
@@ -182,6 +190,10 @@ export function CandleChart({
     boxPrimitiveRef.current?.setSelected(selectedBoxId)
   }, [selectedBoxId])
 
+  useEffect(() => {
+    profilePrimitiveRef.current?.setSelected(selectedProfileId)
+  }, [selectedProfileId])
+
   useDisarmTool({
     armed: drawing,
     stateRef: drawingStateRef,
@@ -210,14 +222,26 @@ export function CandleChart({
 
       const props = drawPropsRef.current
       if (event.key === 'Escape') {
-        if (props.drawing || props.boxTool || props.selectedBoxId === null) return
-        props.onSelectedBoxChange?.(null)
+        if (props.drawing || props.boxTool) return
+        if (props.selectedBoxId !== null) {
+          props.onSelectedBoxChange?.(null)
+          return
+        }
+        props.onSelectedProfileChange?.(null)
         return
       }
       if (event.key !== 'Delete' && event.key !== 'Backspace') return
-      if (props.selectedBoxId === null) return
-      props.onBoxesChange?.(props.boxes.filter((box) => box.id !== props.selectedBoxId))
-      props.onSelectedBoxChange?.(null)
+      if (props.selectedBoxId !== null) {
+        props.onBoxesChange?.(props.boxes.filter((box) => box.id !== props.selectedBoxId))
+        props.onSelectedBoxChange?.(null)
+        return
+      }
+      if (props.selectedProfileId !== null) {
+        props.onProfilesChange?.(
+          props.profiles.filter((profile) => profile.id !== props.selectedProfileId),
+        )
+        props.onSelectedProfileChange?.(null)
+      }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)

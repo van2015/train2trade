@@ -65,11 +65,13 @@ export function MainArea({ data, windows, catalog, store, nav, sessions }: MainA
         boxStyle={data.boxStyle}
         boxTool={data.boxTool}
         selectedBoxId={data.selectedBoxId}
+        selectedProfileId={data.selectedProfileId}
         onProfilesChange={data.onProfilesChange}
         onDrawingChange={data.onDrawingChange}
         onBoxesChange={data.onBoxesChange}
         onBoxToolChange={data.onBoxToolChange}
         onSelectedBoxChange={data.onSelectedBoxChange}
+        onSelectedProfileChange={data.onSelectedProfileChange}
       />
 
       {nav.view === 'backtest' && (

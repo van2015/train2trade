@@ -417,6 +417,79 @@ describe('CandleChart', () => {
       expect(setDraft).toHaveBeenLastCalledWith(null)
     })
 
+    it('un clic sobre el perfil lo selecciona (la exclusividad la aplica el estado)', () => {
+      const onSelectedProfileChange = vi.fn()
+      const onSelectedBoxChange = vi.fn()
+      timeScaleMock.timeToCoordinate.mockImplementation((seconds) => seconds * 10)
+      render(
+        <CandleChart
+          window={chartWindowStub({ candles })}
+          profiles={[{ id: 'vp1', from: 1_000, to: 3_000 }]}
+          boxes={[
+            { id: 'box1', from: 1_000, to: 3_000, top: 90, bottom: 60, style: DEFAULT_BOX_STYLE },
+          ]}
+          selectedBoxId="box1"
+          onSelectedProfileChange={onSelectedProfileChange}
+          onSelectedBoxChange={onSelectedBoxChange}
+        />,
+      )
+      seriesMock.created[0]?.priceToCoordinate.mockImplementation((price) => 300 - price)
+
+      // Centro del perfil: x 10–30, y 190–220; por debajo de la caja de la
+      // caja (y ≥ 210 − tolerancia), que está en la capa superior.
+      fireEvent.pointerDown(chartContainer(), { clientX: 20, clientY: 195 })
+      fireEvent.click(chartContainer(), { clientX: 20, clientY: 195 })
+
+      expect(onSelectedProfileChange).toHaveBeenCalledWith('vp1')
+      // La exclusividad vive en `useMarketData`: el gráfico solo reporta el golpe.
+      expect(onSelectedBoxChange).not.toHaveBeenCalled()
+    })
+
+    it('arrastrar el tirador final cambia el extremo (hueco: sin imán)', () => {
+      const onProfilesChange = vi.fn()
+      timeScaleMock.timeToCoordinate.mockImplementation((seconds) => seconds * 10)
+      render(
+        <CandleChart
+          window={chartWindowStub({ candles })}
+          profiles={[{ id: 'vp1', from: 1_000, to: 3_000 }]}
+          selectedProfileId="vp1"
+          onProfilesChange={onProfilesChange}
+        />,
+      )
+      seriesMock.created[0]?.priceToCoordinate.mockImplementation((price) => 300 - price)
+
+      fireEvent.pointerDown(chartContainer(), { clientX: 30, clientY: 205 })
+      fireEvent.pointerMove(chartContainer(), { clientX: 50, clientY: 205 })
+      fireEvent.pointerUp(window, { clientX: 50, clientY: 205 })
+
+      expect(onProfilesChange).toHaveBeenCalledWith([{ id: 'vp1', from: 1_000, to: 50_000 }])
+    })
+
+    it('Escape deselecciona el perfil y Supr lo borra', () => {
+      const onSelectedProfileChange = vi.fn()
+      const onProfilesChange = vi.fn()
+      render(
+        <CandleChart
+          window={chartWindowStub({ candles })}
+          profiles={[{ id: 'vp1', from: 1_000, to: 3_000 }]}
+          selectedProfileId="vp1"
+          onSelectedProfileChange={onSelectedProfileChange}
+          onProfilesChange={onProfilesChange}
+        />,
+      )
+
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+      })
+      expect(onSelectedProfileChange).toHaveBeenCalledWith(null)
+
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete' }))
+      })
+      expect(onProfilesChange).toHaveBeenCalledWith([])
+      expect(onSelectedProfileChange).toHaveBeenCalledWith(null)
+    })
+
     it('Escape cancela el ancla y desarma el modo', () => {
       const onDrawingChange = vi.fn()
       render(
