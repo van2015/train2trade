@@ -19,7 +19,7 @@
 
 | TV                                                    | Aquí                                                                                              |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| Herramienta de rectángulo (2 clics)                   | Botón **Añadir caja** en `IndicatorPanel`; ancla → preview → cierre; Esc cancela                  |
+| Herramienta de rectángulo (2 clics)                   | **Caja** en la toolbar flotante (`DrawingToolbar`); ancla → preview → cierre; Esc cancela         |
 | Estilo del dibujo (color/opacidad de relleno y línea) | 4 controles por caja seleccionada (`input color` + `range` 0–100 %)                               |
 | Selección con clic + ✕ / Supr                         | Clic sobre la caja la selecciona (marco de selección); ✕ en la lista y tecla Supr/Supr. retroceso |
 | Cursor de mano sobre el dibujo                        | `hitTest` del primitive devuelve `cursorStyle: 'pointer'`                                         |
@@ -27,7 +27,9 @@
 
 Fuera de alcance v1: mover, otras formas (línea/flecha/canonical) y plantillas. **Resueltos el
 2026-11-28**: redimensionar (8 tiradores, [`drawings-resize-plan.md`](./drawings-resize-plan.md)) y
-guardado en `localStorage` ([`chart-persistence-plan.md`](./chart-persistence-plan.md)).
+guardado en `localStorage` ([`chart-persistence-plan.md`](./chart-persistence-plan.md)) — y el
+2026-11-29, **cajas de posición long/short** con niveles entrada/stop/objetivo
+([`position-boxes-plan.md`](./position-boxes-plan.md)).
 
 ## 2. Diseño
 
@@ -107,17 +109,18 @@ Clona la estructura de `volumeProfilePrimitive.ts`:
 - Props nuevas: `MainArea → ChartView → CandleChart { boxes, boxTool, selectedBoxId, boxStyle,
 onBoxesChange, onBoxToolChange, onSelectedBoxChange, onBoxStyleChange }`;
   `AppSidebar → IndicatorPanel` recibe los mismos datos. **Solo la pestaña Gráfico**.
-- Armar un modo desarma el otro (`useMarketData`): no pueden competir dos clics.
+- **Una sola herramienta armada** (`tool` en `useMarketData`, desde 2026-11-29): no pueden
+  competir dos clics; armar deselecciona y Escape desarma. El botón «Añadir caja» pasó a ser la
+  opción **Caja** de la toolbar.
 
 ## 3. Alternativas descartadas
 
-| Alternativa                                   | Por qué se descarta                                                                                           |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Arrastre `pointerdown → pointerup`            | Compite con el paneo (`handleScroll`); los dos clics ya son el patrón del FRVP y de TV.                       |
-| Selección vía `subscribeClick` de la librería | La librería clasifica los clics con ventana de 500 ms y ya se comió el segundo (§2.7 de `frvp-plan.md`).      |
-| Capa DOM/canvas superpuesta al chart          | Habría que resincronizar coordenadas en cada pan/zoom; el primitive ya las recibe.                            |
-| Barra de estilo flotante sobre el gráfico     | Más trabajo de posicionamiento; los controles van al panel (coherente con el FRVP) y se pueden mover después. |
-| Estilo global único                           | Descartado por el usuario: cada caja tiene su estilo.                                                         |
+| Alternativa                                   | Por qué se descarta                                                                                      |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Arrastre `pointerdown → pointerup`            | Compite con el paneo (`handleScroll`); los dos clics ya son el patrón del FRVP y de TV.                  |
+| Selección vía `subscribeClick` de la librería | La librería clasifica los clics con ventana de 500 ms y ya se comió el segundo (§2.7 de `frvp-plan.md`). |
+| Capa DOM/canvas superpuesta al chart          | Habría que resincronizar coordenadas en cada pan/zoom; el primitive ya las recibe.                       |
+| Estilo global único                           | Descartado por el usuario: cada caja tiene su estilo.                                                    |
 
 ## 4. Rondas TDD
 

@@ -900,6 +900,32 @@ describe('App', () => {
     })
   })
 
+  describe('Cajas de posición', () => {
+    it('una posición creada con un clic conserva sus niveles tras recargar', () => {
+      seedCandles()
+      const first = renderApp()
+      seriesMock.created[0]?.coordinateToPrice.mockImplementation((y) => 300 - y)
+
+      // Armar «Long» desde la toolbar y crear con un clic: x en «segundos»
+      // (canal identidad) y y = 100 → precio 200 (300 − 100).
+      fireEvent.click(screen.getByRole('button', { name: 'Posiciones' }))
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Long' }))
+      clickChart(1_700_000_000)
+
+      first.unmount()
+      const setBoxes = vi.spyOn(BoxDrawingPrimitive.prototype, 'setBoxes')
+      try {
+        renderApp()
+
+        expect(setBoxes).toHaveBeenCalledWith([
+          expect.objectContaining({ kind: 'long', entry: 200, stop: 80, target: 320 }),
+        ])
+      } finally {
+        setBoxes.mockRestore()
+      }
+    })
+  })
+
   describe('Cajas dibujables', () => {
     it('flujo completo: armar desde el panel, dos clics y la caja en la lista', () => {
       seedCandles()

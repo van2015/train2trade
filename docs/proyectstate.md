@@ -3,9 +3,9 @@
 > Resumen de implementado y lo pendiente. Fuente de verdad de requisitos: [`architecture.md`](./architecture.md)
 > (arquitectura y fases) y [`refactors-no-realizados.md`](./refactors-no-realizados.md) (refactors aplazados).
 >
-> Última actualización: 2026-11-28 — `pnpm test && pnpm typecheck && pnpm format:check &&
-pnpm imports:check` en verde (**1449 tests**, 99 archivos; **+55** del plan de redimensionado de
-> dibujos y anclaje en el hueco). `pnpm build` compila sin errores.
+> Última actualización: 2026-11-29 — `pnpm test && pnpm typecheck && pnpm format:check &&
+pnpm imports:check` en verde (**1489 tests**, 101 archivos; **+39** del plan de toolbar de
+> dibujo y cajas de posición). `pnpm build` compila sin errores.
 
 ## Qué hay
 
@@ -48,6 +48,13 @@ con un clic en el gráfico** y se redimensionan por sus extremos, y el puntero d
 situarse **más allá de los datos** (el hueco). La escala `GapScale` es la única conversión
 tiempo/precio ↔ px, compartida por el pintado, el hit test y el puntero (ver
 [`plans/drawings-resize-plan.md`](./plans/drawings-resize-plan.md)).
+
+Y la **toolbar de dibujo y las cajas de posición** (2026-11-29): un selector flotante sobre el
+chart (grupo «Posición» con long/short) **sustituye a los botones del sidebar** —una sola
+herramienta armada, `Escape` la desarma—, y las posiciones se crean con **un clic** (entrada bajo
+el puntero, stop en el extremo visible, objetivo a ratio 1:1) y se ajustan con **tiradores de
+nivel**; el panel muestra su ratio riesgo/beneficio (ver
+[`plans/position-boxes-plan.md`](./plans/position-boxes-plan.md)).
 
 ## Estructura de componentes (Atomic Design, 2026-11-18)
 
@@ -484,7 +491,9 @@ devuelve la vela bajo el puntero), **v1 = seleccionar, cambiar estilo y borrar**
 **estilo por caja** con un estilo por defecto para las nuevas y **en memoria** (como los perfiles
 FRVP). Fuera de alcance v1: otras formas, **mover**, barra flotante de estilo, y — ya resueltos el
 2026-11-28 — **redimensionar** (8 tiradores, [`plans/drawings-resize-plan.md`](./plans/drawings-resize-plan.md))
-y **persistencia** ([`plans/chart-persistence-plan.md`](./plans/chart-persistence-plan.md)).
+y **persistencia** ([`plans/chart-persistence-plan.md`](./plans/chart-persistence-plan.md)) — y el
+2026-11-29, **añadir cajas de posición long/short** con sus niveles
+([`plans/position-boxes-plan.md`](./plans/position-boxes-plan.md)).
 
 | Módulo                                                                                                                                                        | Archivos                                                         | Tests |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ----- |
@@ -545,6 +554,29 @@ redimensionar) y **ambos extremos del perfil pueden salirse de los datos**.
 siempre normalizada tras cada frame de arrastre; un arrastre nunca termina en un clic; los modos
 armados tienen prioridad sobre seleccionar/redimensionar; nada de sesión (selección, tiradores,
 drafts) se persiste y la geometría sigue siendo números planos (sin cambio de esquema).
+
+## Plan: toolbar de dibujo y cajas de posición (completa, 2026-11-29)
+
+Plan detallado: [`plans/position-boxes-plan.md`](./plans/position-boxes-plan.md) — T1…T7 con TDD.
+Decisiones cerradas con el usuario (2026-11-29): **toolbar flotante sobre el chart** (sustituye a
+los botones del sidebar), cajas de posición **con niveles** (entrada/stop/objetivo), creación con
+**un clic** — stop en el mínimo (long) / máximo (short) visible y **objetivo a ratio 1:1** — y
+afine con tiradores.
+
+| Módulo                                                                                                                                                                                                       | Archivos                                                | Tests |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- | ----- |
+| Estado `tool` único (`'profile' \| 'box' \| 'long' \| 'short' \| null`) que sustituye a `drawing`/`boxTool` y su exclusividad manual                                                                         | `useMarketData.ts`, `drawPointer.ts`, `CandleChart.tsx` | +2    |
+| `DrawingToolbar` — barra flotante, `aria-pressed`, pista contextual y grupo «Posición» con menú (Escape lo cierra) + CSS `.chart-toolbar*`                                                                   | `molecules/DrawingToolbar.tsx`, `styles.css`            | +8    |
+| Modelo de posición — `BoxKind`, `positionFromClick` (1 clic, stop al extremo visible con límite lateral, TP 1:1), `positionWithLevels` (única fuente de `top/bottom`), tiradores de nivel, `riskRewardRatio` | `boxDrawing.ts`                                         | +16   |
+| Pintado — `BoxLineShape`, `layoutPosition` (zonas + 3 líneas), tiradores laterales/de nivel, `levelsOf`/`levelAt`                                                                                            | `boxPrimitive.ts`                                       | +7    |
+| Puntero — rama de creación con un clic, `visiblePriceRange`, tiradores de nivel con prioridad, `rangeRef`                                                                                                    | `drawPointer.ts`, `CandleChart.tsx`                     | +3    |
+| Persistencia tolerante — `kind` por defecto `'box'`, niveles validados como grupo                                                                                                                            | `chartUiStorage.ts`                                     | +4    |
+| E2E y panel — crear long con un clic → recargar ⇒ niveles conservados; ratio en el panel                                                                                                                     | `App.test.tsx`, `BoxPanel.tsx`, `positionBox.test.ts`   | +6    |
+
+**Invariantes:** una sola herramienta armada (armar deselecciona, `Escape` desarma); `top`/`bottom`
+siempre derivados de los niveles; el 1:1 solo al crear; pintado = hit test = puntero (misma
+`GapScale`); el blob v1 sigue cargando (una caja sin `kind` es una caja normal) y nada de sesión se
+persiste.
 
 ## Pendiente
 

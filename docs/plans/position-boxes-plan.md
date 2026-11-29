@@ -1,6 +1,6 @@
 # Plan: toolbar de dibujo y cajas de posición (long/short)
 
-> **Estado: propuesto (2026-11-29).**
+> **Estado: implementado (2026-11-29).** — T1…T7 completados con TDD.
 > **Objetivo:** (a) una **toolbar flotante sobre el chart** que sustituya a los dos botones de
 > herramienta del sidebar («Añadir rango» / «Añadir caja») y (b) dos herramientas nuevas —**caja de
 > long position** y **caja de short position**— con niveles **entrada / stop / target**, creadas con
@@ -271,6 +271,31 @@ feat: add long and short position boxes with entry, stop and target
 docs: record drawing toolbar and position boxes plan
 ```
 
-## Notas de implementación
+## Notas de implementación (2026-11-29)
 
-_(se completa al terminar: deltas reales vs. contratos propuestos, con fecha)_
+**T1…T7 completados** (rojo → verde por tarea): **1489 tests, 101 ficheros**, `typecheck`,
+`format:check`, `imports:check` y `docs:check` en verde. Deltas reales frente a los contratos
+propuestos:
+
+- **T1**: la exclusividad de selección quedó **en el estado**, no en el gráfico: el gráfico solo
+  reporta el golpe (`useMarketData.onToolChange` deselecciona al armar). `useDisarmTool` pasó de
+  dos llamadas con config de máquina a **una** (`{armed, disarm, notifyOff}`) que resetea ambas
+  máquinas: al correr el effect el `tool` de ese render ya es `null`, así que no se puede saber
+  cuál estaba armada.
+- **T4**: el union `DrawingTool` creció a `'profile' | 'box' | 'long' | 'short'` **en T4** (no en
+  T5): la rama de creación necesitaba los valores. La toolbar los expuso en T5 (delta: `HINTS` es
+  `Record` exhaustivo, así que T4 tuvo que añadir sus dos textos).
+- **T4**: `CandleChart` gana `rangeRef` (el puntero necesita saber qué velas están en pantalla para
+  D5); se refresca en el mismo effect que `drawProps`.
+- **T4**: el guard de commit del arrastre comparaba solo geometría → **ahora compara geometría +
+  los tres niveles** (mover la entrada sin cambiar `top/bottom` no se habría commiteado).
+- **T3**: `BoxDraft` gana `position?` para que la previsualización de una posición pinte zonas y
+  niveles en vez de un rectángulo discontinuo.
+- **T6**: `isChartBox` (que solo filtraba) pasa a `normalizeBox`, que **normaliza**: `kind` por
+  defecto `'box'` (blob v1 o valor desconocido) y niveles validados como grupo (los 3 presentes y
+  finitos, o ninguno); una posición rota se descarta **solo ella**.
+- **T7**: `riskRewardRatio` es una función pura de `boxDrawing` y el ratio se muestra en el panel
+  (texto DOM), no en el canvas (D11); el E2E de persistencia usa spy en
+  `BoxDrawingPrimitive.prototype.setBoxes` con `mockRestore()`.
+- **Tests ajustados** por cambios de comportamiento previstos: `IndicatorPanel` pasó de 4 tests de
+  botones a 2 que afirman que **ya no** los hay; los E2E de `App` arman desde la **toolbar**.

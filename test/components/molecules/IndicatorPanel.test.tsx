@@ -7,7 +7,7 @@ import {
   type VolumeProfileSettings,
   type VolumeProfileSpec,
 } from '@/components/utils/volumeProfileData'
-import { DEFAULT_BOX_STYLE, type ChartBox } from '@/components/utils/boxDrawing'
+import { DEFAULT_BOX_STYLE, positionFromClick, type ChartBox } from '@/components/utils/boxDrawing'
 
 function renderPanel(settings: IndicatorSettings = DEFAULT_INDICATOR_SETTINGS) {
   const onChange = vi.fn()
@@ -297,6 +297,28 @@ describe('IndicatorPanel · Cajas', () => {
     expect(screen.queryByRole('button', { name: 'Añadir caja' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Cancelar' })).not.toBeInTheDocument()
     expect(screen.queryByText(/fijar una esquina/)).not.toBeInTheDocument()
+  })
+
+  it('muestra el ratio riesgo/beneficio de la posición seleccionada', () => {
+    const position = positionFromClick({
+      kind: 'long',
+      time: 1_000,
+      entry: 100,
+      visibleLow: 90,
+      visibleHigh: 110,
+      lastTime: 3_000,
+      style: DEFAULT_BOX_STYLE,
+    })
+
+    renderBoxPanel({ boxes: [position], selectedBoxId: position.id })
+
+    expect(screen.getByTestId('box-ratio')).toHaveTextContent('1.00')
+  })
+
+  it('una caja normal no muestra ratio', () => {
+    renderBoxPanel()
+
+    expect(screen.queryByTestId('box-ratio')).not.toBeInTheDocument()
   })
 
   it('lista las cajas y permite seleccionarlas y borrarlas', () => {

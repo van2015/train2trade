@@ -1,7 +1,7 @@
 import { Button } from '@/components/atoms/Button'
 import { Field } from '@/components/atoms/Field'
 import { Hint } from '@/components/atoms/Hint'
-import type { BoxStyle, ChartBox } from '@/components/utils/boxDrawing'
+import { riskRewardRatio, type BoxStyle, type ChartBox } from '@/components/utils/boxDrawing'
 
 export interface BoxPanelProps {
   boxes: readonly ChartBox[]
@@ -30,6 +30,9 @@ export function BoxPanel({
   const selectedBox = boxes.find((box) => box.id === selectedBoxId) ?? null
   /** Estilo que muestran los controles: el de la caja seleccionada o el por defecto. */
   const style = selectedBox !== null ? selectedBox.style : boxStyle
+
+  /** Ratio riesgo/beneficio de la posición seleccionada (si lo es). */
+  const ratio = selectedBox === null ? null : riskRewardRatio(selectedBox)
 
   const updateStyle = (patch: Partial<BoxStyle>) => {
     if (selectedBox === null) {
@@ -78,6 +81,11 @@ export function BoxPanel({
         </ul>
       )}
 
+      {ratio !== null && (
+        <p className="box-panel__ratio" data-testid="box-ratio">
+          Riesgo/Beneficio <b>{ratio.toFixed(2)}</b>
+        </p>
+      )}
       <span className="box-style__title">
         {selectedBox !== null ? 'Estilo de la caja seleccionada' : 'Estilo por defecto'}
       </span>

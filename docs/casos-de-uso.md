@@ -153,7 +153,7 @@ sus reglas.
 
 **Flujo principal**
 
-1. Activar «Añadir rango» en el panel.
+1. Activar «Rango» en la toolbar de dibujo flotante sobre el gráfico.
 2. Primer clic: marca el inicio del rango.
 3. Segundo clic: marca el fin; aparece el histograma con POC, VAH y VAL sobre las velas.
 4. Ajustar número de filas, porcentaje del área de valor, modo de reparto, ancho y lado; conmutar
@@ -164,35 +164,43 @@ sus reglas.
 
 - **Clic fuera del gráfico o primer clic solo**: no se crea el perfil; Escape cancela el rango en
   curso.
-- **Dos herramientas de dibujo a la vez**: solo una puede estar armada (activar una desarma la otra).
+- **Dos herramientas de dibujo a la vez**: solo una puede estar armada entre las cuatro de la
+  toolbar (activar una desarma la anterior; Escape desarma la activa).
 - **Cierre del panel / cambio de vista**: los perfiles de la sesión siguen en memoria mientras dure
   la sesión.
 
 **Postcondiciones**: el usuario sabe en qué precios se acumuló el volumen y puede compararlo con sus
 niveles de entrada/salida.
 
-#### UC-06 · Anotar el gráfico con cajas
+#### UC-06 · Anotar el gráfico con cajas y posiciones
 
 - **Objetivo**: dejar marcas visuales (zonas de interés, rangos, recordatorios) sobre el precio
-  mientras se analiza.
+  mientras se analiza, y planificar entradas con cajas de posición (long/short) con sus niveles.
 - **Actor**: Analista.
 - **Precondiciones**: hay velas visibles.
 
 **Flujo principal**
 
-1. Activar «Añadir caja» en el panel.
-2. Dos clics: primero una esquina, después la contraria; la caja queda dibujada.
-3. Clic sobre la caja para seleccionarla.
-4. Cambiar estilo desde el panel: color y opacidad del interior y del contorno.
+1. Activar «Caja» o «Posición» (long/short) en la toolbar de dibujo flotante sobre el gráfico.
+2. Caja: dos clics —primero una esquina, después la contraria—; la caja queda dibujada.
+   Posición: **un solo clic** fija la entrada; el stop queda en el extremo visible de las velas
+   (mínimo en long, máximo en short) y el objetivo a ratio 1:1.
+3. Clic sobre la caja para seleccionarla; en una posición, arrastrar sus tiradores de nivel
+   (entrada/stop/objetivo) para afinarlos.
+4. Cambiar estilo desde el panel: color y opacidad del interior y del contorno; para una posición
+   el panel muestra además su **ratio riesgo/beneficio**.
 5. Borrar con ✕ en la lista o con la tecla de borrado.
 
 **Variantes**
 
-- **Escape** cancela la caja en curso.
+- **Escape** cancela la caja o la posición en curso.
 - **Tecla de borrado con el foco en un campo de formulario**: no actúa (no borra por accidente).
 - **Caja seleccionada + Escape / clic fuera**: se deselecciona.
+- **Nivel invertido al arrastrar** (stop del lado equivocado de la entrada): la geometría se
+  recalcula; la regla 1:1 solo se aplica al crear.
 
-**Postcondiciones**: las anotaciones acompañan al gráfico durante toda la sesión.
+**Postcondiciones**: las anotaciones acompañan al gráfico durante toda la sesión y las posiciones
+dejan constancia de entrada, riesgo y objetivo.
 
 ### Bloque C — Diseño de estrategias
 

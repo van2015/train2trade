@@ -361,6 +361,19 @@ export function levelAtY(
   return best?.level ?? null
 }
 
+/**
+ * Ratio riesgo/beneficio de una posición (1:1 ⇒ `1`); `null` si no es una
+ * posición o el stop queda pegado a la entrada (riesgo 0).
+ */
+export function riskRewardRatio(box: ChartBox): number | null {
+  const levels = positionLevels(box)
+  if (levels === null) return null
+
+  const risk = Math.abs(levels.entry - levels.stop)
+  const reward = Math.abs(levels.target - levels.entry)
+  return risk > 0 ? reward / risk : null
+}
+
 /** Mueve un solo nivel (sin la regla 1:1, que es solo del clic, D9). */
 export function resizePositionLevel(box: ChartBox, level: BoxLevelHandle, price: number): ChartBox {
   const levels = positionLevels(box)

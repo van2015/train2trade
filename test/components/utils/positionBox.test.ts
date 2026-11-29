@@ -6,6 +6,7 @@ import {
   levelCenters,
   positionFromClick,
   positionLevels,
+  riskRewardRatio,
   type PositionLevels,
   positionWithLevels,
   resizePositionLevel,
@@ -183,5 +184,38 @@ describe('tiradores de nivel', () => {
 
     expect(levelCenters(plain, coords)).toEqual([])
     expect(levelAtY(plain, coords, 250)).toBeNull()
+  })
+})
+
+describe('riskRewardRatio', () => {
+  const base = { kind: 'long' as const, ...click }
+
+  it('una posición 1:1 da 1', () => {
+    expect(riskRewardRatio(positionFromClick(base))).toBe(1)
+  })
+
+  it('una asimétrica da el cociente recompensa/riesgo', () => {
+    const box = positionWithLevels(positionFromClick(base), { entry: 100, stop: 95, target: 120 })
+
+    expect(riskRewardRatio(box)).toBe(4) // recompensa 20 sobre riesgo 5
+  })
+
+  it('una caja normal o un stop pegado a la entrada no tienen ratio', () => {
+    const plain: ChartBox = {
+      id: 'box1',
+      from: T0,
+      to: T0 + HOUR,
+      top: 110,
+      bottom: 90,
+      style: DEFAULT_BOX_STYLE,
+    }
+    expect(riskRewardRatio(plain)).toBeNull()
+
+    const degenerate = positionWithLevels(positionFromClick(base), {
+      entry: 100,
+      stop: 100,
+      target: 110,
+    })
+    expect(riskRewardRatio(degenerate)).toBeNull()
   })
 })
