@@ -6,7 +6,13 @@ import {
   type IndicatorSettings,
   type IndicatorToggle,
 } from '@/components/utils/chartData'
-import { DEFAULT_BOX_STYLE, type BoxStyle, type ChartBox } from '@/components/utils/boxDrawing'
+import {
+  DEFAULT_BOX_STYLE,
+  type BoxKind,
+  type BoxStyle,
+  type ChartBox,
+  type PositionLevels,
+} from '@/components/utils/boxDrawing'
 import {
   DEFAULT_VOLUME_PROFILE_SETTINGS,
   type VolumeProfileMode,
@@ -222,22 +228,53 @@ function parseProfileSettings(value: unknown): VolumeProfileSettings {
 
 function parseBoxes(value: unknown): readonly ChartBox[] {
   if (!Array.isArray(value)) return []
-  return value.filter(isChartBox)
+  const boxes: ChartBox[] = []
+  for (const entry of value) {
+    const box = normalizeBox(entry)
+    if (box !== null) boxes.push(box)
+  }
+  return boxes
 }
 
-function isChartBox(value: unknown): value is ChartBox {
+/**
+ * Caja validada (D8): `kind` por defecto `'box'` — un blob v1 no lo traía y un
+ * valor desconocido se trata como caja normal — y una posición con niveles
+ * incompletos o no finitos se descarta **solo ella**, sin tirar el resto.
+ */
+function normalizeBox(value: unknown): ChartBox | null {
+  if (!isRecord(value)) return null
+  const { id, from, to, top, bottom, style } = value
   if (
-    !isRecord(value) ||
-    typeof value.id !== 'string' ||
-    value.id === '' ||
-    !isFiniteNumber(value.from) ||
-    !isFiniteNumber(value.to) ||
-    !isFiniteNumber(value.top) ||
-    !isFiniteNumber(value.bottom)
+    typeof id !== 'string' ||
+    id === '' ||
+    !isFiniteNumber(from) ||
+    !isFiniteNumber(to) ||
+    !isFiniteNumber(top) ||
+    !isFiniteNumber(bottom) ||
+    !isBoxStyle(style)
   ) {
-    return false
+    return null
   }
-  return isBoxStyle(value.style)
+
+  const levels = normalizeLevels(value)
+  if (levels === null) return null
+
+  return { id, from, to, top, bottom, style, kind: normalizeKind(value.kind), ...levels }
+}
+
+function normalizeKind(value: unknown): BoxKind {
+  return value === 'long' || value === 'short' ? value : 'box'
+}
+
+/** `null` = posición incompleta o con niveles no finitos (se descarta la caja). */
+function normalizeLevels(value: Record<string, unknown>): Partial<PositionLevels> | null {
+  const declared = (['entry', 'stop', 'target'] as const).filter((key) => value[key] !== undefined)
+  if (declared.length === 0) return {}
+  if (declared.length !== 3) return null
+
+  const { entry, stop, target } = value
+  if (!isFiniteNumber(entry) || !isFiniteNumber(stop) || !isFiniteNumber(target)) return null
+  return { entry, stop, target }
 }
 
 function parseBoxStyle(value: unknown): BoxStyle {
