@@ -126,6 +126,8 @@ export function CandleChart({
   const lineSeriesRef = useRef(new Map<string, ISeriesApi<'Line'>>())
   const candlesBySecondRef = useRef(new Map<number, Candle>())
   const candlesRef = useRef(candles)
+  /** Rango visible: con él se calculan los extremos de un dibujo en el hueco (D5). */
+  const rangeRef = useRef(win.range)
   const profilePrimitiveRef = useRef<VolumeProfilePrimitive | null>(null)
   const boxPrimitiveRef = useRef<BoxDrawingPrimitive | null>(null)
   /** Rango que el chart ya muestra (el aplicado o el que él mismo reporta). */
@@ -163,6 +165,7 @@ export function CandleChart({
 
   useEffect(() => {
     drawPropsRef.current = drawProps
+    rangeRef.current = win.range
   })
 
   useEffect(() => {
@@ -298,6 +301,7 @@ export function CandleChart({
         profilePrimitive,
         boxPrimitive,
         candlesRef,
+        rangeRef,
         candlesBySecondRef,
         drawingStateRef,
         boxStateRef,

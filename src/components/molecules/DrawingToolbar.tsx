@@ -24,6 +24,8 @@ const TOOLS: readonly ToolEntry[] = [
 const HINTS: Record<DrawingTool, string> = {
   profile: 'Haz clic en el gráfico para fijar el inicio y otro para cerrar el rango (Esc cancela).',
   box: 'Haz clic en el gráfico para fijar una esquina y otro para cerrar la caja (Esc cancela).',
+  long: 'Haz clic en el gráfico para fijar la entrada (Esc cancela).',
+  short: 'Haz clic en el gráfico para fijar la entrada (Esc cancela).',
 }
 
 /**

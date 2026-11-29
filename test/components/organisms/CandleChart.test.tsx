@@ -4,7 +4,7 @@ import { Candle } from '@/domain/candles/candle'
 import { CandleChart } from '@/components/organisms/CandleChart'
 import { VolumeProfilePrimitive } from '@/components/utils/volumeProfilePrimitive'
 import { BoxDrawingPrimitive } from '@/components/utils/boxPrimitive'
-import { DEFAULT_BOX_STYLE, type ChartBox } from '@/components/utils/boxDrawing'
+import { DEFAULT_BOX_STYLE, positionFromClick, type ChartBox } from '@/components/utils/boxDrawing'
 import { createChart } from 'lightweight-charts'
 import type { ChartLine } from '@/components/utils/chartData'
 import { chartWindowStub } from '../../support/windows'
@@ -822,6 +822,67 @@ describe('CandleChart', () => {
       input.remove()
 
       expect(onBoxesChange).not.toHaveBeenCalled()
+    })
+
+    describe('cajas de posición', () => {
+      /** Entrada 200 con las velas del fixture (low 80, high 110, última 3_000). */
+      const position = (kind: 'long' | 'short') =>
+        positionFromClick({
+          kind,
+          time: 1_000,
+          entry: 200,
+          visibleLow: 80,
+          visibleHigh: 110,
+          lastTime: 3_000,
+          style: DEFAULT_BOX_STYLE,
+        })
+
+      it('un clic crea una long: stop en el mínimo visible y target a 1:1', () => {
+        const onBoxesChange = vi.fn()
+        const onToolChange = vi.fn()
+        renderChart({ tool: 'long', onBoxesChange, onToolChange, onSelectedBoxChange: vi.fn() })
+
+        clickChart(1, 100) // precio = 300 − 100 = 200
+
+        expect(onBoxesChange).toHaveBeenCalledWith([
+          expect.objectContaining({
+            kind: 'long',
+            entry: 200,
+            stop: 80,
+            target: 320,
+            from: 1_000,
+            to: 3_000,
+          }),
+        ])
+        expect(onToolChange).toHaveBeenCalledWith(null) // se desarma al crear
+      })
+
+      it('short: stop por encima de la entrada y target a 1:1 por debajo', () => {
+        const onBoxesChange = vi.fn()
+        renderChart({ tool: 'short', onBoxesChange, onToolChange: vi.fn() })
+
+        clickChart(1, 100)
+
+        expect(onBoxesChange).toHaveBeenCalledWith([
+          expect.objectContaining({ kind: 'short', entry: 200, stop: 230, target: 170 }),
+        ])
+      })
+
+      it('arrastrar el tirador de stop mueve solo ese nivel', () => {
+        const onBoxesChange = vi.fn()
+        const box = position('long') // stop 80 → y220; target 320 → y−20
+        renderChart({ boxes: [box], selectedBoxId: box.id, onBoxesChange })
+        stubBoxCoordinates()
+
+        // Centro de la caja (x 60–180) sobre la línea del stop (y220).
+        fireEvent.pointerDown(chartContainer(), { clientX: 120, clientY: 220 })
+        fireEvent.pointerMove(chartContainer(), { clientX: 120, clientY: 250 })
+        fireEvent.pointerUp(window, { clientX: 120, clientY: 250 })
+
+        expect(onBoxesChange).toHaveBeenCalledWith([
+          expect.objectContaining({ entry: 200, stop: 50, target: 320, top: 320, bottom: 50 }),
+        ])
+      })
     })
   })
 })

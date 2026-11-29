@@ -78,6 +78,8 @@ const LEVEL_COLORS: Record<BoxLevelHandle, string> = {
 export interface BoxDraft {
   geometry: BoxGeometry
   style: BoxStyle
+  /** Presente ⇒ la previsualización es de una posición (zonas + niveles). */
+  position?: PositionLevels
 }
 
 /**
@@ -168,6 +170,12 @@ export function layoutPosition(box: ChartBox, coords: BoxCoordinates): BoxShape[
 
 /** Previsualización de la caja en curso: mismo estilo, contorno discontinuo. */
 export function layoutDraft(draft: BoxDraft, coords: BoxCoordinates): BoxShape[] {
+  if (draft.position !== undefined) {
+    return layoutPosition(
+      { id: 'draft', ...draft.geometry, style: draft.style, ...draft.position },
+      coords,
+    )
+  }
   return layoutBox({ id: 'draft', ...draft.geometry, style: draft.style }, coords).map((shape) =>
     shape.kind === 'stroke' ? { ...shape, dashed: true } : shape,
   )

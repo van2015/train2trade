@@ -2,6 +2,7 @@ import type { HandleScrollOptions, IChartApi } from 'lightweight-charts'
 import type { Candle } from '@/domain/candles/candle'
 import type { ChartPointerHandlers } from '@/components/utils/chartPointer'
 import { toChartTime } from '@/components/utils/chartData'
+import type { TimeRange } from '@/api/marketDataProvider'
 import type { GapScale } from '@/components/utils/chartTimeScale'
 import type { DrawingTool } from '@/components/utils/drawingTool'
 import { boxHandleAt, resizeBox } from '@/components/utils/boxDrawing'
@@ -9,6 +10,9 @@ import {
   boxGeometry,
   nextBoxDrawing,
   nextBoxId,
+  positionFromClick,
+  positionLevels,
+  resizePositionLevel,
   type BoxDrawingState,
   type BoxStyle,
   type ChartBox,
@@ -22,7 +26,7 @@ import {
   type DrawingState,
 } from '@/components/utils/profileDrawing'
 import type { VolumeProfileSpec } from '@/components/utils/volumeProfileData'
-import { BoxDrawingPrimitive } from '@/components/utils/boxPrimitive'
+import { BoxDrawingPrimitive, type BoxDraft } from '@/components/utils/boxPrimitive'
 import { VolumeProfilePrimitive } from '@/components/utils/volumeProfilePrimitive'
 
 /** Props que los handlers leen en cada evento: se refrescan en cada render. */
@@ -53,6 +57,8 @@ export interface DrawPointerContext {
   profilePrimitive: VolumeProfilePrimitive
   boxPrimitive: BoxDrawingPrimitive
   candlesRef: Ref<readonly Candle[]>
+  /** Rango visible actual: con él se calculan los extremos del hueco (D5). */
+  rangeRef: Ref<TimeRange>
   candlesBySecondRef: Ref<Map<number, Candle>>
   drawingStateRef: Ref<DrawingState>
   boxStateRef: Ref<BoxDrawingState>
@@ -72,6 +78,28 @@ export interface DrawPointerContext {
  * se guarda la referencia, al restaurarla ya vale `false` y el chart se queda
  * sin paneo hasta recargar.
  */
+/** Extremos de precio y tiempo de las velas en pantalla (D5); sin velas → null. */
+function visiblePriceRange(
+  candles: readonly Candle[],
+  range: TimeRange,
+): { low: number; high: number; lastTime: number } | null {
+  if (candles.length === 0) return null
+  const from = range.from ?? -Infinity
+  const to = range.to ?? Infinity
+  const visible = candles.filter((candle) => candle.time >= from && candle.time <= to)
+  const source = visible.length > 0 ? visible : candles
+
+  let low = Infinity
+  let high = -Infinity
+  let lastTime = -Infinity
+  for (const candle of source) {
+    if (candle.low < low) low = candle.low
+    if (candle.high > high) high = candle.high
+    if (candle.time > lastTime) lastTime = candle.time
+  }
+  return { low, high, lastTime }
+}
+
 function panState(chart: IChartApi): boolean | HandleScrollOptions {
   const current = chart.options().handleScroll ?? true
   return typeof current === 'object' ? { ...current } : current
@@ -157,6 +185,27 @@ export function createDrawPointerHandlers(ctx: DrawPointerContext): ChartPointer
         return
       }
 
+      if (props.tool === 'long' || props.tool === 'short') {
+        const price = ctx.scale.yToPrice(point.y)
+        const range = visiblePriceRange(ctx.candlesRef.current, ctx.rangeRef.current)
+        if (price === null || range === null) return
+
+        const box = positionFromClick({
+          kind: props.tool,
+          time: point.time * 1000,
+          entry: price,
+          visibleLow: range.low,
+          visibleHigh: range.high,
+          lastTime: range.lastTime,
+          style: props.boxStyle,
+        })
+        props.onBoxesChange?.([...props.boxes, box])
+        props.onSelectedBoxChange?.(box.id)
+        props.onToolChange?.(null)
+        ctx.boxPrimitive.setDraft(null)
+        return
+      }
+
       // La caja está en la capa `top`: ante un solape manda ella sobre el perfil.
       const boxId = boxPrimitive.hitTest(point.x, point.y)?.externalId ?? null
       if (boxId !== null) {
@@ -224,8 +273,11 @@ export function createDrawPointerHandlers(ctx: DrawPointerContext): ChartPointer
 
       const rect = ctx.boxPrimitive.rectOf(box.id)
       if (rect === null) return null
-      const handle = boxHandleAt(rect, point.x, point.y)
-      if (handle === null) return null
+
+      // El tirador de nivel (posiciones) manda sobre los de tiempo.
+      const level = ctx.boxPrimitive.levelAt(box.id, point.x, point.y)
+      const handle = level === null ? boxHandleAt(rect, point.x, point.y) : null
+      if (level === null && handle === null) return null
 
       // D7: mientras se arrastra no hay paneo; se restaura al soltar.
       const scroll = panState(ctx.chart)
@@ -233,13 +285,21 @@ export function createDrawPointerHandlers(ctx: DrawPointerContext): ChartPointer
 
       const nextAt = (p: typeof point): ChartBox | null => {
         const price = ctx.scale.yToPrice(p.y)
-        return price === null ? null : resizeBox(box, handle, { time: p.time * 1000, price })
+        if (price === null) return null
+        if (level !== null) return resizePositionLevel(box, level, price)
+        return handle === null ? null : resizeBox(box, handle, { time: p.time * 1000, price })
       }
+
+      const draftOf = (next: ChartBox): BoxDraft => ({
+        geometry: next,
+        style: next.style,
+        position: positionLevels(next) ?? undefined,
+      })
 
       return {
         move: (p) => {
           const next = nextAt(p)
-          if (next !== null) ctx.boxPrimitive.setDraft({ geometry: next, style: next.style })
+          if (next !== null) ctx.boxPrimitive.setDraft(draftOf(next))
         },
         end: (p) => {
           ctx.chart.applyOptions({ handleScroll: scroll })
@@ -250,14 +310,15 @@ export function createDrawPointerHandlers(ctx: DrawPointerContext): ChartPointer
           // Sin commit si durante el arrastre se deseleccionó (Escape) o se borró.
           if (next === null || current.selectedBoxId !== box.id) return
           if (!current.boxes.some((candidate) => candidate.id === box.id)) return
-          if (
+          const unchanged =
             next.from === box.from &&
             next.to === box.to &&
             next.top === box.top &&
-            next.bottom === box.bottom
-          ) {
-            return
-          }
+            next.bottom === box.bottom &&
+            next.entry === box.entry &&
+            next.stop === box.stop &&
+            next.target === box.target
+          if (unchanged) return
           current.onBoxesChange?.(
             current.boxes.map((candidate) => (candidate.id === box.id ? next : candidate)),
           )
