@@ -141,9 +141,16 @@ describe('useMarketData', () => {
       useMarketData({ repository, provider: NO_PROVIDER, initial: INITIAL }),
     )
 
-    expect(result.current.drawing).toBe(false)
-    expect(result.current.boxTool).toBe(false)
+    expect(result.current.tool).toBeNull()
     expect(result.current.selectedBoxId).toBeNull()
+
+    // Armar desde la toolbar y deseleccionar: una sola herramienta a la vez (D6).
+    act(() => result.current.onToolChange('profile'))
+    expect(result.current.tool).toBe('profile')
+    expect(result.current.selectedBoxId).toBeNull()
+
+    act(() => result.current.onToolChange(null))
+    expect(result.current.tool).toBeNull()
   })
 
   it('adelanta las secuencias de ids para que no colisionen con las nuevas', () => {

@@ -60,16 +60,14 @@ export function MainArea({ data, windows, catalog, store, nav, sessions }: MainA
         editingSpec={catalog.editingSpec}
         profiles={data.profiles}
         profileSettings={data.profileSettings}
-        drawing={data.drawing}
+        tool={data.tool}
         boxes={data.boxes}
         boxStyle={data.boxStyle}
-        boxTool={data.boxTool}
         selectedBoxId={data.selectedBoxId}
         selectedProfileId={data.selectedProfileId}
         onProfilesChange={data.onProfilesChange}
-        onDrawingChange={data.onDrawingChange}
+        onToolChange={data.onToolChange}
         onBoxesChange={data.onBoxesChange}
-        onBoxToolChange={data.onBoxToolChange}
         onSelectedBoxChange={data.onSelectedBoxChange}
         onSelectedProfileChange={data.onSelectedProfileChange}
       />

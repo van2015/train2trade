@@ -140,35 +140,26 @@ describe('IndicatorPanel · Fixed Range Volume Profile', () => {
     const onChange = vi.fn()
     const onProfilesChange = vi.fn()
     const onProfileSettingsChange = vi.fn()
-    const onDrawingChange = vi.fn()
     render(
       <IndicatorPanel
         settings={DEFAULT_INDICATOR_SETTINGS}
         onChange={onChange}
         profiles={[RANGE]}
         profileSettings={DEFAULT_VOLUME_PROFILE_SETTINGS}
-        drawing={false}
         onProfilesChange={onProfilesChange}
         onProfileSettingsChange={onProfileSettingsChange}
-        onDrawingChange={onDrawingChange}
         {...props}
       />,
     )
-    return { onProfilesChange, onProfileSettingsChange, onDrawingChange }
+    return { onProfilesChange, onProfileSettingsChange }
   }
 
-  it('el botón arma y desarma el modo dibujo', () => {
-    const { onDrawingChange } = renderProfilePanel()
+  it('ya no tiene botón de herramienta: esa decisión vive en la toolbar', () => {
+    renderProfilePanel()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Añadir rango' }))
-    expect(onDrawingChange).toHaveBeenCalledWith(true)
-  })
-
-  it('con el modo armado muestra la pista y el botón pasa a Cancelar', () => {
-    renderProfilePanel({ drawing: true })
-
-    expect(screen.getByRole('button', { name: 'Cancelar' })).toBeInTheDocument()
-    expect(screen.getByText(/fijar el inicio/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Añadir rango' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Cancelar' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/fijar el inicio/)).not.toBeInTheDocument()
   })
 
   it('lista los rangos dibujados y permite borrarlos', () => {
@@ -285,7 +276,6 @@ describe('IndicatorPanel · Cajas', () => {
   function renderBoxPanel(props: Partial<Parameters<typeof IndicatorPanel>[0]> = {}) {
     const onBoxesChange = vi.fn()
     const onBoxStyleChange = vi.fn()
-    const onBoxToolChange = vi.fn()
     const onSelectedBoxChange = vi.fn()
     render(
       <IndicatorPanel
@@ -294,27 +284,19 @@ describe('IndicatorPanel · Cajas', () => {
         boxes={[BOX]}
         onBoxesChange={onBoxesChange}
         onBoxStyleChange={onBoxStyleChange}
-        onBoxToolChange={onBoxToolChange}
         onSelectedBoxChange={onSelectedBoxChange}
         {...props}
       />,
     )
-    return { onBoxesChange, onBoxStyleChange, onBoxToolChange, onSelectedBoxChange }
+    return { onBoxesChange, onBoxStyleChange, onSelectedBoxChange }
   }
 
-  it('el botón arma y desarma el modo caja', () => {
-    const { onBoxToolChange } = renderBoxPanel()
+  it('ya no tiene botón de herramienta: esa decisión vive en la toolbar', () => {
+    renderBoxPanel()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Añadir caja' }))
-
-    expect(onBoxToolChange).toHaveBeenCalledWith(true)
-  })
-
-  it('con el modo armado muestra la pista y el botón pasa a Cancelar', () => {
-    renderBoxPanel({ boxTool: true })
-
-    expect(screen.getByRole('button', { name: 'Cancelar' })).toBeInTheDocument()
-    expect(screen.getByText(/fijar una esquina/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Añadir caja' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Cancelar' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/fijar una esquina/)).not.toBeInTheDocument()
   })
 
   it('lista las cajas y permite seleccionarlas y borrarlas', () => {

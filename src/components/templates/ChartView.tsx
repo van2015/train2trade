@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import type { DrawingTool } from '@/components/utils/drawingTool'
 import { CandleChart } from '@/components/organisms/CandleChart'
 import { StrategyPreviewChart } from '@/components/organisms/StrategyPreviewChart'
 import type { ChartWindow } from '@/components/hooks/useChartWindow'
@@ -14,16 +15,15 @@ export interface ChartViewProps {
   /** Perfiles FRVP de la pestaña Gráfico (el sidebar los arma, el chart los dibuja). */
   profiles?: readonly VolumeProfileSpec[]
   profileSettings?: VolumeProfileSettings
-  drawing?: boolean
+  /** Herramienta de dibujo armada en la toolbar (D6) + su callback. */
+  tool?: DrawingTool | null
+  onToolChange?: (tool: DrawingTool | null) => void
   onProfilesChange?: (profiles: VolumeProfileSpec[]) => void
-  onDrawingChange?: (drawing: boolean) => void
-  /** Cajas dibujadas sobre el chart + modo armado + selección. */
+  /** Cajas dibujadas sobre el chart + selección. */
   boxes?: readonly ChartBox[]
   boxStyle?: BoxStyle
-  boxTool?: boolean
   selectedBoxId?: string | null
   onBoxesChange?: (boxes: ChartBox[]) => void
-  onBoxToolChange?: (armed: boolean) => void
   onSelectedBoxChange?: (id: string | null) => void
   /** Perfil seleccionado en el gráfico (tiradores de extremo) + su callback. */
   selectedProfileId?: string | null
@@ -41,15 +41,13 @@ export function ChartView({
   editingSpec,
   profiles,
   profileSettings,
-  drawing,
+  tool,
   boxes,
   boxStyle,
-  boxTool,
   selectedBoxId,
   onProfilesChange,
-  onDrawingChange,
+  onToolChange,
   onBoxesChange,
-  onBoxToolChange,
   onSelectedBoxChange,
   selectedProfileId,
   onSelectedProfileChange,
@@ -66,15 +64,13 @@ export function ChartView({
           window={store}
           profiles={profiles}
           profileSettings={profileSettings}
-          drawing={drawing}
+          tool={tool}
+          onToolChange={onToolChange}
           boxes={boxes}
           boxStyle={boxStyle}
-          boxTool={boxTool}
           selectedBoxId={selectedBoxId}
           onProfilesChange={onProfilesChange}
-          onDrawingChange={onDrawingChange}
           onBoxesChange={onBoxesChange}
-          onBoxToolChange={onBoxToolChange}
           onSelectedBoxChange={onSelectedBoxChange}
           selectedProfileId={selectedProfileId}
           onSelectedProfileChange={onSelectedProfileChange}

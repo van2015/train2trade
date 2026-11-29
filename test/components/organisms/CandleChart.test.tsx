@@ -341,13 +341,13 @@ describe('CandleChart', () => {
 
     it('el primer clic ancla y el segundo cierra el rango normalizado, y desarma', () => {
       const onProfilesChange = vi.fn()
-      const onDrawingChange = vi.fn()
+      const onToolChange = vi.fn()
       render(
         <CandleChart
           window={chartWindowStub({ candles })}
-          drawing
+          tool="profile"
           onProfilesChange={onProfilesChange}
-          onDrawingChange={onDrawingChange}
+          onToolChange={onToolChange}
         />,
       )
 
@@ -360,7 +360,7 @@ describe('CandleChart', () => {
       expect(onProfilesChange).toHaveBeenCalledWith([
         { id: expect.stringMatching(/^vp\d+$/), from: 1_000, to: 3_000 },
       ])
-      expect(onDrawingChange).toHaveBeenCalledWith(false)
+      expect(onToolChange).toHaveBeenCalledWith(null)
 
       // Regresión: lightweight-charts se come el segundo clic si es a <500 ms
       // (lo clasifica como doble-clic); el dibujo usa eventos nativos.
@@ -376,9 +376,9 @@ describe('CandleChart', () => {
       render(
         <CandleChart
           window={chartWindowStub({ candles })}
-          drawing
+          tool="profile"
           onProfilesChange={onProfilesChange}
-          onDrawingChange={vi.fn()}
+          onToolChange={vi.fn()}
         />,
       )
 
@@ -404,7 +404,11 @@ describe('CandleChart', () => {
 
     it('con el ancla puesta el crosshair dibuja la caja de previsualización', () => {
       render(
-        <CandleChart window={chartWindowStub({ candles })} drawing onProfilesChange={vi.fn()} />,
+        <CandleChart
+          window={chartWindowStub({ candles })}
+          tool="profile"
+          onProfilesChange={vi.fn()}
+        />,
       )
       const primitive = attachedPrimitive()
       const setDraft = vi.spyOn(primitive, 'setDraft')
@@ -491,13 +495,13 @@ describe('CandleChart', () => {
     })
 
     it('Escape cancela el ancla y desarma el modo', () => {
-      const onDrawingChange = vi.fn()
+      const onToolChange = vi.fn()
       render(
         <CandleChart
           window={chartWindowStub({ candles })}
-          drawing
+          tool="profile"
           onProfilesChange={vi.fn()}
-          onDrawingChange={onDrawingChange}
+          onToolChange={onToolChange}
         />,
       )
 
@@ -505,7 +509,7 @@ describe('CandleChart', () => {
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
       })
 
-      expect(onDrawingChange).toHaveBeenCalledWith(false)
+      expect(onToolChange).toHaveBeenCalledWith(null)
     })
 
     it('al desarmar y re-armar, el primer clic vuelve a anclar (estado limpio)', () => {
@@ -513,7 +517,7 @@ describe('CandleChart', () => {
       const { rerender } = render(
         <CandleChart
           window={chartWindowStub({ candles })}
-          drawing
+          tool="profile"
           onProfilesChange={onProfilesChange}
         />,
       )
@@ -525,7 +529,7 @@ describe('CandleChart', () => {
       rerender(
         <CandleChart
           window={chartWindowStub({ candles })}
-          drawing
+          tool="profile"
           onProfilesChange={onProfilesChange}
         />,
       )
@@ -584,8 +588,8 @@ describe('CandleChart', () => {
     it('el primer clic ancla la esquina y el segundo cierra la caja seleccionada', () => {
       const onBoxesChange = vi.fn()
       const onSelectedBoxChange = vi.fn()
-      const onBoxToolChange = vi.fn()
-      renderChart({ boxTool: true, onBoxesChange, onSelectedBoxChange, onBoxToolChange })
+      const onToolChange = vi.fn()
+      renderChart({ tool: 'box', onBoxesChange, onSelectedBoxChange, onToolChange })
 
       clickChart(1, 100)
       expect(onBoxesChange).not.toHaveBeenCalled()
@@ -604,7 +608,7 @@ describe('CandleChart', () => {
         },
       ])
       expect(onSelectedBoxChange).toHaveBeenCalledTimes(1)
-      expect(onBoxToolChange).toHaveBeenCalledWith(false)
+      expect(onToolChange).toHaveBeenCalledWith(null)
     })
 
     it('el paneo se restaura aunque la librería fusione las opciones en el objeto vivo', () => {
@@ -642,7 +646,7 @@ describe('CandleChart', () => {
           ],
           selectedBoxId: 'box1',
           onBoxesChange: vi.fn(),
-          onBoxToolChange: vi.fn(),
+          onToolChange: vi.fn(),
         })
         stubBoxCoordinates()
 
@@ -661,7 +665,7 @@ describe('CandleChart', () => {
     it('una caja puede cerrarse en el hueco (más allá de la última vela)', () => {
       const onBoxesChange = vi.fn()
       const onSelectedBoxChange = vi.fn()
-      renderChart({ boxTool: true, onBoxesChange, onSelectedBoxChange })
+      renderChart({ tool: 'box', onBoxesChange, onSelectedBoxChange })
       timeScaleMock.coordinateToTime.mockImplementation((x) => (x >= 10 && x <= 30 ? x / 10 : null))
       timeScaleMock.timeToCoordinate.mockImplementation((seconds) => seconds * 10)
 
@@ -675,14 +679,14 @@ describe('CandleChart', () => {
 
     it('arrastrar el tirador derecho cambia el ancho y deja intacta la altura', () => {
       const onBoxesChange = vi.fn()
-      const onBoxToolChange = vi.fn()
+      const onToolChange = vi.fn()
       renderChart({
         boxes: [
           { id: 'box1', from: 1_000, to: 3_000, top: 90, bottom: 60, style: DEFAULT_BOX_STYLE },
         ],
         selectedBoxId: 'box1',
         onBoxesChange,
-        onBoxToolChange,
+        onToolChange,
       })
       stubBoxCoordinates()
 
@@ -697,7 +701,7 @@ describe('CandleChart', () => {
       // D7: el paneo está apagado durante el arrastre y se restaura al soltar.
       expect(chartMock.applyOptions).toHaveBeenCalledWith({ handleScroll: false })
       expect(chartMock.applyOptions).toHaveBeenCalledWith({ handleScroll: true })
-      expect(onBoxToolChange).not.toHaveBeenCalled()
+      expect(onToolChange).not.toHaveBeenCalled()
     })
 
     it('la escala con hueco llega al primitive: una caja fuera de datos se golpea', () => {
@@ -718,7 +722,7 @@ describe('CandleChart', () => {
     it('las cajas nuevas usan el estilo por defecto recibido por props', () => {
       const onBoxesChange = vi.fn()
       const style = { fill: '#ef5350', fillOpacity: 0.5, stroke: '#26a69a', strokeOpacity: 0.25 }
-      renderChart({ boxTool: true, boxStyle: style, onBoxesChange })
+      renderChart({ tool: 'box', boxStyle: style, onBoxesChange })
 
       clickChart(1, 100)
       clickChart(2, 120)
@@ -741,7 +745,7 @@ describe('CandleChart', () => {
     })
 
     it('la caja en curso sigue al puntero como previsualización', () => {
-      renderChart({ boxTool: true, onBoxesChange: vi.fn() })
+      renderChart({ tool: 'box', onBoxesChange: vi.fn() })
       const setDraft = vi.spyOn(boxPrimitive(), 'setDraft')
 
       clickChart(1, 100)
@@ -769,14 +773,14 @@ describe('CandleChart', () => {
     })
 
     it('Escape desarma el modo caja', () => {
-      const onBoxToolChange = vi.fn()
-      renderChart({ boxTool: true, onBoxToolChange })
+      const onToolChange = vi.fn()
+      renderChart({ tool: 'box', onToolChange })
 
       act(() => {
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
       })
 
-      expect(onBoxToolChange).toHaveBeenCalledWith(false)
+      expect(onToolChange).toHaveBeenCalledWith(null)
     })
 
     it('Escape deselecciona cuando no hay modo armado', () => {

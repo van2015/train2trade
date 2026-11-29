@@ -12,6 +12,7 @@ import {
   type BoxStyle,
   type ChartBox,
 } from '@/components/utils/boxDrawing'
+import type { DrawingTool } from '@/components/utils/drawingTool'
 import { syncProfileSequence } from '@/components/utils/profileDrawing'
 import type { StoredChartUi } from '@/components/utils/chartUiStorage'
 import { describeError } from '@/domain/errors'
@@ -55,14 +56,12 @@ export interface MarketDataSlice {
   profiles: readonly VolumeProfileSpec[]
   /** Ajustes globales del FRVP (filas, modo, value area, estilo). */
   profileSettings: VolumeProfileSettings
-  /** Modo "añadir rango" armado desde el panel. */
-  drawing: boolean
+  /** Herramienta de dibujo armada en la toolbar (D6). */
+  tool: DrawingTool | null
   /** Cajas dibujadas sobre el chart (estilo TV; en memoria, pestaña Gráfico). */
   boxes: readonly ChartBox[]
   /** Estilo por defecto de las cajas nuevas (cada caja ya colocada lleva el suyo). */
   boxStyle: BoxStyle
-  /** Modo "añadir caja" armado desde el panel. */
-  boxTool: boolean
   /** Caja seleccionada: para mostrar su estilo y poder borrarla. */
   selectedBoxId: string | null
   /** Perfil seleccionado: para resaltarlo y poder borrarlo desde el gráfico. */
@@ -76,10 +75,9 @@ export interface MarketDataSlice {
   onSettingsChange: (settings: IndicatorSettings) => void
   onProfilesChange: (profiles: VolumeProfileSpec[]) => void
   onProfileSettingsChange: (settings: VolumeProfileSettings) => void
-  onDrawingChange: (drawing: boolean) => void
+  onToolChange: (tool: DrawingTool | null) => void
   onBoxesChange: (boxes: ChartBox[]) => void
   onBoxStyleChange: (style: BoxStyle) => void
-  onBoxToolChange: (armed: boolean) => void
   onSelectedBoxChange: (id: string | null) => void
   onSelectedProfileChange: (id: string | null) => void
   onFetch: (range: TimeRange | undefined) => Promise<void>
@@ -127,8 +125,7 @@ export function useMarketData({
   const [profileSettings, setProfileSettings] = useState<VolumeProfileSettings>(
     () => initial?.profileSettings ?? DEFAULT_VOLUME_PROFILE_SETTINGS,
   )
-  const [drawing, setDrawing] = useState(false)
-  const [boxTool, setBoxTool] = useState(false)
+  const [tool, setTool] = useState<DrawingTool | null>(null)
   const [boxes, setBoxes] = useState<readonly ChartBox[]>(() => initial?.boxes ?? [])
   const [boxStyle, setBoxStyle] = useState<BoxStyle>(() => initial?.boxStyle ?? DEFAULT_BOX_STYLE)
   const [selectedBoxId, setSelectedBoxId] = useState<string | null>(null)
@@ -213,21 +210,14 @@ export function useMarketData({
   )
 
   /**
-   * Armar un modo de dibujo desarma el otro y deselecciona: solo puede haber un
-   * clic activo en el chart (el modo armado tiene prioridad sobre la selección).
+   * Arma/desarma la herramienta (D6): solo puede haber una activa y **armar
+   * deselecciona** — el modo armado tiene prioridad sobre la selección.
    */
-  const onDrawingChange = (armed: boolean) => {
-    setDrawing(armed)
-    if (!armed) return
-    setBoxTool(false)
+  const onToolChange = (next: DrawingTool | null) => {
+    setTool(next)
+    if (next === null) return
     setSelectedBoxId(null)
-  }
-
-  const onBoxToolChange = (armed: boolean) => {
-    setBoxTool(armed)
-    if (!armed) return
-    setDrawing(false)
-    setSelectedBoxId(null)
+    setSelectedProfileId(null)
   }
 
   /** Si la lista nueva ya no contiene la caja seleccionada, queda deseleccionada. */
@@ -266,10 +256,9 @@ export function useMarketData({
     settings,
     profiles,
     profileSettings,
-    drawing,
+    tool,
     boxes,
     boxStyle,
-    boxTool,
     selectedBoxId,
     selectedProfileId,
     busy,
@@ -280,10 +269,9 @@ export function useMarketData({
     onSettingsChange: setSettings,
     onProfilesChange,
     onProfileSettingsChange: setProfileSettings,
-    onDrawingChange,
+    onToolChange,
     onBoxesChange,
     onBoxStyleChange: setBoxStyle,
-    onBoxToolChange,
     onSelectedBoxChange,
     onSelectedProfileChange,
     onFetch,

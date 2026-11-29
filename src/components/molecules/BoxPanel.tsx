@@ -7,12 +7,9 @@ export interface BoxPanelProps {
   boxes: readonly ChartBox[]
   /** Estilo por defecto de las cajas nuevas (si no hay seleccionada). */
   boxStyle: BoxStyle
-  /** Modo "añadir caja" armado. */
-  boxTool: boolean
   selectedBoxId: string | null
   onBoxesChange?: (boxes: ChartBox[]) => void
   onBoxStyleChange?: (style: BoxStyle) => void
-  onBoxToolChange?: (armed: boolean) => void
   onSelectedBoxChange?: (id: string | null) => void
 }
 
@@ -25,11 +22,9 @@ function percent(opacity: number): string {
 export function BoxPanel({
   boxes,
   boxStyle,
-  boxTool,
   selectedBoxId,
   onBoxesChange,
   onBoxStyleChange,
-  onBoxToolChange,
   onSelectedBoxChange,
 }: BoxPanelProps) {
   const selectedBox = boxes.find((box) => box.id === selectedBoxId) ?? null
@@ -52,16 +47,7 @@ export function BoxPanel({
     <div className="box-panel" aria-label="Cajas">
       <div className="indicator-row">
         <span className="indicator-row__name">Cajas</span>
-        <Button variant="ghost" onClick={() => onBoxToolChange?.(!boxTool)}>
-          {boxTool ? 'Cancelar' : 'Añadir caja'}
-        </Button>
       </div>
-
-      {boxTool && (
-        <Hint>
-          Haz clic en el gráfico para fijar una esquina y otro para cerrar la caja (Esc cancela).
-        </Hint>
-      )}
 
       {boxes.length === 0 ? (
         <Hint>Sin cajas dibujadas.</Hint>

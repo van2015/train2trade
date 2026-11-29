@@ -813,7 +813,7 @@ describe('App', () => {
       seedCandles()
       renderApp()
 
-      fireEvent.click(screen.getByRole('button', { name: 'Añadir rango' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Rango FRVP' }))
 
       // Primer clic ancla (vela 0) y segundo cierra (vela 1): rango en ms UTC.
       clickChart(1_700_000_000)
@@ -823,7 +823,10 @@ describe('App', () => {
         '2023-11-14 22:13 → 2023-11-14 23:13',
       )
       // El modo queda desarmado tras cerrar el rango.
-      expect(screen.getByRole('button', { name: 'Añadir rango' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Rango FRVP' })).toHaveAttribute(
+        'aria-pressed',
+        'false',
+      )
 
       fireEvent.click(screen.getByRole('button', { name: 'Borrar rango' }))
       expect(screen.queryByTestId('profile-list')).not.toBeInTheDocument()
@@ -835,7 +838,7 @@ describe('App', () => {
       renderApp()
 
       // Se dibuja un rango entre las velas 0 y 1 (dos clics con el modo armado).
-      fireEvent.click(screen.getByRole('button', { name: 'Añadir rango' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Rango FRVP' }))
       clickChart(1_700_000_000)
       clickChart(1_700_003_600)
       expect(screen.getByTestId('profile-list')).toBeInTheDocument()
@@ -904,13 +907,13 @@ describe('App', () => {
       // El precio del clic sale de `series.coordinateToPrice(y)`; el mock da `null` por defecto.
       seriesMock.created[0]?.coordinateToPrice.mockImplementation((y) => 300 - y)
 
-      fireEvent.click(screen.getByRole('button', { name: 'Añadir caja' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Caja' }))
       clickChart(1_700_000_000)
       clickChart(1_700_003_600)
 
       expect(screen.getByTestId('box-list')).toHaveTextContent('Caja 1')
       // El modo queda desarmado y la caja nueva, seleccionada.
-      expect(screen.getByRole('button', { name: 'Añadir caja' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Caja' })).toHaveAttribute('aria-pressed', 'false')
       expect(screen.getByText('Estilo de la caja seleccionada')).toBeInTheDocument()
 
       fireEvent.click(screen.getByRole('button', { name: 'Borrar caja 1' }))
@@ -929,7 +932,7 @@ describe('App', () => {
       seriesMock.created[0]?.priceToCoordinate.mockImplementation((price) => 300 - price)
 
       // Caja entre las velas 0 y 1 (con el canal identidad, la x son segundos).
-      fireEvent.click(screen.getByRole('button', { name: 'Añadir caja' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Caja' }))
       clickChart(1_700_000_000)
       clickChart(1_700_003_600)
 

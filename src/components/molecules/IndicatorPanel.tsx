@@ -15,24 +15,18 @@ export interface IndicatorPanelProps {
   /** Perfiles FRVP dibujados (sección nueva; ausente → solo los 4 indicadores). */
   profiles?: readonly VolumeProfileSpec[]
   profileSettings?: VolumeProfileSettings
-  /** Modo "añadir rango" armado. */
-  drawing?: boolean
   onProfilesChange?: (profiles: VolumeProfileSpec[]) => void
   onProfileSettingsChange?: (settings: VolumeProfileSettings) => void
-  onDrawingChange?: (drawing: boolean) => void
   /** Cajas dibujadas sobre el chart. */
   boxes?: readonly ChartBox[]
   /** Estilo por defecto de las cajas nuevas. */
   boxStyle?: BoxStyle
-  /** Modo "añadir caja" armado. */
-  boxTool?: boolean
   /** Caja seleccionada: sus controles de estilo mandan sobre ella. */
   selectedBoxId?: string | null
   /** Perfil seleccionado en el gráfico (se resalta en la lista). */
   selectedProfileId?: string | null
   onBoxesChange?: (boxes: ChartBox[]) => void
   onBoxStyleChange?: (style: BoxStyle) => void
-  onBoxToolChange?: (armed: boolean) => void
   onSelectedBoxChange?: (id: string | null) => void
 }
 
@@ -64,18 +58,14 @@ export function IndicatorPanel({
   onChange,
   profiles = [],
   profileSettings = DEFAULT_VOLUME_PROFILE_SETTINGS,
-  drawing = false,
   boxes = [],
   boxStyle = DEFAULT_BOX_STYLE,
-  boxTool = false,
   selectedBoxId = null,
   selectedProfileId = null,
   onProfilesChange,
   onProfileSettingsChange,
-  onDrawingChange,
   onBoxesChange,
   onBoxStyleChange,
-  onBoxToolChange,
   onSelectedBoxChange,
 }: IndicatorPanelProps) {
   const update = (key: keyof IndicatorSettings, patch: Partial<IndicatorToggle>) => {
@@ -120,20 +110,16 @@ export function IndicatorPanel({
         profiles={profiles}
         selectedProfileId={selectedProfileId}
         settings={profileSettings}
-        drawing={drawing}
         onProfilesChange={onProfilesChange}
         onSettingsChange={onProfileSettingsChange}
-        onDrawingChange={onDrawingChange}
       />
 
       <BoxPanel
         boxes={boxes}
         boxStyle={boxStyle}
-        boxTool={boxTool}
         selectedBoxId={selectedBoxId}
         onBoxesChange={onBoxesChange}
         onBoxStyleChange={onBoxStyleChange}
-        onBoxToolChange={onBoxToolChange}
         onSelectedBoxChange={onSelectedBoxChange}
       />
     </section>

@@ -3,6 +3,7 @@ import type { Candle } from '@/domain/candles/candle'
 import type { ChartPointerHandlers } from '@/components/utils/chartPointer'
 import { toChartTime } from '@/components/utils/chartData'
 import type { GapScale } from '@/components/utils/chartTimeScale'
+import type { DrawingTool } from '@/components/utils/drawingTool'
 import { boxHandleAt, resizeBox } from '@/components/utils/boxDrawing'
 import {
   boxGeometry,
@@ -27,15 +28,14 @@ import { VolumeProfilePrimitive } from '@/components/utils/volumeProfilePrimitiv
 /** Props que los handlers leen en cada evento: se refrescan en cada render. */
 export interface DrawPointerProps {
   profiles: readonly VolumeProfileSpec[]
-  drawing: boolean
+  /** Herramienta armada (D6): `null` ⇒ solo seleccionar/redimensionar. */
+  tool: DrawingTool | null
+  onToolChange?: (tool: DrawingTool | null) => void
   onProfilesChange?: (profiles: VolumeProfileSpec[]) => void
-  onDrawingChange?: (drawing: boolean) => void
   boxes: readonly ChartBox[]
   boxStyle: BoxStyle
-  boxTool: boolean
   selectedBoxId?: string | null
   onBoxesChange?: (boxes: ChartBox[]) => void
-  onBoxToolChange?: (armed: boolean) => void
   onSelectedBoxChange?: (id: string | null) => void
   selectedProfileId?: string | null
   onSelectedProfileChange?: (id: string | null) => void
@@ -99,7 +99,7 @@ export function createDrawPointerHandlers(ctx: DrawPointerContext): ChartPointer
 
       const state = ctx.drawingStateRef.current
       const props = ctx.propsRef.current
-      if (!props.drawing || state.phase !== 'anchored') {
+      if (props.tool !== 'profile' || state.phase !== 'anchored') {
         profilePrimitive.setDraft(null)
       } else {
         const snapped = snapToCandle(ctx.candlesRef.current, point.time * 1000)
@@ -108,7 +108,7 @@ export function createDrawPointerHandlers(ctx: DrawPointerContext): ChartPointer
 
       const boxState = ctx.boxStateRef.current
       const price = ctx.scale.yToPrice(point.y)
-      if (!props.boxTool || boxState.phase !== 'anchored' || price === null) {
+      if (props.tool !== 'box' || boxState.phase !== 'anchored' || price === null) {
         boxPrimitive.setDraft(null)
         return
       }
@@ -121,7 +121,7 @@ export function createDrawPointerHandlers(ctx: DrawPointerContext): ChartPointer
     onSelect: (point) => {
       const props = ctx.propsRef.current
 
-      if (props.drawing) {
+      if (props.tool === 'profile') {
         const snapped = snapToCandle(ctx.candlesRef.current, point.time * 1000)
         if (snapped === null) return
 
@@ -131,12 +131,12 @@ export function createDrawPointerHandlers(ctx: DrawPointerContext): ChartPointer
 
         const { from, to } = outcome.committed
         props.onProfilesChange?.([...props.profiles, { id: nextProfileId(), from, to }])
-        props.onDrawingChange?.(false)
+        props.onToolChange?.(null)
         profilePrimitive.setDraft(null)
         return
       }
 
-      if (props.boxTool) {
+      if (props.tool === 'box') {
         const price = ctx.scale.yToPrice(point.y)
         if (price === null) return
 
@@ -152,7 +152,7 @@ export function createDrawPointerHandlers(ctx: DrawPointerContext): ChartPointer
         const box: ChartBox = { id: nextBoxId(), ...committed, style: props.boxStyle }
         props.onBoxesChange?.([...props.boxes, box])
         props.onSelectedBoxChange?.(box.id)
-        props.onBoxToolChange?.(false)
+        props.onToolChange?.(null)
         boxPrimitive.setDraft(null)
         return
       }
@@ -173,7 +173,7 @@ export function createDrawPointerHandlers(ctx: DrawPointerContext): ChartPointer
     grabAt: (point) => {
       const props = ctx.propsRef.current
       // Los modos armados crean dibujos nuevos: primero eso, nunca redimensionar.
-      if (props.drawing || props.boxTool) return null
+      if (props.tool !== null) return null
 
       // Perfil seleccionado: sus tiradores son los extremos del rango.
       const profileId = props.selectedProfileId

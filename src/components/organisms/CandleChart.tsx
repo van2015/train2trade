@@ -16,6 +16,8 @@ import { bindChartPointer } from '@/components/utils/chartPointer'
 import { createCandleChart } from '@/components/utils/chartSetup'
 import { createDrawPointerHandlers, type DrawPointerProps } from '@/components/utils/drawPointer'
 import { createGapScale } from '@/components/utils/chartTimeScale'
+import { DrawingToolbar } from '@/components/molecules/DrawingToolbar'
+import type { DrawingTool } from '@/components/utils/drawingTool'
 import {
   buildProfileRender,
   DEFAULT_VOLUME_PROFILE_SETTINGS,
@@ -40,52 +42,41 @@ export interface CandleChartProps {
   profiles?: readonly VolumeProfileSpec[]
   /** Ajustes globales del perfil (filas, modo, value area, estilo). */
   profileSettings?: VolumeProfileSettings
-  /** Modo "añadir rango" armado por el panel de indicadores. */
-  drawing?: boolean
+  /** Herramienta de dibujo armada en la toolbar (D6) + su callback. */
+  tool?: DrawingTool | null
+  onToolChange?: (tool: DrawingTool | null) => void
   /** Al cerrar un rango (o cancelar) devuelve la lista completa de perfiles. */
   onProfilesChange?: (profiles: VolumeProfileSpec[]) => void
-  /** Al completar/cancelar el dibujo, con `false` (desarma el modo). */
-  onDrawingChange?: (drawing: boolean) => void
   /** Cajas dibujadas sobre el chart (se pintan en la capa superior). */
   boxes?: readonly ChartBox[]
   /** Estilo de las cajas nuevas (el de cada caja ya colocada lo lleva ella). */
   boxStyle?: BoxStyle
-  /** Modo "añadir caja" armado por el panel de indicadores. */
-  boxTool?: boolean
   /** Caja seleccionada: se marca con un marco de acento. */
   selectedBoxId?: string | null
   /** Perfil seleccionado: muestra sus tiradores de extremo. */
   selectedProfileId?: string | null
   /** Al cerrar una caja (o borrarla desde el panel o con Supr) lista completa. */
   onBoxesChange?: (boxes: ChartBox[]) => void
-  /** Al armar/desarmar el modo caja, con `false` al cerrar una caja. */
-  onBoxToolChange?: (armed: boolean) => void
   /** Clic sobre una caja (su id) o sobre el fondo (`null`). */
   onSelectedBoxChange?: (id: string | null) => void
   /** Clic sobre un perfil (su id) o sobre el fondo (`null`); exclusivo con cajas. */
   onSelectedProfileChange?: (id: string | null) => void
 }
 
-interface DisarmToolConfig<S> {
+interface DisarmToolConfig {
   armed: boolean
-  stateRef: { current: S }
-  idle: S
-  clearDraft: () => void
+  /** Resetea la máquina de la herramienta (y su draft) al desarmar. */
+  disarm: () => void
   /** Con Escape: desactiva el modo en el padre. */
   notifyOff?: () => void
 }
 
 /**
- * Desarma una herramienta al soltar su prop o con Escape: resetea su máquina
- * de dibujo y limpia su draft (con Escape avisa al padre). Los callbacks solo
- * leen refs, así que los effects dependen de `armed` y de nada más.
+ * Desarma la herramienta al soltar su prop o con Escape (D6: una sola a la
+ * vez). Los callbacks solo leen refs, así que los effects dependen de `armed` y
+ * de nada más.
  */
-function useDisarmTool<S>({ armed, stateRef, idle, clearDraft, notifyOff }: DisarmToolConfig<S>) {
-  const disarm = () => {
-    stateRef.current = idle
-    clearDraft()
-  }
-
+function useDisarmTool({ armed, disarm, notifyOff }: DisarmToolConfig) {
   useEffect(() => {
     if (!armed) disarm()
   }, [armed])
@@ -113,16 +104,14 @@ export function CandleChart({
   window: store,
   profiles = [],
   profileSettings = DEFAULT_VOLUME_PROFILE_SETTINGS,
-  drawing = false,
+  tool = null,
   boxes = [],
   boxStyle = DEFAULT_BOX_STYLE,
-  boxTool = false,
   selectedBoxId = null,
   selectedProfileId = null,
   onProfilesChange,
-  onDrawingChange,
+  onToolChange,
   onBoxesChange,
-  onBoxToolChange,
   onSelectedBoxChange,
   onSelectedProfileChange,
 }: CandleChartProps) {
@@ -148,15 +137,13 @@ export function CandleChart({
   /** Props que leen los handlers del puntero (se registran al montar). */
   const drawProps: DrawPointerProps = {
     profiles,
-    drawing,
+    tool,
+    onToolChange,
     onProfilesChange,
-    onDrawingChange,
     boxes,
     boxStyle,
-    boxTool,
     selectedBoxId,
     onBoxesChange,
-    onBoxToolChange,
     onSelectedBoxChange,
     selectedProfileId,
     onSelectedProfileChange,
@@ -195,19 +182,16 @@ export function CandleChart({
   }, [selectedProfileId])
 
   useDisarmTool({
-    armed: drawing,
-    stateRef: drawingStateRef,
-    idle: { phase: 'idle' },
-    clearDraft: () => profilePrimitiveRef.current?.setDraft(null),
-    notifyOff: () => drawPropsRef.current.onDrawingChange?.(false),
-  })
-
-  useDisarmTool({
-    armed: boxTool,
-    stateRef: boxStateRef,
-    idle: { phase: 'idle' },
-    clearDraft: () => boxPrimitiveRef.current?.setDraft(null),
-    notifyOff: () => drawPropsRef.current.onBoxToolChange?.(false),
+    armed: tool !== null,
+    // Se resetean las dos máquinas: al correr este effect el `tool` de este
+    // render ya es `null`, así que no se puede saber cuál estaba armada.
+    disarm: () => {
+      drawingStateRef.current = { phase: 'idle' }
+      profilePrimitiveRef.current?.setDraft(null)
+      boxStateRef.current = { phase: 'idle' }
+      boxPrimitiveRef.current?.setDraft(null)
+    },
+    notifyOff: () => drawPropsRef.current.onToolChange?.(null),
   })
 
   /**
@@ -222,7 +206,7 @@ export function CandleChart({
 
       const props = drawPropsRef.current
       if (event.key === 'Escape') {
-        if (props.drawing || props.boxTool) return
+        if (props.tool !== null) return
         if (props.selectedBoxId !== null) {
           props.onSelectedBoxChange?.(null)
           return
@@ -384,6 +368,7 @@ export function CandleChart({
   return (
     <div className="candle-chart">
       <div className="candle-chart__canvas" ref={containerRef} />
+      <DrawingToolbar tool={tool} onToolChange={onToolChange} />
       {legend !== null && (
         <div className="candle-chart__legend" data-testid="chart-legend">
           <span className="candle-chart__legend-time">{formatChartTime(legend.time)}</span>

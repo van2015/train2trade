@@ -1022,3 +1022,40 @@ input[aria-invalid='true'] {
   border: 1px solid var(--border, rgba(128, 128, 128, 0.4));
   font-weight: 400;
 }
+
+/* Toolbar de dibujo flotante sobre el chart (plan position-boxes, D1/D12). */
+.chart-toolbar {
+  position: absolute;
+  left: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: stretch;
+  padding: 6px;
+  background: rgba(13, 17, 23, 0.85);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.chart-toolbar__button {
+  width: 56px;
+  padding: 6px 4px;
+  font-size: 12px;
+  text-align: center;
+}
+
+.chart-toolbar__button[aria-pressed='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.chart-toolbar__hint {
+  margin: 2px 0 0;
+  max-width: 72px;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.3;
+}

@@ -15,11 +15,8 @@ export interface ProfileSettingsPanelProps {
   /** Perfil seleccionado en el gráfico (se resalta en la lista). */
   selectedProfileId?: string | null
   settings: VolumeProfileSettings
-  /** Modo "añadir rango" armado. */
-  drawing: boolean
   onProfilesChange?: (profiles: VolumeProfileSpec[]) => void
   onSettingsChange?: (settings: VolumeProfileSettings) => void
-  onDrawingChange?: (drawing: boolean) => void
 }
 
 /** Sección Fixed Range VP: rangos dibujados + ajustes del perfil. */
@@ -27,10 +24,8 @@ export function ProfileSettingsPanel({
   profiles,
   selectedProfileId = null,
   settings,
-  drawing,
   onProfilesChange,
   onSettingsChange,
-  onDrawingChange,
 }: ProfileSettingsPanelProps) {
   const update = (patch: Partial<VolumeProfileSettings>) => {
     onSettingsChange?.({ ...settings, ...patch })
@@ -40,16 +35,7 @@ export function ProfileSettingsPanel({
     <div className="profile-panel" aria-label="Fixed Range Volume Profile">
       <div className="indicator-row">
         <span className="indicator-row__name">Fixed Range VP</span>
-        <Button variant="ghost" onClick={() => onDrawingChange?.(!drawing)}>
-          {drawing ? 'Cancelar' : 'Añadir rango'}
-        </Button>
       </div>
-
-      {drawing && (
-        <Hint>
-          Haz clic en el gráfico para fijar el inicio y otro para cerrar el rango (Esc cancela).
-        </Hint>
-      )}
 
       {profiles.length === 0 ? (
         <Hint>Sin rangos dibujados.</Hint>
