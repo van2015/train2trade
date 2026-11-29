@@ -10,6 +10,10 @@ import { CandleRepository } from '@/storage/candleRepository'
 import { ExperimentRepository } from '@/storage/experimentRepository'
 import { StrategyRepository } from '@/storage/strategyRepository'
 import type { StrategySpec } from '@/domain/strategies/spec'
+import { DEFAULT_INDICATOR_SETTINGS } from '@/components/utils/chartData'
+import { DEFAULT_VOLUME_PROFILE_SETTINGS } from '@/components/utils/volumeProfileData'
+import { DEFAULT_BOX_STYLE } from '@/components/utils/boxDrawing'
+import { BoxDrawingPrimitive } from '@/components/utils/boxPrimitive'
 import { jsonResponse, kline } from '../../support/api'
 import { MemoryStorage } from '../../support/memoryStorage'
 import { smaCrossSpec } from '../../support/specs'
@@ -859,6 +863,38 @@ describe('App', () => {
         'is-selected',
       )
     })
+
+    it('un perfil con el fin en el hueco persiste y vuelve a pintarse', () => {
+      seedCandles()
+      uiStorage.setItem(
+        'ui:chart-state',
+        JSON.stringify({
+          v: 1,
+          instrument: 'BTC/USDT',
+          timeframe: '1h',
+          view: 'chart',
+          indicators: DEFAULT_INDICATOR_SETTINGS,
+          profiles: [{ id: 'vp9', from: 1_700_000_000_000, to: 1_700_036_000_000 }],
+          profileSettings: DEFAULT_VOLUME_PROFILE_SETTINGS,
+          boxes: [],
+          boxStyle: DEFAULT_BOX_STYLE,
+          ranges: {},
+          rangePair: 'BTC/USDT:1h',
+        }),
+      )
+
+      renderApp()
+
+      // La lista conserva el rango escrito (10 h más allá de la última vela)…
+      expect(screen.getByTestId('profile-list')).toHaveTextContent(
+        '2023-11-14 22:13 → 2023-11-15 08:13',
+      )
+      // …y el primitive lo recibe: vuelve a tener contenido que pintar.
+      const primitive = seriesMock.created[0]?.attachPrimitive.mock.calls[0]?.[0] as {
+        paneViews(): { renderer(): unknown }[]
+      }
+      expect(primitive.paneViews()[0]?.renderer()).not.toBeNull()
+    })
   })
 
   describe('Cajas dibujables', () => {
@@ -880,6 +916,41 @@ describe('App', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Borrar caja 1' }))
       expect(screen.queryByTestId('box-list')).not.toBeInTheDocument()
       expect(screen.getByText('Sin cajas dibujadas.')).toBeInTheDocument()
+    })
+
+    it('la geometría redimensionada sobrevive a una recarga', () => {
+      seedCandles()
+      const first = renderApp()
+      seriesMock.created[0]?.coordinateToPrice.mockImplementation((y) => 300 - y)
+      // El canal trabaja en segundos: una vela = 3 600 s = 60 px (los dos sentidos).
+      timeScaleMock.timeToCoordinate.mockImplementation(
+        (seconds) => ((seconds - 1_700_000_000) / 3_600) * 60,
+      )
+      seriesMock.created[0]?.priceToCoordinate.mockImplementation((price) => 300 - price)
+
+      // Caja entre las velas 0 y 1 (con el canal identidad, la x son segundos).
+      fireEvent.click(screen.getByRole('button', { name: 'Añadir caja' }))
+      clickChart(1_700_000_000)
+      clickChart(1_700_003_600)
+
+      // Arrastra el tirador derecho (x = borde derecho = 60 px) hasta la vela 2.
+      const container = document.querySelector('.candle-chart__canvas')
+      expect(container).not.toBeNull()
+      fireEvent.pointerDown(container as Element, { clientX: 60, clientY: 100 })
+      fireEvent.pointerMove(container as Element, { clientX: 1_700_007_200, clientY: 100 })
+      fireEvent.pointerUp(window, { clientX: 1_700_007_200, clientY: 100 })
+
+      first.unmount()
+      const setBoxes = vi.spyOn(BoxDrawingPrimitive.prototype, 'setBoxes')
+      try {
+        renderApp()
+
+        expect(setBoxes).toHaveBeenCalledWith([
+          expect.objectContaining({ from: 1_700_000_000_000, to: 1_700_007_200_000 }),
+        ])
+      } finally {
+        setBoxes.mockRestore()
+      }
     })
   })
 })

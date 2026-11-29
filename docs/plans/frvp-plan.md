@@ -261,8 +261,9 @@ onSelect }) → cleanup` — con **eventos nativos**: `pointerdown`/`pointermove
     lo implementa (si no, `fireEvent` perdería `clientX`).
 - Activación desde `IndicatorPanel` (sección nueva **Fixed Range Volume Profile**):
   - botón **Añadir rango** (arma el modo; al cerrar el rango se desarma solo),
-  - **lista de perfiles** añadidos con botón ✕ (borrado; en TV se borra seleccionando el dibujo —
-    aquí, desde el panel, mucho más simple),
+  - **lista de perfiles** añadidos con botón ✕ (borrado; en TV se borra seleccionando el dibujo).
+    **2026-11-28:** el perfil ya se **selecciona desde el gráfico** (clic → tiradores de extremos,
+    `Supr` lo borra) — ver [`drawings-resize-plan.md`](./drawings-resize-plan.md),
   - controles de los ajustes globales (filas, modo, %VA, width, placement, POC/VAH/VAL/box).
 
 ## 3. Alternativas descartadas
@@ -340,7 +341,8 @@ y +1 en `App`).
 - **Values** (números en cada fila), **Developing POC / Developing VA**, **Extend right**.
 - Layout **Ticks Per Row** (requiere tick size del símbolo, §2.5).
 - Datos de timeframe inferior para el reparto de volumen (decisión del usuario, §0).
-- Persistencia de perfiles/ajustes en `localStorage` (hoy tampoco se persisten los ajustes de
+- Persistencia de perfiles/ajustes en `localStorage` (**resuelta el 2026-11-28**:
+  [`chart-persistence-plan.md`](./chart-persistence-plan.md); lo mismo para los ajustes de
   indicadores).
 - FRVP dentro del preview de estrategia (`strategyPreview`).
 - Uso del perfil en reglas/estrategias (fuera del contrato `Indicator`, §2.1).

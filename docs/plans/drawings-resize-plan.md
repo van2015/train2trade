@@ -1,6 +1,6 @@
 # Plan: redimensionado de dibujos y anclaje en el hueco del chart
 
-> **Estado: propuesto (2026-11-28).**
+> **Estado: implementado (2026-11-28).** — T1…T7 completados con TDD.
 > **Objetivo:** (a) **redimensionar** dibujos ya colocados — cajas por ancho y altura, volume
 > profile por inicio y fin del rango — y (b) que el **puntero de dibujo pueda salirse de los
 > datos** (el hueco a la derecha de la última vela / a la izquierda de la primera), donde hoy el
@@ -267,6 +267,34 @@ feat: resize boxes and volume profiles with drag handles
 feat: select volume profile by click on the chart
 ```
 
-## Notas de implementación
+## Notas de implementación (2026-11-28)
 
-_(se completa al terminar: deltas reales vs. contratos propuestos, con fecha)_
+**T1…T7 completados** (rojo → verde por tarea): **1449 tests, 99 ficheros**, `typecheck`,
+`format:check`, `imports:check` y `docs:check` en verde. Deltas reales frente a los contratos
+propuestos:
+
+- **T1**: la firma quedó `createGapScale(channels, getCandles)` — el plan escribía un array; el
+  **accesor** es necesario porque la instancia es estable (se registra una vez) y debe leer las
+  velas frescas. La «duración nominal de vela» se implementa como la **delta más frecuente** de la
+  serie (empate → la más fina), cacheada por identidad del array.
+- **T2**: el contrato del puntero sigue en **segundos** (convención del chart y de
+  `candlesBySecondRef`); la escala trabaja en ms y `timeAt` convierte de vuelta con `toChartTime`.
+- **T4**: la trampa **R6** se resolvió con `pointerup`/`pointercancel` en `window` en lugar de
+  `setPointerCapture` — el arrastre sobrevive a salir del contenedor sin depender de la semántica
+  de captura en jsdom.
+- **T5**: `chart` **volvió** a `DrawPointerContext` (en T2 lo había quitado): hace falta para
+  apagar y restaurar `handleScroll` (D7). El test de pintado existente pasó de `strokeRect === 2` a
+  `10` (contorno + marco + 8 tiradores): fijaba «selección = solo marco».
+- **T6**: la **exclusividad** de selección vive en `useMarketData`, no en el gráfico (el gráfico
+  solo reporta el golpe); el test del clic se renombró en consecuencia.
+- **T6 → bug real detectado al probar la UI**: `MainArea` y `ChartView` no reenviaban
+  `selectedProfileId` / `onSelectedProfileChange`, así que en la app el perfil no se seleccionaba y
+  no aparecían sus tiradores — los tests de T6 renderizaban `CandleChart` directo y no lo pillaban.
+  Se corrigió el hilo y se añadió un **E2E a nivel `App`** (dibujar → clic → seleccionar →
+  resaltado en la lista). De paso: un error de unidades en el mock de ese test (segundos ÷ 3 600 000
+  en vez de ÷ 3 600) dejaba el rectángulo del perfil en 0,06 px.
+- **T7**: los dos E2E de persistencia — caja redimensionada → `unmount` → remontar ⇒ geometría
+  conservada (spy en `BoxDrawingPrimitive.prototype.setBoxes`), y perfil con `to` en el hueco dentro
+  del blob ⇒ se restaura y el primitive vuelve a tener contenido.
+- **Mock**: `chartMock` gana `options()` / `applyOptions()` (espejo de `IChartApi`; el mock está
+  documentado como superset de lo que la app necesita).

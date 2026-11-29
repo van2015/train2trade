@@ -9,7 +9,8 @@
 >
 > 1. **Entrada = dos clics** (primer clic ancla una esquina, segundo cierra la opuesta); sin snap
 >    manual — `coordinateToTime` ya devuelve el tiempo de la vela bajo el puntero.
-> 2. **v1 = seleccionar, cambiar estilo y borrar.** Sin mover ni redimensionar (queda en §6).
+> 2. **v1 = seleccionar, cambiar estilo y borrar.** Sin mover (sigue pendiente); el
+>    **redimensionado** se resolvió el 2026-11-28 en [`drawings-resize-plan.md`](./drawings-resize-plan.md).
 > 3. **Estilo por caja**, ajustable al seleccionarla; hay además un estilo **por defecto** para
 >    las cajas nuevas (mismos controles, aplicados cuando no hay selección).
 > 4. **En memoria** (como los perfiles FRVP): se pierden al recargar la app.
@@ -24,8 +25,9 @@
 | Cursor de mano sobre el dibujo                        | `hitTest` del primitive devuelve `cursorStyle: 'pointer'`                                         |
 | Capa por encima del resto                             | `zOrder() → 'top'` (encima de series y líneas; el FRVP va en `'normal'`)                          |
 
-Fuera de alcance v1: mover, redimensionar, otras formas (línea/flecha/canonical), plantillas,
-guardado en `localStorage`.
+Fuera de alcance v1: mover, otras formas (línea/flecha/canonical) y plantillas. **Resueltos el
+2026-11-28**: redimensionar (8 tiradores, [`drawings-resize-plan.md`](./drawings-resize-plan.md)) y
+guardado en `localStorage` ([`chart-persistence-plan.md`](./chart-persistence-plan.md)).
 
 ## 2. Diseño
 

@@ -4,8 +4,8 @@
 > (arquitectura y fases) y [`refactors-no-realizados.md`](./refactors-no-realizados.md) (refactors aplazados).
 >
 > Última actualización: 2026-11-28 — `pnpm test && pnpm typecheck && pnpm format:check &&
-pnpm imports:check` en verde (**1394 tests**, 98 archivos; **+35** del plan de persistencia del
-> gráfico de análisis). `pnpm build` compila sin errores.
+pnpm imports:check` en verde (**1449 tests**, 99 archivos; **+55** del plan de redimensionado de
+> dibujos y anclaje en el hueco). `pnpm build` compila sin errores.
 
 ## Qué hay
 
@@ -41,6 +41,13 @@ rango de las tres ventanas, cajas con su estilo, perfiles y ajustes FRVP, instru
 pestaña activa se guardan en **un único blob `ui:chart-state`** (≈2 KB, tolerante a fallos: forma
 desconocida ⇒ defaults) y se restauran al arranque (ver
 [`plans/chart-persistence-plan.md`](./plans/chart-persistence-plan.md)).
+
+Y el **redimensionado de dibujos y el anclaje en el hueco** (2026-11-28): las cajas se
+redimensionan arrastrando sus 8 tiradores (4 bordes + 4 esquinas), los perfiles se **seleccionan
+con un clic en el gráfico** y se redimensionan por sus extremos, y el puntero de dibujo puede
+situarse **más allá de los datos** (el hueco). La escala `GapScale` es la única conversión
+tiempo/precio ↔ px, compartida por el pintado, el hit test y el puntero (ver
+[`plans/drawings-resize-plan.md`](./plans/drawings-resize-plan.md)).
 
 ## Estructura de componentes (Atomic Design, 2026-11-18)
 
@@ -445,8 +452,10 @@ Plan detallado: [`plans/frvp-plan.md`](./plans/frvp-plan.md) — T1…T6 con TDD
 usuario: **dibujable en el gráfico** (dos clics, estilo herramienta de dibujo de TradingView),
 **volumen por vela repartido uniformemente en su `high–low`** (sin datos de timeframe inferior) y
 perfiles **solo en la pestaña Gráfico**. Fuera de alcance v1: `Ticks Per Row` (no hay tick size),
-`Values` por fila, developing POC/VA, extend right y persistencia (**resuelta el 2026-11-28**:
-[`plans/chart-persistence-plan.md`](./plans/chart-persistence-plan.md)).
+`Values` por fila, developing POC/VA, extend right, y — ya resueltos el 2026-11-28 —
+**persistencia** ([`plans/chart-persistence-plan.md`](./plans/chart-persistence-plan.md)) y
+**selección/redimensionado en el gráfico** (clic → tiradores de extremos,
+[`plans/drawings-resize-plan.md`](./plans/drawings-resize-plan.md)).
 
 | Módulo                                                                                                      | Archivos                                                         | Tests |
 | ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ----- |
@@ -471,11 +480,11 @@ ver [`domain-diagram.md`](./domain-diagram.md), paquete `volumeProfile/`).
 
 Plan detallado: [`plans/box-drawings-plan.md`](./plans/box-drawings-plan.md) — T1…T6 con TDD. Decisiones
 cerradas con el usuario: **dos clics** para colocarla (sin snap manual: `coordinateToTime` ya
-devuelve la vela bajo el puntero), **v1 = seleccionar, cambiar estilo y borrar** (sin mover ni
-redimensionar), **estilo por caja** con un estilo por defecto para las nuevas y **en memoria**
-(como los perfiles FRVP). Fuera de alcance v1: otras formas, mover/redimensionar, barra flotante
-de estilo y persistencia (**resuelta el 2026-11-28**:
-[`plans/chart-persistence-plan.md`](./plans/chart-persistence-plan.md)).
+devuelve la vela bajo el puntero), **v1 = seleccionar, cambiar estilo y borrar** (sin mover),
+**estilo por caja** con un estilo por defecto para las nuevas y **en memoria** (como los perfiles
+FRVP). Fuera de alcance v1: otras formas, **mover**, barra flotante de estilo, y — ya resueltos el
+2026-11-28 — **redimensionar** (8 tiradores, [`plans/drawings-resize-plan.md`](./plans/drawings-resize-plan.md))
+y **persistencia** ([`plans/chart-persistence-plan.md`](./plans/chart-persistence-plan.md)).
 
 | Módulo                                                                                                                                                        | Archivos                                                         | Tests |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ----- |
@@ -514,6 +523,28 @@ Persistencia tolerante al estilo del sidebar: cualquier fallo o forma desconocid
 recalculan); `rangePair` se deriva del par activo y un rango de otro par se descarta; el arranque
 solo **lee** (nunca reescribe lo que acaba de cargar); el estado de sesión (modos armados,
 selección) no se persiste; ninguna lectura ni escritura lanza hacia la UI.
+
+## Plan: redimensionado de dibujos y anclaje en el hueco (completa, 2026-11-28)
+
+Plan detallado: [`plans/drawings-resize-plan.md`](./plans/drawings-resize-plan.md) — T1…T7 con TDD.
+Decisiones cerradas con el usuario (2026-11-28): **clic sobre el perfil lo selecciona** (como las
+cajas), **imán a velas dentro de los datos y tiempo libre en el hueco** (igual para crear y para
+redimensionar) y **ambos extremos del perfil pueden salirse de los datos**.
+
+| Módulo                                                                                                                                                                      | Archivos                                                                                                                          | Tests |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ----- |
+| `chartTimeScale` — `createGapScale`: conversión tiempo/precio ↔ px con hueco, anclada en la escala indexada del chart y con ida y vuelta exacta (D4)                        | `src/components/utils/chartTimeScale.ts`                                                                                          | 11    |
+| Imán con hueco — `snapToCandle` devuelve el tiempo libre fuera de datos y el puntero deja de cortar (`timeAt`/`priceAt` por la escala)                                      | `profileDrawing.ts`, `drawPointer.ts`                                                                                             | +3    |
+| Pintado y hit test en el hueco — `setScale` en los dos primitives + inyección desde `CandleChart`                                                                           | `boxPrimitive.ts`, `volumeProfilePrimitive.ts`, `CandleChart.tsx`                                                                 | +4    |
+| Sesión de arrastre — `grabAt`/`move`/`end` con `pointerup` en `window` (R6) y supresión del clic posterior                                                                  | `chartPointer.ts`                                                                                                                 | +7    |
+| Cajas redimensionables — `BoxHandle`, `boxHandleAt`, `resizeBox` (normaliza), tiradores en `layoutSelection` y `grabAt` con `handleScroll` apagado (D7)                     | `boxDrawing.ts`, `boxPrimitive.ts`, `drawPointer.ts`                                                                              | +12   |
+| Perfiles seleccionables y redimensionables — `hitTest`/`rectOf`/tiradores, `selectedProfileId` exclusivo, `Escape`/`Supr` y lista resaltada                                 | `volumeProfilePrimitive.ts`, `profileDrawing.ts`, `useMarketData.ts`, `CandleChart.tsx`, `IndicatorPanel`, `ProfileSettingsPanel` | +15   |
+| Integración y persistencia — hilo `MainArea`/`ChartView` (bug detectado en la UI), E2E de selección, caja redimensionada → recarga y perfil en el hueco → vuelve a pintarse | `MainArea.tsx`, `ChartView.tsx`, `App.test.tsx`                                                                                   | +3    |
+
+**Invariantes:** pintado, hit test y puntero comparten la misma `GapScale`; la geometría queda
+siempre normalizada tras cada frame de arrastre; un arrastre nunca termina en un clic; los modos
+armados tienen prioridad sobre seleccionar/redimensionar; nada de sesión (selección, tiradores,
+drafts) se persiste y la geometría sigue siendo números planos (sin cambio de esquema).
 
 ## Pendiente
 
