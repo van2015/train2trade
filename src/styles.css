@@ -10,6 +10,15 @@
   --up: #26a69a;
   --down: #ef5350;
   --radius: 6px;
+
+  /* Capas (z-index): escala única en múltiplos de 10 (hueco para insertar capas
+     sin renumerar). Solo se usa z-index donde hay solape real; si no, decide el
+     DOM. Los componentes de chart son islas de apilamiento (`isolation: isolate`):
+     sus capas internas no compiten con las de la app, y los z-index en línea de
+     lightweight-charts quedan contenidos en el contenedor del lienzo. Capas de
+     app nuevas (modales, toasts) se añaden aquí por encima de --z-float. */
+  --z-overlay: 10; /* capas sobre un chart: leyendas, notas, estados vacíos */
+  --z-float: 20; /* flotantes: toolbar de dibujo y su menú */
 }
 
 * {
@@ -546,6 +555,7 @@ input[aria-invalid='true'] {
   position: relative;
   flex: 1;
   min-height: 0;
+  isolation: isolate;
 }
 
 /* Previsualización de estrategia: sustituye al chart en la pestaña Gráfico
@@ -554,16 +564,21 @@ input[aria-invalid='true'] {
   position: relative;
   flex: 1;
   min-height: 0;
+  isolation: isolate;
 }
 
+/* Isla del lienzo (mismo motivo que `.candle-chart__canvas`): sin ella la
+   leyenda, la nota y el estado vacío del preview quedan detrás del lienzo opaco. */
 .strategy-preview__canvas {
   position: absolute;
   inset: 0;
+  isolation: isolate;
 }
 
 /* Ventana activa del preview: "últimas 90 velas · SMA 30" (esquina superior). */
 .strategy-preview__legend {
   position: absolute;
+  z-index: var(--z-overlay);
   top: 8px;
   left: 12px;
   padding: 4px 8px;
@@ -577,6 +592,9 @@ input[aria-invalid='true'] {
 
 .strategy-preview__note {
   position: absolute;
+  z-index: var(--z-overlay);
+  /* Informativo: el pan/zoom del chart sigue activo bajo la franja. */
+  pointer-events: none;
   left: 0;
   right: 0;
   bottom: 0;
@@ -590,7 +608,9 @@ input[aria-invalid='true'] {
 
 .strategy-preview__empty {
   position: absolute;
+  z-index: var(--z-overlay);
   inset: 0;
+  pointer-events: none;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -601,17 +621,19 @@ input[aria-invalid='true'] {
   background: rgba(13, 17, 23, 0.75);
 }
 
-/* `z-index: 0` crea contexto de apilamiento: sin él los z-index en línea de los
-   lienzos de lightweight-charts (1/2, el logo 3) se escapan y tapan la toolbar,
-   que queda visible pero sin recibir clics. */
+/* Isla del lienzo: sin `isolation`, los z-index en línea de lightweight-charts
+   (1/2, logo 3, tiradores 49/50) se escapan al contexto de la app y tapan las
+   capas superiores — la toolbar no recibía clics y las leyendas/estados vacíos
+   quedaban invisibles. */
 .candle-chart__canvas {
   position: absolute;
   inset: 0;
-  z-index: 0;
+  isolation: isolate;
 }
 
 .candle-chart__legend {
   position: absolute;
+  z-index: var(--z-overlay);
   top: 8px;
   left: 12px;
   display: flex;
@@ -643,7 +665,10 @@ input[aria-invalid='true'] {
 
 .candle-chart__empty {
   position: absolute;
+  z-index: var(--z-overlay);
   inset: 0;
+  /* Informativo: los clics siguen llegando al lienzo debajo (pan, dibujo). */
+  pointer-events: none;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -738,11 +763,14 @@ input[aria-invalid='true'] {
   position: relative;
   height: 160px;
   margin-top: 10px;
+  isolation: isolate;
 }
 
+/* Isla del lienzo (mismo motivo que `.candle-chart__canvas`). */
 .equity-chart__canvas {
   position: absolute;
   inset: 0;
+  isolation: isolate;
 }
 
 /* ---- Resultados de backtest en el área principal (plan UI, T3/T5) ---- */
@@ -1033,7 +1061,7 @@ input[aria-invalid='true'] {
   left: 8px;
   top: 50%;
   transform: translateY(-50%);
-  z-index: 1; /* el menú debe flotar sobre la leyenda y el estado vacío */
+  z-index: var(--z-float); /* su menú hijo hereda esta capa: flota sobre overlay */
   display: flex;
   flex-direction: column;
   gap: 4px;
