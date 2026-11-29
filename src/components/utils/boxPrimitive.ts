@@ -13,15 +13,21 @@ import { CHART_COLORS, toChartTime } from '@/components/utils/chartData'
 import type { GapScale } from '@/components/utils/chartTimeScale'
 import {
   BOX_HANDLE_PX,
+  BOX_LEVEL_HANDLE_PX,
   boxAt,
   boxRect,
   handleCenters,
+  levelAtY,
+  levelCenters,
+  positionLevels,
   type BoxCoordinates,
   type BoxGeometry,
+  type BoxLevelHandle,
   type BoxRect,
   type BoxStyle,
   type BoxTarget,
   type ChartBox,
+  type PositionLevels,
 } from '@/components/utils/boxDrawing'
 
 /** Contexto de dibujo de fancy-canvas, derivado del renderer de lightweight-charts. */
@@ -42,10 +48,31 @@ export interface BoxStrokeShape {
   dashed?: boolean
 }
 
-export type BoxShape = BoxFillShape | BoxStrokeShape
+/** Línea horizontal: los niveles (entrada/stop/target) de una posición. */
+export interface BoxLineShape {
+  kind: 'line'
+  x0: number
+  x1: number
+  y: number
+  color: string
+  lineWidth: number
+  dashed?: boolean
+}
+
+export type BoxShape = BoxFillShape | BoxStrokeShape | BoxLineShape
 
 /** Separación (px) del marco de selección respecto del borde de la caja. */
 const SELECTION_OFFSET_PX = 2
+
+/** Opacidad de las zonas de beneficio/pérdida (la del relleno por defecto). */
+const ZONE_OPACITY = 0.15
+
+/** Niveles: entrada neutra, stop rojo, objetivo verde (D11). */
+const LEVEL_COLORS: Record<BoxLevelHandle, string> = {
+  entry: CHART_COLORS.boxSelection,
+  stop: CHART_COLORS.down,
+  target: CHART_COLORS.up,
+}
 
 /** Caja en curso (esquinas + estilo de las nuevas) mientras se define con los dos clics. */
 export interface BoxDraft {
@@ -84,6 +111,61 @@ export function layoutBox(box: ChartBox, coords: BoxCoordinates): BoxShape[] {
   ]
 }
 
+/**
+ * Caja de posición: zonas de beneficio/pérdida, contorno y las tres líneas de
+ * nivel. La orientación sale de los precios, así que sirve igual para long y
+ * short (D11); sin coordenadas no hay nada que pintar.
+ */
+export function layoutPosition(box: ChartBox, coords: BoxCoordinates): BoxShape[] {
+  const rect = boxRect(box, coords)
+  const levels = positionLevels(box)
+  if (rect === null || levels === null) return []
+
+  const yEntry = coords.priceToY(levels.entry)
+  const yStop = coords.priceToY(levels.stop)
+  const yTarget = coords.priceToY(levels.target)
+  if (yEntry === null || yStop === null || yTarget === null) return []
+
+  const profit = { y: Math.min(yEntry, yTarget), height: Math.abs(yEntry - yTarget) }
+  const loss = { y: Math.min(yEntry, yStop), height: Math.abs(yEntry - yStop) }
+
+  const shapes: BoxShape[] = [
+    {
+      kind: 'fill',
+      rect: { x: rect.x, width: rect.width, ...profit },
+      color: withAlpha(CHART_COLORS.up, ZONE_OPACITY),
+    },
+    {
+      kind: 'fill',
+      rect: { x: rect.x, width: rect.width, ...loss },
+      color: withAlpha(CHART_COLORS.down, ZONE_OPACITY),
+    },
+    {
+      kind: 'stroke',
+      rect,
+      color: withAlpha(box.style.stroke, box.style.strokeOpacity),
+      lineWidth: 1,
+    },
+  ]
+
+  const lines: [BoxLevelHandle, number][] = [
+    ['entry', yEntry],
+    ['stop', yStop],
+    ['target', yTarget],
+  ]
+  for (const [level, y] of lines) {
+    shapes.push({
+      kind: 'line',
+      x0: rect.x,
+      x1: rect.x + rect.width,
+      y,
+      color: LEVEL_COLORS[level],
+      lineWidth: 1,
+    })
+  }
+  return shapes
+}
+
 /** Previsualización de la caja en curso: mismo estilo, contorno discontinuo. */
 export function layoutDraft(draft: BoxDraft, coords: BoxCoordinates): BoxShape[] {
   return layoutBox({ id: 'draft', ...draft.geometry, style: draft.style }, coords).map((shape) =>
@@ -112,10 +194,11 @@ export function layoutSelection(box: ChartBox, coords: BoxCoordinates): BoxShape
 }
 
 /** Tiradores de redimensionado de la caja seleccionada (relleno + contorno). */
-export function layoutHandles(rect: BoxRect): BoxShape[] {
+export function layoutHandles(rect: BoxRect, onlyEdges = false): BoxShape[] {
   const half = BOX_HANDLE_PX / 2
   const shapes: BoxShape[] = []
-  for (const { x, y } of handleCenters(rect)) {
+  for (const { handle, x, y } of handleCenters(rect)) {
+    if (onlyEdges && handle !== 'left' && handle !== 'right') continue
     const handleRect = {
       x: x - half,
       y: y - half,
@@ -133,6 +216,21 @@ export function layoutHandles(rect: BoxRect): BoxShape[] {
   return shapes
 }
 
+/** Marcadores de los niveles de una posición, centrados en la caja. */
+export function layoutLevelHandles(
+  box: ChartBox,
+  coords: BoxCoordinates,
+  rect: BoxRect,
+): BoxShape[] {
+  const x = rect.x + rect.width / 2
+  const half = BOX_LEVEL_HANDLE_PX / 2
+  return levelCenters(box, coords).map(({ level, y }) => ({
+    kind: 'fill' as const,
+    rect: { x: x - half, y: y - half, width: BOX_LEVEL_HANDLE_PX, height: BOX_LEVEL_HANDLE_PX },
+    color: LEVEL_COLORS[level],
+  }))
+}
+
 function paint(context: CanvasRenderingContext2D, shapes: readonly BoxShape[]): void {
   for (const shape of shapes) {
     if (shape.kind === 'fill') {
@@ -143,6 +241,13 @@ function paint(context: CanvasRenderingContext2D, shapes: readonly BoxShape[]): 
     context.strokeStyle = shape.color
     context.lineWidth = shape.lineWidth
     context.setLineDash(shape.dashed === true ? [4, 4] : [])
+    if (shape.kind === 'line') {
+      context.beginPath()
+      context.moveTo(shape.x0, shape.y)
+      context.lineTo(shape.x1, shape.y)
+      context.stroke()
+      continue
+    }
     context.strokeRect(shape.rect.x, shape.rect.y, shape.rect.width, shape.rect.height)
   }
   context.setLineDash([])
@@ -229,6 +334,27 @@ export class BoxDrawingPrimitive implements ISeriesPrimitive<Time> {
     return coordinates === null ? null : boxRect(box, coordinates)
   }
 
+  /** Niveles de una posición (`null` si no es posición o no la conoce). */
+  levelsOf(id: string): PositionLevels | null {
+    const box = this.boxes.find((candidate) => candidate.id === id)
+    return box === undefined ? null : positionLevels(box)
+  }
+
+  /** Tirador de nivel bajo el punto (`null` si no aplica): `x` confinado a la caja. */
+  levelAt(id: string, x: number, y: number): BoxLevelHandle | null {
+    const box = this.boxes.find((candidate) => candidate.id === id)
+    if (box === undefined || positionLevels(box) === null) return null
+
+    const coordinates = this.coordinates()
+    if (coordinates === null) return null
+    const rect = boxRect(box, coordinates)
+    if (rect === null) return null
+
+    const tolerance = BOX_LEVEL_HANDLE_PX / 2
+    if (x < rect.x - tolerance || x > rect.x + rect.width + tolerance) return null
+    return levelAtY(box, coordinates, y)
+  }
+
   /** Id de la caja bajo el puntero (`null` si no hay ninguna); con cursor de mano. */
   hitTest(x: number, y: number): PrimitiveHoveredItem | null {
     const coordinates = this.coordinates()
@@ -251,13 +377,20 @@ export class BoxDrawingPrimitive implements ISeriesPrimitive<Time> {
       if (coords === null) return
 
       const shapes: BoxShape[] = []
-      for (const box of this.boxes) shapes.push(...layoutBox(box, coords))
+      for (const box of this.boxes) {
+        const isPosition = positionLevels(box) !== null
+        shapes.push(...(isPosition ? layoutPosition(box, coords) : layoutBox(box, coords)))
+      }
       if (this.draft !== null) shapes.push(...layoutDraft(this.draft, coords))
       const selected = this.boxes.find((box) => box.id === this.selectedId)
       if (selected !== undefined) {
         shapes.push(...layoutSelection(selected, coords))
         const rect = boxRect(selected, coords)
-        if (rect !== null) shapes.push(...layoutHandles(rect))
+        if (rect !== null) {
+          const selectedIsPosition = positionLevels(selected) !== null
+          shapes.push(...layoutHandles(rect, selectedIsPosition))
+          if (selectedIsPosition) shapes.push(...layoutLevelHandles(selected, coords, rect))
+        }
       }
       paint(context, shapes)
     })

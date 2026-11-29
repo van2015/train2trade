@@ -4,6 +4,7 @@ import { CHART_COLORS } from '@/components/utils/chartData'
 import {
   BOX_HANDLE_PX,
   DEFAULT_BOX_STYLE,
+  positionFromClick,
   type BoxCoordinates,
   type ChartBox,
 } from '@/components/utils/boxDrawing'
@@ -11,6 +12,7 @@ import {
   BoxDrawingPrimitive,
   layoutHandles,
   layoutBox,
+  layoutPosition,
   layoutDraft,
   layoutSelection,
   withAlpha,
@@ -64,6 +66,10 @@ function fakeTarget() {
     fillRect: vi.fn(),
     strokeRect: vi.fn(),
     setLineDash: vi.fn(),
+    beginPath: vi.fn(),
+    moveTo: vi.fn(),
+    lineTo: vi.fn(),
+    stroke: vi.fn(),
   }
   const target = {
     useMediaCoordinateSpace: (callback: (scope: unknown) => unknown) =>
@@ -352,5 +358,121 @@ describe('BoxDrawingPrimitive — tiradores', () => {
     primitive.paneViews()[0]?.renderer()?.draw(target)
     // Acumulado: 1 de la primera pasada + (caja + 8 tiradores) de esta.
     expect(context.fillRect).toHaveBeenCalledTimes(10)
+  })
+})
+
+describe('layoutPosition', () => {
+  const position = positionFromClick({
+    kind: 'long',
+    time: time(0),
+    entry: 100,
+    visibleLow: 90,
+    visibleHigh: 110,
+    lastTime: time(4),
+    style: DEFAULT_BOX_STYLE,
+  })
+
+  it('long: zona de beneficio arriba (verde) y de pérdida abajo (roja)', () => {
+    const fills = layoutPosition(position, coords).filter((shape) => shape.kind === 'fill')
+
+    // entry 100 → y200; target 110 → y190; stop 90 → y210.
+    expect(fills[0]).toMatchObject({
+      rect: { y: 190, height: 10 },
+      color: withAlpha(CHART_COLORS.up, 0.15),
+    })
+    expect(fills[1]).toMatchObject({
+      rect: { y: 200, height: 10 },
+      color: withAlpha(CHART_COLORS.down, 0.15),
+    })
+  })
+
+  it('short: la zona de beneficio queda por debajo de la entrada', () => {
+    const short = positionFromClick({
+      kind: 'short',
+      time: time(0),
+      entry: 100,
+      visibleLow: 90,
+      visibleHigh: 110,
+      lastTime: time(4),
+      style: DEFAULT_BOX_STYLE,
+    })
+    const fills = layoutPosition(short, coords).filter((shape) => shape.kind === 'fill')
+
+    // target 90 → y210 (beneficio abajo); stop 110 → y190 (pérdida arriba).
+    expect(fills[0]).toMatchObject({
+      rect: { y: 200, height: 10 },
+      color: withAlpha(CHART_COLORS.up, 0.15),
+    })
+    expect(fills[1]).toMatchObject({
+      rect: { y: 190, height: 10 },
+      color: withAlpha(CHART_COLORS.down, 0.15),
+    })
+  })
+
+  it('pinta los tres niveles como líneas y el contorno de la caja', () => {
+    const shapes = layoutPosition(position, coords)
+    const lines = shapes.filter((shape) => shape.kind === 'line')
+
+    expect(lines.map((line) => line.y)).toEqual([200, 210, 190]) // entry, stop, target
+    expect(shapes.some((shape) => shape.kind === 'stroke')).toBe(true)
+  })
+
+  it('sin coordenadas no hay nada que pintar', () => {
+    expect(layoutPosition(position, { ...coords, priceToY: () => null })).toEqual([])
+  })
+})
+
+describe('tiradores de posición', () => {
+  const position = positionFromClick({
+    kind: 'long',
+    time: time(0),
+    entry: 100,
+    visibleLow: 90,
+    visibleHigh: 110,
+    lastTime: time(4),
+    style: DEFAULT_BOX_STYLE,
+  })
+
+  it('una posición seleccionada solo tiene tiradores laterales + de nivel', () => {
+    const primitive = new BoxDrawingPrimitive()
+    attach(primitive)
+    attachCoordinates()
+    primitive.setBoxes([BOX, position])
+    const { context, target } = fakeTarget()
+
+    primitive.paneViews()[0]?.renderer()?.draw(target)
+    // Caja normal (1) + las dos zonas de la posición (2).
+    expect(context.fillRect).toHaveBeenCalledTimes(3)
+
+    context.fillRect.mockClear()
+    primitive.setSelected(position.id)
+    primitive.paneViews()[0]?.renderer()?.draw(target)
+
+    // Caja + zonas + 2 tiradores laterales + 3 de nivel (el marco es de trazo).
+    expect(context.fillRect).toHaveBeenCalledTimes(8)
+  })
+
+  it('levelsOf y levelAt leen los niveles de una posición', () => {
+    const primitive = new BoxDrawingPrimitive()
+    attach(primitive)
+    attachCoordinates()
+    primitive.setBoxes([position])
+
+    expect(primitive.levelsOf(position.id)).toEqual({ entry: 100, stop: 90, target: 110 })
+    expect(primitive.levelsOf('box1')).toBeNull()
+    // stop 90 → y210, dentro de la tolerancia y de la caja.
+    expect(primitive.levelAt(position.id, 60, 210)).toBe('stop')
+    expect(primitive.levelAt(position.id, 400, 210)).toBeNull()
+    expect(primitive.levelAt('box1', 60, 210)).toBeNull()
+  })
+
+  it('una caja normal no tiene niveles', () => {
+    const primitive = new BoxDrawingPrimitive()
+    attach(primitive)
+    attachCoordinates()
+    primitive.setBoxes([BOX])
+
+    expect(primitive.levelsOf(BOX.id)).toBeNull()
+    expect(primitive.levelAt(BOX.id, 10, 210)).toBeNull()
   })
 })
