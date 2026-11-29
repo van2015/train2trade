@@ -607,6 +607,57 @@ describe('CandleChart', () => {
       expect(onBoxToolChange).toHaveBeenCalledWith(false)
     })
 
+    it('el paneo se restaura aunque la librería fusione las opciones en el objeto vivo', () => {
+      // Como lightweight-charts: options() devuelve la referencia viva y
+      // applyOptions fusiona el booleano dentro de ese mismo objeto anidado.
+      const handleScroll = {
+        horzTouchDrag: true,
+        vertTouchDrag: true,
+        mouseWheel: true,
+        pressedMouseMove: true,
+      }
+      const optionsSpy = vi
+        .spyOn(chartMock, 'options')
+        .mockImplementation(() => ({ handleScroll }) as never)
+      const applySpy = vi.spyOn(chartMock, 'applyOptions').mockImplementation((patch: unknown) => {
+        const value = (patch as { handleScroll?: boolean | typeof handleScroll }).handleScroll
+        if (value === undefined) return
+        Object.assign(
+          handleScroll,
+          typeof value === 'boolean'
+            ? {
+                horzTouchDrag: value,
+                vertTouchDrag: value,
+                mouseWheel: value,
+                pressedMouseMove: value,
+              }
+            : value,
+        )
+      })
+
+      try {
+        renderChart({
+          boxes: [
+            { id: 'box1', from: 1_000, to: 3_000, top: 90, bottom: 60, style: DEFAULT_BOX_STYLE },
+          ],
+          selectedBoxId: 'box1',
+          onBoxesChange: vi.fn(),
+          onBoxToolChange: vi.fn(),
+        })
+        stubBoxCoordinates()
+
+        fireEvent.pointerDown(chartContainer(), { clientX: 180, clientY: 225 })
+        fireEvent.pointerMove(chartContainer(), { clientX: 240, clientY: 225 })
+        fireEvent.pointerUp(window, { clientX: 240, clientY: 225 })
+
+        expect(handleScroll.horzTouchDrag).toBe(true)
+        expect(handleScroll.mouseWheel).toBe(true)
+      } finally {
+        optionsSpy.mockRestore()
+        applySpy.mockRestore()
+      }
+    })
+
     it('una caja puede cerrarse en el hueco (más allá de la última vela)', () => {
       const onBoxesChange = vi.fn()
       const onSelectedBoxChange = vi.fn()

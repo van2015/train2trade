@@ -298,3 +298,8 @@ propuestos:
   del blob ⇒ se restaura y el primitive vuelve a tener contenido.
 - **Mock**: `chartMock` gana `options()` / `applyOptions()` (espejo de `IChartApi`; el mock está
   documentado como superset de lo que la app necesita).
+- **Posterior al cierre (2026-11-29)**: `panState()` en `drawPointer` — `chart.options()` devuelve
+  la **referencia viva** del objeto interno y `applyOptions({handleScroll})` fusiona el booleano
+  _dentro_ de ese mismo objeto (merge recursivo de la lib), así que guardar la referencia dejaba el
+  chart **sin paneo tras el primer redimensionado**. Se copia el estado antes de apagarlo; test de
+  regresión con un mock fiel a esa semántica (falla sin el fix: `expected false to be true`).

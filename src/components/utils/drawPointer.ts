@@ -1,4 +1,4 @@
-import type { IChartApi } from 'lightweight-charts'
+import type { HandleScrollOptions, IChartApi } from 'lightweight-charts'
 import type { Candle } from '@/domain/candles/candle'
 import type { ChartPointerHandlers } from '@/components/utils/chartPointer'
 import { toChartTime } from '@/components/utils/chartData'
@@ -65,6 +65,18 @@ export interface DrawPointerContext {
  * dibujo/selección de cajas (por qué eventos nativos: `utils/chartPointer.ts`).
  * Leen las props actuales por `propsRef` porque se registran una vez, al montar.
  */
+/**
+ * Estado del paneo para restaurarlo al soltar. **`options()` devuelve la
+ * referencia viva** del objeto interno y `applyOptions({handleScroll})` fusiona
+ * el booleano *dentro* de ese mismo objeto (merge recursivo de la librería): si
+ * se guarda la referencia, al restaurarla ya vale `false` y el chart se queda
+ * sin paneo hasta recargar.
+ */
+function panState(chart: IChartApi): boolean | HandleScrollOptions {
+  const current = chart.options().handleScroll ?? true
+  return typeof current === 'object' ? { ...current } : current
+}
+
 export function createDrawPointerHandlers(ctx: DrawPointerContext): ChartPointerHandlers {
   const { scale, profilePrimitive, boxPrimitive } = ctx
 
@@ -173,7 +185,7 @@ export function createDrawPointerHandlers(ctx: DrawPointerContext): ChartPointer
         const rect = ctx.profilePrimitive.rectOf(profile.id)
         const edge = rect === null ? null : profileEdgeAt(rect, point.x, point.y)
         if (edge !== null) {
-          const scroll = ctx.chart.options().handleScroll ?? true
+          const scroll = panState(ctx.chart)
           ctx.chart.applyOptions({ handleScroll: false })
 
           // D2: dentro de los datos, imán a la vela; en el hueco, tiempo libre.
@@ -216,7 +228,7 @@ export function createDrawPointerHandlers(ctx: DrawPointerContext): ChartPointer
       if (handle === null) return null
 
       // D7: mientras se arrastra no hay paneo; se restaura al soltar.
-      const scroll = ctx.chart.options().handleScroll ?? true
+      const scroll = panState(ctx.chart)
       ctx.chart.applyOptions({ handleScroll: false })
 
       const nextAt = (p: typeof point): ChartBox | null => {
