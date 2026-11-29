@@ -601,9 +601,13 @@ input[aria-invalid='true'] {
   background: rgba(13, 17, 23, 0.75);
 }
 
+/* `z-index: 0` crea contexto de apilamiento: sin él los z-index en línea de los
+   lienzos de lightweight-charts (1/2, el logo 3) se escapan y tapan la toolbar,
+   que queda visible pero sin recibir clics. */
 .candle-chart__canvas {
   position: absolute;
   inset: 0;
+  z-index: 0;
 }
 
 .candle-chart__legend {
