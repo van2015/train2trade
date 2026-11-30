@@ -60,6 +60,18 @@ function seedCandles(closes: number[] = [100, 100, 100, 90, 130, 130, 130, 100, 
   )
 }
 
+/** `fetch` que devuelve las klines del tramo que pide la URL (startTime/endTime/limit). */
+async function rangeAwareFetch(url: string): Promise<Response> {
+  const params = new URL(url).searchParams
+  const from = Number(params.get('startTime'))
+  const to = Number(params.get('endTime'))
+  const limit = Number(params.get('limit'))
+  const total = Math.min(limit, Math.floor((to - from) / Timeframe.HOUR.ms) + 1)
+  return jsonResponse(
+    Array.from({ length: total }, (_, index) => kline(from + index * Timeframe.HOUR.ms)),
+  )
+}
+
 function renderApp(provider?: MarketDataProvider) {
   const fetchImpl = vi.fn<(url: string) => Promise<Response>>(async () =>
     jsonResponse([kline(1_700_000_000_000)]),
@@ -424,9 +436,12 @@ describe('App', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Descargar velas' }))
 
-    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1))
+    // D5 (sin fechas): el rango se ancla al presente con el ancho de ventana
+    // (5000 velas) → 5 páginas. El fake devuelve siempre la misma kline y el
+    // repositorio la deduplica: 5 velas descargadas, 1 vela guardada.
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(5))
     await waitFor(() =>
-      expect(screen.getByTestId('status')).toHaveTextContent('1 velas descargadas'),
+      expect(screen.getByTestId('status')).toHaveTextContent('5 velas descargadas'),
     )
     expect(screen.getByText('1 velas')).toBeInTheDocument()
     expect(screen.queryByTestId('chart-empty')).not.toBeInTheDocument()
@@ -442,10 +457,12 @@ describe('App', () => {
     fireEvent.change(screen.getByLabelText('Hasta'), { target: { value: '2024-01-31' } })
     fireEvent.click(screen.getByRole('button', { name: 'Descargar velas' }))
 
-    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1)) // 744 velas → 1 página
     const url = new URL(String(fetchImpl.mock.calls[0]?.[0]))
     expect(url.searchParams.get('startTime')).toBe('1704067200000')
-    expect(url.searchParams.get('endTime')).toBe('1706745599999')
+    // D1: la página va alineada a velas (a 1h, la última del tramo es las 23:00
+    // del 31; el 23:59:59.999 del rango pedido no es una vela) — misma cobertura.
+    expect(url.searchParams.get('endTime')).toBe('1706742000000')
   })
 
   it('muestra el error del exchange sin romper la pantalla', async () => {
@@ -461,6 +478,50 @@ describe('App', () => {
     await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('400'))
     expect(screen.getByTestId('status')).toHaveClass('status--error')
     expect(screen.getByTestId('chart-empty')).toBeInTheDocument()
+  })
+
+  // T5 (window-pagination-plan.md): aceptación — el botón pasa por el mismo
+  // planificador que la ventana (D1) y el proveedor recibe 1 HTTP = 1 página.
+  it('una descarga de 2 años se pagina contra el exchange y supera las 1000 velas', async () => {
+    const { fetchImpl } = renderApp()
+    fetchImpl.mockImplementation(rangeAwareFetch)
+
+    fireEvent.change(screen.getByLabelText('Desde'), { target: { value: '2024-01-01' } })
+    fireEvent.change(screen.getByLabelText('Hasta'), { target: { value: '2025-12-31' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Descargar velas' }))
+
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('descargadas'), {
+      timeout: 5_000,
+    })
+    expect(fetchImpl).toHaveBeenCalledTimes(18) // 17544 velas → 18 páginas de ≤ 1000
+    expect(repository.count(Instrument.of('BTC', 'USDT'), Timeframe.HOUR)).toBe(17_544)
+    expect(screen.getByTestId('status')).toHaveTextContent('17544 velas descargadas')
+  })
+
+  it('una cuota durante la descarga avisa en el sidebar y conserva lo ya guardado', async () => {
+    let saves = 0
+    const original = repository.save.bind(repository)
+    const spy = vi
+      .spyOn(repository, 'save')
+      .mockImplementation((instrument, timeframe, candles) => {
+        saves += 1
+        if (saves === 2) throw new DOMException('full', 'QuotaExceededError')
+        return original(instrument, timeframe, candles)
+      })
+
+    try {
+      const { fetchImpl } = renderApp()
+      fireEvent.click(screen.getByRole('button', { name: 'Descargar velas' }))
+
+      await waitFor(() =>
+        expect(screen.getByTestId('status')).toHaveTextContent('Almacenamiento lleno'),
+      )
+      expect(screen.getByTestId('status')).toHaveClass('status--error')
+      expect(fetchImpl).toHaveBeenCalledTimes(2) // para en la 2ª página
+      expect(screen.getByText('1 velas')).toBeInTheDocument() // lo de la 1ª página se ve
+    } finally {
+      spy.mockRestore()
+    }
   })
 
   it('importa un CSV, lo guarda y lo muestra', async () => {
@@ -758,6 +819,35 @@ describe('App', () => {
       expect(screen.getByLabelText('Timeframe')).toHaveValue('1m')
       // Sin serie mezclada (1m con velas de 1h) no hay «huecos» que rellenar.
       expect(fetchImpl).not.toHaveBeenCalled()
+    })
+
+    it('un rango ancho emitido por el chart se acota y se completa en páginas (D2)', async () => {
+      const { fetchImpl } = renderApp()
+      fetchImpl.mockImplementation(rangeAwareFetch)
+
+      // 6000 velas en pantalla: más que el ancho máximo de la ventana.
+      act(() =>
+        rangeHandler()({
+          from: 1_700_000_000_000 / 1000,
+          to: (1_700_000_000_000 + 5_999 * 3_600_000) / 1000,
+        }),
+      )
+
+      await waitFor(
+        () => expect(screen.getByTestId('status')).toHaveTextContent('5000 velas cargadas'),
+        {
+          timeout: 5_000,
+        },
+      )
+      expect(fetchImpl).toHaveBeenCalledTimes(5) // el acote deja 5000 → 5 páginas
+      expect(repository.count(Instrument.of('BTC', 'USDT'), Timeframe.HOUR)).toBe(5_000)
+      // Ninguna página pide por debajo del tramo acotado (se preserva `to`).
+      const clampedFrom = 1_700_000_000_000 + 1_000 * 3_600_000
+      for (const [url] of fetchImpl.mock.calls) {
+        expect(Number(new URL(String(url)).searchParams.get('startTime'))).toBeGreaterThanOrEqual(
+          clampedFrom,
+        )
+      }
     })
   })
 

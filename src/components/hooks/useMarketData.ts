@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { MarketDataProvider, TimeRange } from '@/api/marketDataProvider'
+import {
+  type FetchOutcome,
+  describeFetchError,
+  fetchMissing,
+} from '@/components/hooks/fetchMissing'
 import { DEFAULT_INDICATOR_SETTINGS, type IndicatorSettings } from '@/components/utils/chartData'
 import {
   DEFAULT_VOLUME_PROFILE_SETTINGS,
@@ -165,19 +170,16 @@ export function useMarketData({
   const onFetch = async (range: TimeRange | undefined) => {
     setBusy(true)
     setStatus(null)
-    try {
-      const fetched = await provider.getCandles(instrument, timeframe, range)
-      repository.save(instrument, timeframe, fetched)
-      reload()
-      setStatus({
-        kind: 'success',
-        text: `${fetched.length} velas descargadas de ${instrument} (${timeframe})`,
-      })
-    } catch (error) {
-      setStatus({ kind: 'error', text: describeError(error) })
-    } finally {
-      setBusy(false)
-    }
+    // D1: mismos huecos que la ventana (repositorio → huecos → páginas), sin
+    // techo de recuento. Sin fechas ⇒ rango abierto anclado al presente: lo que
+    // falta de las últimas MAX_WINDOW_CANDLES velas (D5).
+    const outcome = await fetchMissing(
+      { instrument, timeframe, repository, provider },
+      range ?? { to: Date.now() },
+    )
+    reload() // D10: lo guardado se ve también si la pasada se cortó a mitad
+    setStatus(fetchStatus(outcome, instrument, timeframe))
+    setBusy(false)
   }
 
   const onImport = (imported: readonly Candle[]) => {
@@ -277,6 +279,20 @@ export function useMarketData({
     onFetch,
     onImport,
     onError,
+  }
+}
+
+/** Status del botón manual: fallo (con la cuota legible), nada que bajar o descarga hecha. */
+function fetchStatus(outcome: FetchOutcome, instrument: Instrument, timeframe: Timeframe): Status {
+  if (outcome.error !== undefined) {
+    return { kind: 'error', text: describeFetchError(outcome.error, outcome.loaded) }
+  }
+  if (outcome.planned === 0) {
+    return { kind: 'success', text: 'No hay datos que descargar en el rango (todo cubierto)' }
+  }
+  return {
+    kind: 'success',
+    text: `${outcome.loaded} velas descargadas de ${instrument} (${timeframe})`,
   }
 }
 

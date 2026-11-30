@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
-import type { MarketDataProvider } from '@/api/marketDataProvider'
+import { describe, expect, it, vi } from 'vitest'
+import type { MarketDataProvider, TimeRange } from '@/api/marketDataProvider'
+import { MAX_WINDOW_CANDLES } from '@/api/windowFetch'
 import { type MarketDataSource, useMarketData } from '@/components/hooks/useMarketData'
 import type { StoredChartUi } from '@/components/utils/chartUiStorage'
 import { DEFAULT_INDICATOR_SETTINGS } from '@/components/utils/chartData'
@@ -198,5 +199,96 @@ describe('useMarketData', () => {
     expect(result.current.profiles).toEqual([])
     expect(result.current.instrument.toString()).toBe('BTC/USDT')
     expect(result.current.timeframe).toBe(Timeframe.HOUR)
+  })
+
+  describe('onFetch (botón «Descargar velas»)', () => {
+    const HOUR = Timeframe.HOUR.ms
+
+    /** Velas horarias que devolvería el proveedor para un rango alineado. */
+    function hourly(range?: TimeRange): ReturnType<typeof candle>[] {
+      if (range?.from === undefined || range?.to === undefined) return []
+      const from = range.from
+      const total = Math.floor((range.to - from) / HOUR) + 1
+      return Array.from({ length: total }, (_, index) => candle(from + index * HOUR, 100))
+    }
+
+    it('un rango mayor que 1000 velas se pagina hasta cubrirlo (D1)', async () => {
+      const repository = new CandleRepository(new MemoryStorage())
+      const getCandles = vi.fn<MarketDataProvider['getCandles']>(async (_i, _t, range) =>
+        hourly(range),
+      )
+      const { result } = renderHook(() => useMarketData({ repository, provider: { getCandles } }))
+
+      await act(async () => {
+        await result.current.onFetch({ from: FROM, to: FROM + 11_999 * HOUR })
+      })
+
+      expect(getCandles).toHaveBeenCalledTimes(12) // 12000 velas → 12 páginas, sin techo
+      expect(repository.count(BTC, Timeframe.HOUR)).toBe(12_000) // cobertura total
+      expect(result.current.status).toMatchObject({
+        kind: 'success',
+        text: expect.stringContaining('12000 velas descargadas'),
+      })
+      expect(result.current.busy).toBe(false)
+    })
+
+    it('sin fechas descarga lo que falta del rango anclado al presente (D5)', async () => {
+      const repository = new CandleRepository(new MemoryStorage())
+      const getCandles = vi.fn<MarketDataProvider['getCandles']>(async () => [])
+      const { result } = renderHook(() => useMarketData({ repository, provider: { getCandles } }))
+
+      await act(async () => {
+        await result.current.onFetch(undefined)
+      })
+
+      expect(getCandles).toHaveBeenCalledTimes(5) // ancho de ventana (5000) → 5 páginas
+      const now = Date.now()
+      const beforeWindow = now - MAX_WINDOW_CANDLES * HOUR
+      for (const [, , range] of getCandles.mock.calls) {
+        expect(range?.to ?? Infinity).toBeLessThanOrEqual(now) // D8: sin futuro
+        expect(range?.from ?? 0).toBeGreaterThan(beforeWindow) // anclado al presente
+        const page = Math.floor(((range?.to ?? 0) - (range?.from ?? 0)) / HOUR) + 1
+        expect(page).toBeLessThanOrEqual(1000)
+      }
+      expect(result.current.busy).toBe(false)
+    })
+
+    it('un rango ya cubierto no llama al proveedor y lo dice en el status (D1)', async () => {
+      const repository = new CandleRepository(new MemoryStorage())
+      seed(repository, Timeframe.HOUR, 5)
+      const getCandles = vi.fn<MarketDataProvider['getCandles']>(async () => [])
+      const { result } = renderHook(() => useMarketData({ repository, provider: { getCandles } }))
+
+      await act(async () => {
+        await result.current.onFetch({ from: FROM, to: FROM + 4 * HOUR })
+      })
+
+      expect(getCandles).not.toHaveBeenCalled()
+      expect(result.current.status).toMatchObject({
+        kind: 'success',
+        text: expect.stringContaining('todo cubierto'),
+      })
+      expect(result.current.busy).toBe(false)
+    })
+
+    it('una cuota al guardar detiene la descarga y la explica (D4)', async () => {
+      const repository = new CandleRepository(new MemoryStorage())
+      vi.spyOn(repository, 'save').mockImplementationOnce(() => {
+        throw new DOMException('full', 'QuotaExceededError')
+      })
+      const getCandles = vi.fn<MarketDataProvider['getCandles']>(async () => [candle(FROM, 100)])
+      const { result } = renderHook(() => useMarketData({ repository, provider: { getCandles } }))
+
+      await act(async () => {
+        await result.current.onFetch({ from: FROM, to: FROM + 4 * HOUR })
+      })
+
+      expect(getCandles).toHaveBeenCalledTimes(1) // para en la primera página
+      expect(result.current.status).toMatchObject({
+        kind: 'error',
+        text: expect.stringContaining('Almacenamiento lleno'),
+      })
+      expect(result.current.busy).toBe(false)
+    })
   })
 })
