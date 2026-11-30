@@ -1,6 +1,6 @@
 # Plan: paginación de descarga del chart (sin número fijo de velas)
 
-> **Estado: propuesto (2026-11-30).**
+> **Estado: implementado (2026-11-30).** — T1…T6 completados con TDD.
 > **Objetivo:** que el recuento de velas descargadas lo decida **lo que falta en la ventana/rango
 > tras leer el repositorio**, no una constante. La auto-carga de la ventana y el botón manual
 > comparten un único cálculo (repositorio → huecos → páginas ≤ 1000) y se eliminan los techos que
@@ -317,5 +317,41 @@ Y `docs/charts-data-flow.md` + `docs/proyectstate.md` reflejando el flujo sin te
 feat: drop coverage caps from the window request planner
 feat: add shared fetchMissing driven by repository gaps
 feat: clamp chart window width and paginate manual downloads
+docs: record window pagination plan
+```
+
+## Notas de implementación (2026-11-30)
+
+T1–T6 completados. Tests: **+26 netos** (1515 total): `windowFetch` (15), `fetchMissing` (12),
+`useChartWindow` (+3), `CandleChart` (+1), `useMarketData` (+4) y `App` (+3 de aceptación).
+Diferencias respecto a los contratos propuestos de arriba:
+
+- **T3 no tocó `CandleChart.tsx`**: el plan asumía que el guard de `applyViewport` era «último
+  _aplicado_» y había que cambiarlo a «último _emitido_». En realidad `viewportRef` lo actualiza
+  **también la suscripción** (es «último emitido o aplicado»), así que el rebote del acote ya
+  funcionaba; el test T3 queda como red de seguridad (verde desde el primer momento).
+- **Seam `onPlanned` en `fetchMissing`** (no previsto): `ensureData` no puede saber si habrá
+  peticiones sin planificar dos veces, y encender `busy` a ciegas notificaba de más en un rango ya
+  cubierto — lo capturó el test existente «setVisibleRange guarda el rango y notifica» (una sola
+  notificación), que se resolvió añadiendo el seam en vez de reescribir el test.
+- **El test de troceado de T1 a nivel ventana (12 páginas) se migró en T3 al test de acote (5
+  páginas)**: el tope vive ahora en el viewport (`clampRangeWidth`), no en la planificación.
+- **T4 migró 2 E2E**: la descarga sin fechas pasó de 1 llamada a **5 páginas** (D5; el fake
+  devuelve siempre la misma kline y el repositorio la deduplica) y el `endTime` del rango de fechas
+  se alinea a velas (`1706742000000`, la última vela de 1h del tramo — misma cobertura, D1).
+- **T5 (aceptación) salió verde a la primera**: la integración completa (DataControls →
+  `fetchMissing` → `BinanceProvider` paginando → repositorio → UI) ya estaba cubierta por las
+  pruebas unitarias; los 3 E2E la fijan extremo a extremo.
+- **Status**: la ventana no muestra nada cuando `planned === 0` (comportamiento previo conservado);
+  «todo cubierto» es solo del botón, donde la acción explícita necesita respuesta.
+
+### Mensajes de commit sugeridos (AGENTS.md §Git: el agente no hace commits)
+
+```
+feat: drop coverage caps from the window request planner
+feat: add shared fetchMissing driven by repository gaps
+feat: clamp chart window width and delegate window fetches to fetchMissing
+feat: unify manual download with window gap fetching
+test: add end-to-end acceptance for window pagination
 docs: record window pagination plan
 ```

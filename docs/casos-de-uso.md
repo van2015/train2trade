@@ -58,7 +58,8 @@ de huecos en una serie completa.
 2. Elegir la resolución temporal (una vela cada…).
 3. Elegir el rango de fechas: desde / hasta.
 4. Solicitar la descarga.
-5. El sistema pide los datos a la fuente, los normaliza al modelo interno y los guarda.
+5. El sistema calcula qué falta en el rango (tras leer lo ya almacenado), lo pide por partes a la
+   fuente, lo normaliza al modelo interno y lo guarda.
 6. El gráfico muestra las velas del rango.
 
 **Variantes**
@@ -67,8 +68,9 @@ de huecos en una serie completa.
 - **Rango invertido o vacío**: se avisa antes de pedir nada; no se pierde lo anterior.
 - **La fuente falla o no tiene el rango**: se muestra el error y se conserva la serie que ya se
   tenía.
-- **Rango largo**: se obtiene por partes y se muestra un máximo de velas por pareja
-  instrumento + resolución (hoy no hay «cargar más»).
+- **Rango largo**: se obtiene por partes (páginas de hasta 1000 velas) hasta cubrir el rango pedido;
+  solo se pide lo que falta. La ventana además auto-carga su rango visible hasta el ancho máximo de
+  ventana (hoy no hay «cargar más» manual).
 
 **Postcondiciones**: la serie queda consultable por instrumento, resolución y rango, y reutilizable
 por el análisis y los experimentos.

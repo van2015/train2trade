@@ -4,7 +4,7 @@
 > [`architecture.md`](./architecture.md)) y los **gráficos** (§3A «Charting»), mediada por la
 > abstracción **Ventana** (plan: [`plans/window-plan.md`](./plans/window-plan.md)). Fuente de verdad: el
 > código actual de `src/api/`, `src/storage/candleRepository.ts`,
-> `src/components/hooks/{useMarketData,useChartWindow,useWindows,useChartUiPersistence}.ts` y
+> `src/components/hooks/{useMarketData,useChartWindow,useWindows,useChartUiPersistence, fetchMissing}.ts` y
 > `src/components/{templates,organisms,utils}/`.
 >
 > Los diagramas de **estructura** de ese código (paquetes, clases, errores) viven en
@@ -29,7 +29,7 @@ flowchart TB
     end
 
     subgraph Estado["Fuente global — useMarketData"]
-        Fetch["onFetch(range)"]
+        Fetch["onFetch(range) → fetchMissing"]
         Import["onImport(candles)"]
         Reload["reload() → repository.find"]
         Slice["MarketDataSlice + source<br/>instrumento · timeframe · candles<br/>settings · busy · status"]
@@ -37,7 +37,7 @@ flowchart TB
 
     subgraph Registry["Registry — useWindows (una ventana por vista)"]
         CW["ChartWindow<br/>range · candles · lines<br/>busy · status"]
-        Plan["planWindowRequests<br/>huecos → trozos ≤ 1000<br/>techos: 5000 velas · 20 peticiones"]
+        Plan["planWindowRequests<br/>huecos = rango − repositorio → páginas ≤ 1000<br/>sin techo de recuento (D1/D3)"]
     end
 
     subgraph UiState["Estado persistido de la vista de análisis"]
@@ -89,18 +89,18 @@ flowchart TB
     SP -.->|"sin datos"| Vacio
 ```
 
-| Tramo                | Qué pasa                                                                                                                                                            | Dónde                                                   |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| Descarga manual      | `onFetch` llama al proveedor, guarda el resultado y recarga el estado global                                                                                        | `useMarketData.ts` (`onFetch`)                          |
-| Importación CSV      | El panel parsea y valida; el **padre** decide guardar                                                                                                               | `CsvImportPanel.tsx` → `useMarketData.onImport`         |
-| Persistencia         | Merge por clave (`candles:PAR:timeframe`): dedupe donde gana la nueva + orden ascendente                                                                            | `candleRepository.ts` (`save`)                          |
-| Estado de la UI      | Un solo blob `ui:chart-state` (≈2 KB) con debounce de 300 ms y flush en `pagehide`; se lee **una vez** al arranque y cualquier fallo o forma desconocida ⇒ defaults | `chartUiStorage.ts` + `useChartUiPersistence.ts`        |
-| Selección            | Cambiar instrumento/timeframe relee el repositorio **en el mismo render** (`useMemo` del par + versión) → nuevo `candles` sin render «mezclado»                     | `useMarketData.ts`                                      |
-| Auto-carga (ventana) | El chart escribe su rango → huecos → trozos ≤ 1000 (techo: 5000 velas y 20 peticiones) → proveedor → `save` → `reload`                                              | `useChartWindow.ts` (`ensureData`) + `windowFetch.ts`   |
-| Recorte anti-futuro  | Con sesión activa la ventana de cada vista solo expone lo ya consumido                                                                                              | `useChartWindow.ts` (`exposedCandles`)                  |
-| Indicadores          | `buildLines(serie completa)` y recorte a la ventana: SMA/EMA/RSI conservan su memoria                                                                               | `chartData.ts` (`buildLines`) + `useChartWindow.ts`     |
-| Dibujo               | Conversiones a `CandlestickData`/`HistogramData`/`LineData` y `setData`                                                                                             | `chartData.ts` + `CandleChart.tsx`                      |
-| Retroalimentación    | El rango visible del chart escribe la ventana; el crosshair devuelve la vela al hover (leyenda)                                                                     | `CandleChart.tsx` (viewport + `subscribeCrosshairMove`) |
+| Tramo                | Qué pasa                                                                                                                                                                                                 | Dónde                                                                     |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Descarga manual      | `onFetch` → `fetchMissing`: lee el repositorio, planifica **sus huecos** (sin fechas ⇒ anclado al presente, D5) y baja páginas ≤ 1000 hasta cubrir; recarga y status siempre                             | `useMarketData.ts` (`onFetch`) + `fetchMissing.ts`                        |
+| Importación CSV      | El panel parsea y valida; el **padre** decide guardar                                                                                                                                                    | `CsvImportPanel.tsx` → `useMarketData.onImport`                           |
+| Persistencia         | Merge por clave (`candles:PAR:timeframe`): dedupe donde gana la nueva + orden ascendente                                                                                                                 | `candleRepository.ts` (`save`)                                            |
+| Estado de la UI      | Un solo blob `ui:chart-state` (≈2 KB) con debounce de 300 ms y flush en `pagehide`; se lee **una vez** al arranque y cualquier fallo o forma desconocida ⇒ defaults                                      | `chartUiStorage.ts` + `useChartUiPersistence.ts`                          |
+| Selección            | Cambiar instrumento/timeframe relee el repositorio **en el mismo render** (`useMemo` del par + versión) → nuevo `candles` sin render «mezclado»                                                          | `useMarketData.ts`                                                        |
+| Auto-carga (ventana) | El chart escribe su rango → **acote al ancho de ventana** (D2) → `fetchMissing`: huecos = rango − repositorio → páginas ≤ 1000 hasta cubrir (sin techo) → `save` por página → `reload` **siempre** (D10) | `useChartWindow.ts` (`ensureData`) + `fetchMissing.ts` + `windowFetch.ts` |
+| Recorte anti-futuro  | Con sesión activa la ventana de cada vista solo expone lo ya consumido                                                                                                                                   | `useChartWindow.ts` (`exposedCandles`)                                    |
+| Indicadores          | `buildLines(serie completa)` y recorte a la ventana: SMA/EMA/RSI conservan su memoria                                                                                                                    | `chartData.ts` (`buildLines`) + `useChartWindow.ts`                       |
+| Dibujo               | Conversiones a `CandlestickData`/`HistogramData`/`LineData` y `setData`                                                                                                                                  | `chartData.ts` + `CandleChart.tsx`                                        |
+| Retroalimentación    | El rango visible del chart escribe la ventana; el crosshair devuelve la vela al hover (leyenda)                                                                                                          | `CandleChart.tsx` (viewport + `subscribeCrosshairMove`)                   |
 
 ## 2. Ciclos: descarga manual y auto-carga de la ventana
 
@@ -109,6 +109,7 @@ sequenceDiagram
     actor U as Usuario
     participant DC as DataControls
     participant MD as useMarketData
+    participant F as fetchMissing
     participant P as MarketDataProvider
     participant R as CandleRepository
     participant MA as MainArea
@@ -117,17 +118,24 @@ sequenceDiagram
 
     U->>DC: «Descargar velas» (instrumento, timeframe, rango)
     DC->>MD: onFetch(range)
-    MD->>P: getCandles(instrument, timeframe, range)
-    P-->>MD: Candle[] (ascendente, normalizadas)
-    alt ok
-        MD->>R: save(instrument, timeframe, candles)
-        R->>R: merge con lo ya guardado (dedupe + orden)
-        MD->>R: find(instrument, timeframe)
-        R-->>MD: Candle[]
-        MD->>MD: setCandles(...) + status «N velas descargadas»
-    else fallo de red / HTTP / JSON
-        P-->>MD: throw MarketDataError
-        MD->>MD: status de error (describeError)
+    MD->>F: fetchMissing(deps, range o «ahora» (D5))
+    F->>R: find → serie actual
+    F->>F: planWindowRequests: huecos del rango → N páginas ≤ 1000
+    alt N > 0
+        loop cada página en secuencia (D8: sin tiempo futuro)
+            F->>P: getCandles(página)
+            alt página ok
+                P-->>F: Candle[] (ascendente, normalizadas)
+                F->>R: save (merge + dedupe)
+            else red / HTTP / cuota
+                P-->>F: throw → outcome.error (la pasada se para)
+            end
+        end
+        F-->>MD: FetchOutcome { planned · loaded · error? }
+        MD->>R: reload() siempre (D10: lo parcial se ve)
+        MD->>MD: status «N velas descargadas» | error (describeFetchError)
+    else N = 0
+        F-->>MD: { planned: 0 } → status «todo cubierto»
     end
     MD->>MA: re-render (source nuevo)
     MA->>W: adopta la nueva serie (sync)
@@ -147,32 +155,42 @@ sequenceDiagram
 
     U->>CC: arrastra o hace zoom out
     CC->>W: setVisibleRange(range)
-    alt rango equivalente al expuesto (±1 s)
+    W->>W: clampRangeWidth → ancho ≤ MAX_WINDOW_CANDLES (D2, rebota en el chart)
+    alt sin acotar y rango equivalente al expuesto (±1 s)
         W-->>CC: eco de setData suprimido (sin recarga)
-    else rango nuevo
-        W->>W: planWindowRequests(range, disponibles, timeframe)
-        W->>W: busy = true
-        alt hay huecos
-            loop cada trozo (≤ 1000 velas, techo 5000 en total)
-                W->>P: getCandles(instrumento, timeframe, trozo)
-                P-->>W: Candle[]
-                W->>R: save (merge + dedupe)
+    else rango nuevo o acotado
+        W->>F: fetchMissing(source, rango acotado)
+        F->>R: find → serie actual (huecos = rango − repositorio)
+        F-->>W: onPlanned(N)
+        alt N > 0
+            W->>W: busy = true
+            loop cada página en secuencia (sin techo de recuento)
+                F->>P: getCandles(página)
+                alt página ok
+                    P-->>F: Candle[]
+                    F->>R: save (merge + dedupe)
+                else red / cuota
+                    F-->>F: outcome.error (para la pasada)
+                end
             end
-            W->>MD: reload() → nueva serie global
-            W->>MD: onStatus(...) → mensaje del sidebar
-            W-->>W: busy = false · status «N velas cargadas»
-        else todo cubierto
-            W-->>W: [] → nada que pedir
+            F-->>W: FetchOutcome { planned · loaded · error? }
+            W->>R: reload() siempre (D10)
+            W->>MD: onStatus(«N velas cargadas» | error)
+            W-->>W: busy = false
+        else N = 0
+            F-->>W: { planned: 0 } → ni busy ni status
         end
         W-->>CC: snapshot nuevo (candles · lines · range)
     end
 ```
 
-- **Dedup en vuelo**: dos ventanas que planifican el mismo trozo comparten la misma promesa
-  (clave `instrumento|timeframe|from|to`), así no se pide dos veces lo mismo.
-- **Anti-futuro**: con sesión activa el rango a rellenar se acota al cursor; la ventana jamás
-  descarga «mañana» (§7B/§2.3).
-- **Fallo**: `status` de error en la ventana (y en el sidebar); `reload()` reintenta el mismo plan.
+- **Dedup en vuelo**: dos pasadas (dos ventanas, o ventana + botón) que planifican el mismo trozo
+  comparten la misma promesa (clave `instrumento|timeframe|from|to`), así no se pide dos veces nada.
+- **Anti-futuro**: con sesión activa el rango a rellenar se acota al cursor (§7B/§2.3) y
+  `fetchMissing` recorta `to` al presente (D8): el paneo al futuro no pide ni muestra «0 velas».
+- **Fallo**: la pasada se detiene en el primer error (red o cuota) con `status` en la ventana y en
+  el sidebar; lo ya guardado se recarga y se ve (D10) y «Reintentar» vuelve a planificar desde lo
+  que falte. La cuota se traduce en un mensaje accionable (`describeFetchError`).
 
 ## 3. Interior del chart: qué serie dibuja qué dato
 
@@ -256,9 +274,10 @@ desmonta su estado, así que el rango de cada vista se conserva.
   librería conserva el rango lógico) y el rango que reporta el propio chart ya está aplicado. Así
   se conservan la escala y el hueco al panear hacia el futuro, cambiar un indicador no lo
   resetea, y cambiar de pestaña y volver lo recupera.
-- **La ventana es la única que pide datos en diferido**: el rango visible pasa por
-  `planWindowRequests` (huecos + techos de velas y de peticiones) antes de tocar al proveedor;
-  `DataControls` sigue siendo el atajo manual. Y solo planifica sobre un par coherente: el
+- **La ventana es la única que pide datos en diferido**: el rango visible se acota al ancho de la
+  ventana (D2) y pasa por `fetchMissing` —huecos = rango − repositorio, páginas ≤ 1000, **sin techo
+  de recuento** (D1/D3)— antes de tocar al proveedor; `DataControls` usa el mismo `fetchMissing`
+  como atajo manual (D5). Y solo planifica sobre un par coherente: el
   timeframe y sus velas cambian juntos en el render, así que la separación entre velas siempre es
   la del timeframe que dice representar (si no, «huecos» fantasma → lluvia de peticiones).
 - **Los `null` de calentamiento no se dibujan**: van como `WhitespaceData`, para que la línea no

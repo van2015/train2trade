@@ -3,9 +3,9 @@
 > Resumen de implementado y lo pendiente. Fuente de verdad de requisitos: [`architecture.md`](./architecture.md)
 > (arquitectura y fases) y [`refactors-no-realizados.md`](./refactors-no-realizados.md) (refactors aplazados).
 >
-> Última actualización: 2026-11-29 — `pnpm test && pnpm typecheck && pnpm format:check &&
-pnpm imports:check` en verde (**1489 tests**, 101 archivos; **+39** del plan de toolbar de
-> dibujo y cajas de posición). `pnpm build` compila sin errores.
+> Última actualización: 2026-11-30 — `pnpm test && pnpm typecheck && pnpm format:check &&
+pnpm imports:check` en verde (**1515 tests**, 102 archivos; **+26** del plan de paginación de
+> descarga). `pnpm build` compila sin errores.
 
 ## Qué hay
 
@@ -578,13 +578,34 @@ siempre derivados de los niveles; el 1:1 solo al crear; pintado = hit test = pun
 `GapScale`); el blob v1 sigue cargando (una caja sin `kind` es una caja normal) y nada de sesión se
 persiste.
 
+## Plan: paginación de descarga del chart (completa, 2026-11-30)
+
+Plan detallado: [`plans/window-pagination-plan.md`](./plans/window-pagination-plan.md) — T1…T6 con
+TDD. Decisiones cerradas con el usuario (2026-11-30): **auto-carga y botón manual unificados** (el
+repositorio dice qué falta y eso determina cuántas velas se piden), **sin tope de recuento** — el
+único límite es el **ancho máximo de la ventana** (zoom out incluido) —, la paginación vive en el
+**planificador** (1 petición = 1 página ≤ 1000, proveedor intacto) y la **cuota de localStorage** se
+**reporta y para** (sin poda).
+
+| Módulo                                                                                                                   | Archivos                                | Tests |
+| ------------------------------------------------------------------------------------------------------------------------ | --------------------------------------- | ----- |
+| `clampRangeWidth` + planificador sin techos — rangos cerrados sin recorte, >20 huecos → tramo fusionado (antes `break`)  | `src/api/windowFetch.ts`                | +4    |
+| `fetchMissing` — repo → huecos → páginas, dedupe en vuelo, D8 (sin tiempo futuro), `describeFetchError` (cuota legible)  | `src/components/hooks/fetchMissing.ts`  | +12   |
+| Ventana — acote del viewport con rebote (D2/D7), delegación, `onPlanned`→`busy`, D10 (`reload` siempre) + test de rebote | `useChartWindow.ts`, `CandleChart.test` | +3    |
+| Botón manual unificado — sin fechas ⇒ anclado al presente (D5), status «todo cubierto»                                   | `useMarketData.ts`                      | +4    |
+| Aceptación E2E — 2 años → 18 páginas (>1000 velas), rango ancho acotado y completo, cuota visible en el sidebar          | `App.test.tsx`                          | +3    |
+
+**Invariantes:** 1 petición = 1 página ≤ `MAX_CANDLES`; el recuento lo decide rango − repositorio
+(ninguna constante corta la cobertura); ancho de ventana ≤ `MAX_WINDOW_CANDLES` (zoom out incluido);
+anti-futuro y `to ≤ now` recortan antes de planificar; todo lo guardado antes de un fallo se ve
+(`reload` siempre); dedupe en vuelo; sin cambios en `domain/`, `storage/` ni `MarketDataProvider`.
+
 ## Pendiente
 
 ### Inmediato (siguiente paso natural)
 
-- **Capa de datos más allá de Binance**: más proveedores, detección de huecos/duplicados a nivel de
-  serie y paginación de rangos que superen `MAX_CANDLES` (hoy un rango largo devuelve como máximo
-  1000 velas por petición, sin paginar).
+- **Capa de datos más allá de Binance**: más proveedores y detección de huecos/duplicados a nivel
+  de serie (la **paginación de rangos largos** quedó resuelta el 2026-11-30, ver el plan más abajo).
 - **Indicadores restantes**: MACD, ATR, Bollinger, VWAP (el contrato `Indicator` ya los admite;
   `buildLines` y `IndicatorPanel` solo hay que ampliarlos).
 
@@ -602,9 +623,10 @@ persiste.
 - **`confirmationPoints` O(n²)** (contexto por prefijo); aceptable con `MAX_CANDLES = 1000`,
   follow-up: cálculo incremental.
 - **Market Data completo (§2)**: detección de huecos/duplicados a nivel de serie, agregación desde
-  menor granularidad (la fusión existe), importación de más formatos, paginación de rangos largos.
-- **Serie temporal de la UI**: no hay paginación ni "cargar más"; el gráfico muestra hasta
-  `MAX_CANDLES` velas por pareja (instrumento, timeframe).
+  menor granularidad (la fusión existe) e importación de más formatos.
+- **Serie temporal de la UI**: no hay «cargar más» manual — la ventana auto-carga su rango visible
+  (hasta el ancho máximo de ventana por pasada y acumulando en el repositorio); un control
+  explícito de paginación en la UI sigue pendiente.
 
 ## Convención de trabajo
 
