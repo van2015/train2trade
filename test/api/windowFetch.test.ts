@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { MAX_CANDLES } from '@/api/candleRequest'
-import { MAX_WINDOW_CANDLES, MAX_WINDOW_REQUESTS, planWindowRequests } from '@/api/windowFetch'
+import {
+  MAX_WINDOW_CANDLES,
+  MAX_WINDOW_REQUESTS,
+  clampRangeWidth,
+  planWindowRequests,
+} from '@/api/windowFetch'
 import { Timeframe } from '@/domain/candles/timeframe'
 import { candle } from '../support/candles'
 
@@ -64,25 +69,28 @@ describe('planWindowRequests', () => {
     expect(plan).toEqual([{ from: T0 + HOUR, to: T0 + HOUR + 1 }])
   })
 
-  it('recorta el rango al techo y lo trocea en peticiones de ≤ MAX_CANDLES', () => {
-    const lastWanted = T0 + 11_999 * HOUR // 12000 velas: más que el techo
+  // Contrato del plan `window-pagination-plan.md` (D2/D3): un rango CERRADO se
+  // planifica ENTERO — antes se recortaba al techo de 5000 (cambio deliberado).
+  it('planifica el rango cerrado entero, troceado en páginas de ≤ MAX_CANDLES', () => {
+    const lastWanted = T0 + 11_999 * HOUR // 12000 velas: más que el ancho de ventana
 
     const plan = planWindowRequests({ from: T0, to: lastWanted }, [], Timeframe.HOUR)
 
-    expect(plan).toHaveLength(MAX_WINDOW_CANDLES / MAX_CANDLES)
+    expect(plan).toHaveLength(12) // 12000 velas → 12 páginas, ninguna abandonada
     expect(plan.every((range) => count(range) <= MAX_CANDLES)).toBe(true)
-    expect(plan.at(-1)).toEqual({
-      from: T0 + (MAX_WINDOW_CANDLES - MAX_CANDLES) * HOUR,
-      to: T0 + (MAX_WINDOW_CANDLES - 1) * HOUR,
-    })
+    expect(plan.at(-1)).toEqual({ from: T0 + 11_000 * HOUR, to: lastWanted })
   })
 
-  it('con un hueco enorme solo cubre el techo desde el inicio del rango', () => {
+  it('un hueco enorme se cubre entero, sin recortarse al ancho de ventana', () => {
     const available = [at(20_000)] // 20000 velas de hueco delante de la última
 
     const plan = planWindowRequests({ from: T0, to: T0 + 20_000 * HOUR }, available, Timeframe.HOUR)
 
-    expect(plan.at(-1)?.to).toBe(T0 + (MAX_WINDOW_CANDLES - 1) * HOUR)
+    // El hueco llega hasta la vela disponible − 1 paso (esa ya existe): 20000
+    // velas de hueco → 20 páginas enteras, sin recorte al ancho de ventana.
+    expect(plan).toHaveLength(20)
+    expect(plan.at(-1)?.to).toBe(T0 + 19_999 * HOUR)
+    expect(plan.every((range) => count(range) <= MAX_CANDLES)).toBe(true)
   })
 
   it('un rango abierto por el final se ancla al techo desde su inicio', () => {
@@ -98,13 +106,49 @@ describe('planWindowRequests', () => {
     )
   })
 
-  it('limita el número de peticiones por pasada aunque los huecos sean pequeños', () => {
-    // 50 velas de 1h → 49 huecos de 58 velas (2842 en total): el techo de velas
-    // no limita aquí el número de peticiones, solo lo hace el techo de peticiones.
+  // D9 (window-pagination-plan.md): más huecos que MAX_WINDOW_REQUESTS → se
+  // FUSIONA el tramo entero (el merge del repo absorbe el solape) en vez del
+  // `break` que abandonaba el resto del rango (cambio deliberado).
+  it('más huecos que MAX_WINDOW_REQUESTS fusiona el tramo y lo cubre entero', () => {
+    // 50 velas de 1h → 49 huecos de 58 minutos cada uno.
     const available = Array.from({ length: 50 }, (_, index) => at(index))
+    const minute = (range: { from?: number; to?: number }) =>
+      Math.floor(((range.to ?? 0) - (range.from ?? 0)) / Timeframe.MINUTE.ms) + 1
 
     const plan = planWindowRequests({ from: T0, to: T0 + 49 * HOUR }, available, Timeframe.MINUTE)
 
-    expect(plan.length).toBe(MAX_WINDOW_REQUESTS)
+    expect(plan.length).toBeLessThan(MAX_WINDOW_REQUESTS) // fusionado, no cortado
+    // Cubre los dos extremos: el plan antiguo (`break`) abandona el hueco 21+.
+    expect(plan[0]?.from).toBe(T0 + Timeframe.MINUTE.ms) // tras la 1ª vela disponible
+    expect(plan.at(-1)?.to).toBe(T0 + 49 * HOUR - Timeframe.MINUTE.ms) // hasta el último hueco
+    expect(plan.every((range) => minute(range) <= MAX_CANDLES)).toBe(true)
+  })
+})
+
+describe('clampRangeWidth', () => {
+  it('un rango dentro del ancho máximo queda intacto', () => {
+    const range = { from: T0, to: T0 + (MAX_WINDOW_CANDLES - 1) * HOUR } // exactamente el ancho
+
+    expect(clampRangeWidth(range, Timeframe.HOUR)).toEqual(range)
+  })
+
+  it('un rango más ancho recorta el inicio preservando el final (D7)', () => {
+    const to = T0 + MAX_WINDOW_CANDLES * HOUR // 5001 velas
+
+    const clamped = clampRangeWidth({ from: T0, to }, Timeframe.HOUR)
+
+    expect(clamped).toEqual({ from: T0 + HOUR, to })
+  })
+
+  it('respeta un ancho máximo propio', () => {
+    const clamped = clampRangeWidth({ from: T0, to: T0 + 99 * HOUR }, Timeframe.HOUR, 10)
+
+    expect(clamped).toEqual({ from: T0 + 90 * HOUR, to: T0 + 99 * HOUR }) // 10 velas exactas
+  })
+
+  it('un rango con un límite sin decidir no se toca', () => {
+    expect(clampRangeWidth({ to: T0 }, Timeframe.HOUR)).toEqual({ to: T0 })
+    expect(clampRangeWidth({ from: T0 }, Timeframe.HOUR)).toEqual({ from: T0 })
+    expect(clampRangeWidth({}, Timeframe.HOUR)).toEqual({})
   })
 })

@@ -205,7 +205,7 @@ describe('useChartWindow', () => {
     })
   })
 
-  describe('auto-fetch con techo', () => {
+  describe('auto-fetch sin techos', () => {
     it('un rango ya cubierto no llama al proveedor', async () => {
       const getCandles = vi.fn<MarketDataProvider['getCandles']>(NO_FETCH)
       const { result } = renderWindow('chart', series(0, 1, 2, 3, 4), getCandles)
@@ -237,7 +237,10 @@ describe('useChartWindow', () => {
       expect(result.current.harness.statuses.at(-1)).toEqual(result.current.window.status)
     })
 
-    it('el techo trocea las peticiones en trozos de ≤ 1000 velas', async () => {
+    // Contrato `window-pagination-plan.md` (D3): el planificador NO recorta rangos
+    // cerrados — trocea el rango pedido entero en páginas de ≤ 1000. (Antes el
+    // techo de 5000 lo dejaba a 5 llamadas; el ancho lo acota la ventana en T3.)
+    it('trocea el rango pedido entero en páginas de ≤ 1000 velas', async () => {
       const getCandles = vi.fn<MarketDataProvider['getCandles']>(NO_FETCH)
       const { result } = renderWindow('chart', [], getCandles)
 
@@ -245,7 +248,7 @@ describe('useChartWindow', () => {
         result.current.window.setVisibleRange({ from: T0, to: T0 + 11_999 * HOUR })
       })
 
-      expect(getCandles).toHaveBeenCalledTimes(5)
+      expect(getCandles).toHaveBeenCalledTimes(12) // 12000 velas → 12 páginas, nada abandonado
       for (const [, , range] of getCandles.mock.calls) {
         const candles = Math.floor(((range?.to ?? 0) - (range?.from ?? 0)) / HOUR) + 1
         expect(candles).toBeLessThanOrEqual(1000)

@@ -3,15 +3,34 @@ import type { TimeRange } from '@/api/marketDataProvider'
 import { Candle } from '@/domain/candles/candle'
 import { Timeframe } from '@/domain/candles/timeframe'
 
-/** Velas acumuladas que la ventana acepta cargar en una ampliación (techo de auto-fetch). */
+/** Ancho máximo de la ventana en velas (zoom out incluido, D2): el único tope.
+ *  No es un techo de importación — el recuento de una pasada lo deciden los
+ *  huecos del rango pedido (plan `window-pagination-plan.md`). */
 export const MAX_WINDOW_CANDLES = 5 * MAX_CANDLES
 
 /**
- * Peticiones que una sola pasada de auto-carga puede hacer: complementa el techo
- * de velas, que no limita el número de peticiones cuando los huecos son
- * pequeños (p. ej. la separación entre velas de otro timeframe).
+ * Umbral de fusión (D9): con más huecos que esto en una pasada se planifica el
+ * tramo completo (el merge del repositorio absorbe el solape) en lugar de
+ * abandonar el resto del rango. Mantiene acotadas las peticiones patológicas
+ * (serie poco densa) sin dejar huecos sin cubrir.
  */
 export const MAX_WINDOW_REQUESTS = 20
+
+/**
+ * Ancho máximo de la ventana (D2): si el rango CERRADO lo supera, recorta el
+ * inicio preservando `to` (D7: el presente siempre visible). Los límites sin
+ * decidir no se tocan — los ancla `resolveRange` con este mismo ancho.
+ */
+export function clampRangeWidth(
+  range: TimeRange,
+  timeframe: Timeframe,
+  max: number = MAX_WINDOW_CANDLES,
+): TimeRange {
+  const { from, to } = range
+  if (from === undefined || to === undefined) return range
+  if (Math.floor((to - from) / timeframe.ms) + 1 <= max) return range
+  return { from: Math.max(0, to - (max - 1) * timeframe.ms), to }
+}
 
 /** Rango con ambos límites decididos (el planificador trabaja sobre estos). */
 interface Span {
@@ -20,9 +39,10 @@ interface Span {
 }
 
 /**
- * Rango deseado + velas ya disponibles → trozos a pedir al proveedor, cada uno
- * ≤ `MAX_CANDLES` y sin exceder `MAX_WINDOW_CANDLES` en total (el recorte se
- * hace por el inicio del rango, en orden ascendente).
+ * Rango deseado + velas ya disponibles → trozos a pedir al proveedor, **todos**
+ * los huecos y cada trozo ≤ `MAX_CANDLES` (una petición = una página). Sin
+ * techo de recuento: el plan lo deciden los huecos (plan
+ * `window-pagination-plan.md`, D1/D3).
  *
  * `available` se asume ordenado ascendentemente (contrato de `CandleRepository`).
  * `[]` = todo cubierto; `from > to` → `RangeError` (mismo contrato que
@@ -40,27 +60,24 @@ export function planWindowRequests(
   if (wanted === null) return []
 
   const gaps = uncoveredSpans(wanted, available, timeframe)
-  const requests: TimeRange[] = []
-  let budget = MAX_WINDOW_CANDLES
+  return mergeIfPathological(gaps).flatMap((gap) => splitIntoRequests(gap, timeframe))
+}
 
-  for (const gap of gaps) {
-    if (budget <= 0 || requests.length >= MAX_WINDOW_REQUESTS) break
-    const candles = Math.min(spanCount(gap, timeframe), budget)
-    budget -= candles
-    requests.push(
-      ...splitIntoRequests(
-        { from: gap.from, to: gap.from + (candles - 1) * timeframe.ms },
-        timeframe,
-      ),
-    )
-  }
-
-  return requests
+/** Más huecos que el umbral (D9) → un solo tramo; si no, hueco a hueco. */
+function mergeIfPathological(gaps: readonly Span[]): readonly Span[] {
+  if (gaps.length <= MAX_WINDOW_REQUESTS) return gaps
+  const first = gaps[0]
+  const last = gaps[gaps.length - 1]
+  if (first === undefined || last === undefined) return gaps
+  return [{ from: first.from, to: last.to }]
 }
 
 /**
- * Rango deseado acotado al techo: los límites sin decidir se anclan al otro
- * extremo contando `MAX_WINDOW_CANDLES` velas; rango invertido → `RangeError`.
+ * Rango con ambos límites decidido se usa tal cual (**sin recorte**: el ancho
+ * lo puso quien llamó — el viewport ya vino acotado con `clampRangeWidth` o son
+ * las fechas del usuario). Los límites sin decidir se anclan al otro extremo
+ * contando `MAX_WINDOW_CANDLES` velas (ancho de ventana); invertido →
+ * `RangeError`.
  */
 function resolveRange(range: TimeRange, timeframe: Timeframe): Span | null {
   const { from, to } = range
@@ -70,9 +87,9 @@ function resolveRange(range: TimeRange, timeframe: Timeframe): Span | null {
   }
 
   const room = (MAX_WINDOW_CANDLES - 1) * timeframe.ms
-  const start = from ?? Math.max(0, (to as number) - room)
-  const end = Math.min(to ?? start + room, start + room)
-  return { from: start, to: end }
+  if (from === undefined) return { from: Math.max(0, (to as number) - room), to: to as number }
+  if (to === undefined) return { from, to: from + room }
+  return { from, to }
 }
 
 /** Tramos sin velas dentro del rango, en orden ascendente. */
