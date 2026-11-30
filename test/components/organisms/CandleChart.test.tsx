@@ -269,6 +269,37 @@ describe('CandleChart', () => {
       expect(timeScaleMock.fitContent).not.toHaveBeenCalled()
     })
 
+    it('el rango acotado de la ventana se aplica aunque el chart haya emitido el ancho (D2)', () => {
+      const setVisibleRange = vi.fn()
+      const { rerender } = render(
+        <CandleChart
+          window={chartWindowStub({
+            candles: [candle(1_000)],
+            range: { from: 5_000, to: 10_000 },
+            setVisibleRange,
+          })}
+        />,
+      )
+      expect(timeScaleMock.setVisibleRange).toHaveBeenLastCalledWith({ from: 5, to: 10 })
+
+      // Zoom out: el chart emite un rango más ancho y la ventana lo acota (D2).
+      act(() => rangeHandler()?.({ from: 0, to: 10 }))
+      expect(setVisibleRange).toHaveBeenLastCalledWith({ from: 0, to: 10_000 })
+
+      // La ventana guarda el acotado (mismos valores que al montar, objeto nuevo):
+      // el effect debe volver a aplicarlo y no dejar el chart en el ancho.
+      rerender(
+        <CandleChart
+          window={chartWindowStub({
+            candles: [candle(1_000)],
+            range: { from: 5_000, to: 10_000 },
+            setVisibleRange,
+          })}
+        />,
+      )
+      expect(timeScaleMock.setVisibleRange).toHaveBeenLastCalledWith({ from: 5, to: 10 })
+    })
+
     it('devuelve el rango visible a la ventana con subscribeVisibleTimeRangeChange', () => {
       const setVisibleRange = vi.fn()
       render(

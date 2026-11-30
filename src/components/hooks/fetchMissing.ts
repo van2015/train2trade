@@ -33,8 +33,16 @@ const inFlight = new Map<string, Promise<number>>()
  * repositorio, planifica los huecos del rango y baja página a página hasta
  * cubrirlos o hasta el primer fallo — el recuento lo decide lo que falta, no
  * una constante (D3). No recarga ni pone status: lo deciden los llamantes (D10).
+ *
+ * `onPlanned` se dispara **sincrónicamente con el plan** (antes de la primera
+ * página y sin planificar dos veces): el llamante decide así su estado —p. ej.
+ * la ventana solo enciende `busy` si va a haber peticiones—.
  */
-export async function fetchMissing(deps: FetchDeps, range: TimeRange): Promise<FetchOutcome> {
+export async function fetchMissing(
+  deps: FetchDeps,
+  range: TimeRange,
+  onPlanned?: (planned: number) => void,
+): Promise<FetchOutcome> {
   let planned = 0
   let loaded = 0
   try {
@@ -43,9 +51,9 @@ export async function fetchMissing(deps: FetchDeps, range: TimeRange): Promise<F
 
     const available = deps.repository.find(deps.instrument, deps.timeframe)
     const requests = planWindowRequests(wanted, available, deps.timeframe)
-    if (requests.length === 0) return { planned, loaded }
-
     planned = requests.length
+    onPlanned?.(planned)
+    if (requests.length === 0) return { planned, loaded }
     for (const request of requests) {
       loaded += await loadPage(deps, request)
     }

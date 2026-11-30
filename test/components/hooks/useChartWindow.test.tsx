@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MarketDataProvider, TimeRange } from '@/api/marketDataProvider'
+import { MAX_WINDOW_CANDLES } from '@/api/windowFetch'
 import { type WindowKind, useChartWindow } from '@/components/hooks/useChartWindow'
 import { type MarketDataSource, type Status } from '@/components/hooks/useMarketData'
 import { DEFAULT_INDICATOR_SETTINGS, type IndicatorSettings } from '@/components/utils/chartData'
@@ -237,22 +238,75 @@ describe('useChartWindow', () => {
       expect(result.current.harness.statuses.at(-1)).toEqual(result.current.window.status)
     })
 
-    // Contrato `window-pagination-plan.md` (D3): el planificador NO recorta rangos
-    // cerrados — trocea el rango pedido entero en páginas de ≤ 1000. (Antes el
-    // techo de 5000 lo dejaba a 5 llamadas; el ancho lo acota la ventana en T3.)
-    it('trocea el rango pedido entero en páginas de ≤ 1000 velas', async () => {
+    // D2/D3 (window-pagination-plan.md): el tope vive en el VIEWPORT — la ventana
+    // acota el rango ancho al máximo y solo pide el tramo acotado. (T1 liberó al
+    // planificador; desde aquí el ancho lo acota esta ventana, no la planificación.)
+    it('acota el rango ancho al máximo de ventana y solo pide ese tramo', async () => {
       const getCandles = vi.fn<MarketDataProvider['getCandles']>(NO_FETCH)
+      const { result } = renderWindow('chart', [], getCandles)
+      const to = T0 + 12_000 * HOUR // 12001 velas: más que MAX_WINDOW_CANDLES
+
+      await act(async () => {
+        result.current.window.setVisibleRange({ from: T0, to })
+      })
+
+      const clampedFrom = to - (MAX_WINDOW_CANDLES - 1) * HOUR
+      expect(result.current.window.range).toEqual({ from: clampedFrom, to })
+      expect(getCandles).toHaveBeenCalledTimes(5) // 5000 velas acotadas → 5 páginas
+      for (const [, , range] of getCandles.mock.calls) {
+        const page = Math.floor(((range?.to ?? 0) - (range?.from ?? 0)) / HOUR) + 1
+        expect(page).toBeLessThanOrEqual(1000)
+        expect(range?.from ?? 0).toBeGreaterThanOrEqual(clampedFrom) // el ancho jamás se pide
+      }
+    })
+
+    it('cubre todos los huecos de la ventana aunque superen el techo de peticiones', async () => {
+      // Serie poco densa: 50 velas de 1h con 1h de separación → 49 huecos (el
+      // techo antiguo era 20 y abandonaba el resto del rango).
+      const seed = Array.from({ length: 50 }, (_, index) => candle(T0 + index * 2 * HOUR, 100))
+      const getCandles = vi.fn<MarketDataProvider['getCandles']>(async (_i, _t, range) => {
+        const from = range?.from ?? 0
+        const to = range?.to ?? 0
+        const total = Math.floor((to - from) / HOUR) + 1
+        return Array.from({ length: total }, (_, index) => candle(from + index * HOUR, 100))
+      })
+      const { result } = renderWindow('chart', seed, getCandles)
+
+      await act(async () => {
+        result.current.window.setVisibleRange({ from: T0, to: T0 + 98 * HOUR })
+      })
+
+      await waitFor(() => expect(result.current.window.busy).toBe(false))
+      expect(getCandles).toHaveBeenCalledTimes(1) // fusionado en un tramo (D9)
+      expect(result.current.window.candles).toHaveLength(99) // 0..98 sin huecos
+      expect(result.current.window.status).toMatchObject({ kind: 'success' })
+    })
+
+    it('un fallo a mitad deja lo guardado visible y el status en error (D10)', async () => {
+      let calls = 0
+      const getCandles = vi.fn<MarketDataProvider['getCandles']>(async (_i, _t, range) => {
+        calls += 1
+        if (calls === 2) throw new Error('red caída')
+        const from = range?.from ?? 0
+        const to = range?.to ?? 0
+        const total = Math.floor((to - from) / HOUR) + 1
+        return Array.from({ length: total }, (_, index) => candle(from + index * HOUR, 100))
+      })
       const { result } = renderWindow('chart', [], getCandles)
 
       await act(async () => {
-        result.current.window.setVisibleRange({ from: T0, to: T0 + 11_999 * HOUR })
+        result.current.window.setVisibleRange({ from: T0, to: T0 + 12_000 * HOUR })
       })
 
-      expect(getCandles).toHaveBeenCalledTimes(12) // 12000 velas → 12 páginas, nada abandonado
-      for (const [, , range] of getCandles.mock.calls) {
-        const candles = Math.floor(((range?.to ?? 0) - (range?.from ?? 0)) / HOUR) + 1
-        expect(candles).toBeLessThanOrEqual(1000)
-      }
+      expect(getCandles).toHaveBeenCalledTimes(2) // la 3ª jamás se pide
+      expect(result.current.window.busy).toBe(false)
+      expect(result.current.window.status).toMatchObject({
+        kind: 'error',
+        text: expect.stringContaining('red caída'),
+      })
+      // D10: la página 1 ya guardada se recarga y se ve pese al error.
+      await waitFor(() => expect(result.current.window.candles).toHaveLength(1_000))
+      expect(result.current.harness.statuses.at(-1)).toEqual(result.current.window.status)
     })
 
     it('dos ventanas no piden el mismo trozo a la vez (dedup en vuelo)', async () => {

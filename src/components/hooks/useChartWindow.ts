@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import type { TimeRange } from '@/api/marketDataProvider'
-import { planWindowRequests } from '@/api/windowFetch'
+import { clampRangeWidth } from '@/api/windowFetch'
 import { type MarketDataSource, type Status } from '@/components/hooks/useMarketData'
 import type { StoredChartUi } from '@/components/utils/chartUiStorage'
 import { type ChartLine, buildLines } from '@/components/utils/chartData'
-import { describeError } from '@/domain/errors'
+import { describeFetchError, fetchMissing } from '@/components/hooks/fetchMissing'
 import { Candle } from '@/domain/candles/candle'
 
 /** Vistas con ventana propia (subconjunto de `MainViewId`). */
@@ -55,9 +55,6 @@ interface WindowState {
   busy: boolean
   status: Status
 }
-
-/** Peticiones en vuelo compartidas: dos ventanas no piden el mismo trozo a la vez. */
-const inFlight = new Map<string, Promise<number>>()
 
 class WindowStore implements ChartWindow {
   readonly kind: WindowKind
@@ -122,10 +119,14 @@ class WindowStore implements ChartWindow {
   getSnapshot = (): ChartWindow => this.snapshot
 
   setVisibleRange = (range: TimeRange): void => {
-    // Eco de `setData`: un rango equivalente al expuesto no cambia nada ni recarga.
-    if (equivalentRanges(range, this.state.range)) return
-    this.apply({ range })
-    void this.ensureData(range)
+    const clamped = clampRangeWidth(range, this.source.timeframe)
+    // Eco de `setData`: un rango equivalente al expuesto no cambia nada ni
+    // recarga. Si hubo que acotar (D2), en cambio, se guarda aunque sus valores
+    // coincidan con los expuestos: el chart está mostrando el ancho y hay que
+    // devolverle el acotado — el objecto nuevo dispara el effect que lo aplica.
+    if (equivalentRanges(clamped, range) && equivalentRanges(range, this.state.range)) return
+    this.apply({ range: clamped })
+    void this.ensureData(clamped)
   }
 
   reload = async (): Promise<void> => {
@@ -162,58 +163,37 @@ class WindowStore implements ChartWindow {
   }
 
   /**
-   * Rellena los huecos del rango deseado (lo disponible en la fuente → proveedor),
-   * con techo (`planWindowRequests`) y recorte anti-futuro al cursor (§7B/§2.3).
+   * Rellena los huecos del rango deseado con `fetchMissing` (huecos = rango −
+   * repositorio; sin techo de recuento). El ancho lo acota el viewport (D2, ya
+   * hecho al entrar) y el recorte anti-futuro sigue mandando sobre él (§7B/§2.3).
    */
   private async ensureData(range: TimeRange): Promise<void> {
     const source = this.source
-    const wanted = freshRange(range, source.candles, this.cursor)
+    const wanted = freshRange(clampRangeWidth(range, source.timeframe), source.candles, this.cursor)
     if (wanted === null) return
 
-    const requests = planWindowRequests(wanted, source.candles, source.timeframe)
-    if (requests.length === 0) return
-
     const generation = this.generation
-    this.apply({ busy: true, status: null })
+    const outcome = await fetchMissing(source, wanted, (planned) => {
+      // Sin peticiones no hay nada que cargar: `busy` ni se enciende (ni se notifica).
+      if (planned > 0) this.apply({ busy: true, status: null })
+    })
+    // Cambio de par en vuelo: el resultado de esta pasada ya no significa nada.
+    if (generation !== this.generation) return
 
-    let loaded = 0
-    try {
-      for (const request of requests) {
-        loaded += await this.load(source, request)
-      }
-      if (generation !== this.generation) return
-      const status: Status = {
-        kind: 'success',
-        text: `${loaded} velas cargadas de ${source.instrument} (${source.timeframe})`,
-      }
-      source.reload()
-      this.apply({ busy: false, status })
-      source.onStatus(status)
-    } catch (error) {
-      if (generation !== this.generation) return
-      const status: Status = { kind: 'error', text: describeError(error) }
-      this.apply({ busy: false, status })
-      source.onStatus(status)
-    }
-  }
+    // D10: lo guardado se ve también si la pasada se cortó a mitad.
+    if (outcome.planned > 0) source.reload()
 
-  /** Descarga un trozo y lo guarda; misma clave → misma promesa compartida. */
-  private load(source: MarketDataSource, range: TimeRange): Promise<number> {
-    const key = `${source.instrument}|${source.timeframe}|${range.from}|${range.to}`
-    const pending = inFlight.get(key)
-    if (pending !== undefined) return pending
+    if (outcome.error === undefined && outcome.planned === 0) return // nada que notificar
 
-    const task = source.provider
-      .getCandles(source.instrument, source.timeframe, range)
-      .then((fetched) => {
-        source.repository.save(source.instrument, source.timeframe, fetched)
-        return fetched.length
-      })
-      .finally(() => {
-        inFlight.delete(key)
-      })
-    inFlight.set(key, task)
-    return task
+    const status: Status =
+      outcome.error === undefined
+        ? {
+            kind: 'success',
+            text: `${outcome.loaded} velas cargadas de ${source.instrument} (${source.timeframe})`,
+          }
+        : { kind: 'error', text: describeFetchError(outcome.error, outcome.loaded) }
+    this.apply(outcome.planned > 0 ? { busy: false, status } : { status })
+    source.onStatus(status)
   }
 
   private apply(patch: Partial<WindowState>): void {

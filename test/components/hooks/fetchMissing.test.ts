@@ -192,6 +192,25 @@ describe('fetchMissing', () => {
     expect(provider.getCandles).not.toHaveBeenCalled()
   })
 
+  it('avisa del plan antes de la primera página (onPlanned)', async () => {
+    const repository = fakeRepository()
+    const provider = fakeProvider()
+    const onPlanned = vi.fn()
+
+    await fetchMissing(
+      depsOf(repository, provider),
+      { from: T0, to: T0 + 11_999 * HOUR },
+      onPlanned,
+    )
+
+    expect(onPlanned).toHaveBeenCalledWith(12)
+    // Sincrónico con el plan: el llamante decide su estado (p. ej. `busy`)
+    // antes de que empiece a llegar datos y sin planificar dos veces.
+    const plannedAt = onPlanned.mock.invocationCallOrder[0] ?? 0
+    const fetchedAt = provider.getCandles.mock.invocationCallOrder[0] ?? Infinity
+    expect(plannedAt).toBeLessThan(fetchedAt)
+  })
+
   it('un rango enteramente futuro no pide nada (D8)', async () => {
     const now = Date.now()
     const repository = fakeRepository()
