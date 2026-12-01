@@ -12,12 +12,14 @@ export interface ScaleChannels {
   yToPrice(y: number): number | null
 }
 
-/** Las mismas cuatro conversiones, resolviendo también el hueco (fuera de datos). */
+/** Las mismas conversiones, resolviendo también el hueco (fuera de datos). */
 export interface GapScale {
   timeToX(time: number): number | null
   xToTime(x: number): number | null
   priceToY(price: number): number | null
   yToPrice(y: number): number | null
+  /** Índice lógico del chart (fraccional; fuera de datos = hueco) → tiempo. */
+  timeAtIndex(index: number): number | null
 }
 
 /**
@@ -89,6 +91,7 @@ export function createGapScale(
       if (slope === null) return null
       return slope.low + (y - slope.yLow) / slope.slope
     },
+    timeAtIndex: (index) => indexToTime(index, getCandles(), barMsOf(getCandles())),
   }
 }
 

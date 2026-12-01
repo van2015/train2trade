@@ -313,12 +313,20 @@ export function CandleChart({
     // El viewport del chart escribe la ventana (zoom persistente por pestaña).
     chart.timeScale().subscribeVisibleTimeRangeChange((visible) => {
       if (visible === null) return
-      const from = typeof visible.from === 'number' ? visible.from * 1000 : null
-      const to = typeof visible.to === 'number' ? visible.to * 1000 : null
+      // lightweight-charts recorta el rango visible a [primera, última] vela:
+      // el hueco que se ve (más allá de los datos) no llega a la ventana, que
+      // así nunca pide lo que falta fuera de los extremos. El rango LÓGICO sí
+      // llega sin recortar (fraccional) y la GapScale lo traduce — la misma
+      // conversión de pintado, hit test y puntero (D4); el valor de la librería
+      // queda de respaldo (p. ej. sin velas).
+      const logical = chart.timeScale().getVisibleLogicalRange()
+      const scaleFrom = logical === null ? null : scale.timeAtIndex(logical.from)
+      const scaleTo = logical === null ? null : scale.timeAtIndex(logical.to)
+      const from = scaleFrom ?? (typeof visible.from === 'number' ? visible.from * 1000 : null)
+      const to = scaleTo ?? (typeof visible.to === 'number' ? visible.to * 1000 : null)
       if (from === null || to === null) return
-      // El chart es la autoridad sobre lo que muestra: queda marcado como
-      // aplicado para no re-afirmarlo — su `to` viene recortado a la última
-      // vela y re-aplicarlo cerraría el hueco y recalcularía la escala.
+      // El rango emitido queda marcado como «aplicado» para no reafirmarlo:
+      // re-aplicar un equivalente cerraría el hueco y recalcularía la escala.
       viewportRef.current = { from, to }
       store.setVisibleRange({ from, to })
     })

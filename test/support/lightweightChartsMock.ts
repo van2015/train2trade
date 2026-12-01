@@ -70,6 +70,9 @@ export const timeScaleMock = {
   subscribeVisibleTimeRangeChange: vi.fn((handler: unknown) => {
     chartEvents.rangeHandler = handler as (visible: { from: number; to: number }) => void
   }),
+  // Rango lógico (fraccional, sin recortar a los datos). `null` por defecto:
+  // quien necesite el hueco lo rellena con mockReturnValueOnce.
+  getVisibleLogicalRange: vi.fn<() => { from: number; to: number } | null>(() => null),
   timeToCoordinate: vi.fn<(time: number) => number | null>(() => null),
   coordinateToTime: vi.fn<(x: number) => number | null>(() => null),
 }

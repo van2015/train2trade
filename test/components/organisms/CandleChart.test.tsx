@@ -300,6 +300,22 @@ describe('CandleChart', () => {
       expect(timeScaleMock.setVisibleRange).toHaveBeenLastCalledWith({ from: 5, to: 10 })
     })
 
+    it('extiende el rango emitido al hueco visible, más allá de los datos', () => {
+      const setVisibleRange = vi.fn()
+      // lightweight-charts recorta el rango visible a [primera, última] vela al
+      // pasarlo a tiempo; el rango LÓGICO sí llega hasta el hueco (fraccional).
+      timeScaleMock.getVisibleLogicalRange.mockReturnValueOnce({ from: -0.5, to: 6 })
+      const candles = [candle(1_000), candle(2_000), candle(3_000), candle(4_000)]
+      render(<CandleChart window={chartWindowStub({ candles, setVisibleRange })} />)
+
+      const handler = rangeHandler()
+      act(() => handler({ from: 1, to: 4 })) // lo que la librería reporta (recortado)
+
+      // La GapScale traduce el índice lógico con el paso nominal (1000 ms):
+      // -0.5 → medio paso antes de la primera; 6 → dos pasos después de la última.
+      expect(setVisibleRange).toHaveBeenCalledWith({ from: 500, to: 7_000 })
+    })
+
     it('devuelve el rango visible a la ventana con subscribeVisibleTimeRangeChange', () => {
       const setVisibleRange = vi.fn()
       render(

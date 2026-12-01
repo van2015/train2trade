@@ -50,6 +50,23 @@ function scale(candles: readonly Candle[] = SERIES, channels?: ScaleChannels) {
 }
 
 describe('createGapScale', () => {
+  it('traduce el índice lógico fuera de datos con la vela nominal (hueco)', () => {
+    const gap = scale()
+
+    expect(gap.timeAtIndex(-2)).toBe(T0 - 2 * HOUR)
+    expect(gap.timeAtIndex(SERIES.length - 1 + 3)).toBe(T0 + (SERIES.length + 2) * HOUR)
+  })
+
+  it('un índice lógico fraccional dentro de los datos interpola entre sus velas', () => {
+    const gap = scale()
+
+    expect(gap.timeAtIndex(1.5)).toBe(T0 + 1.5 * HOUR)
+  })
+
+  it('sin velas no hay índice que traducir', () => {
+    expect(scale([]).timeAtIndex(0)).toBeNull()
+  })
+
   it('dentro de los datos devuelve la coordenada del canal', () => {
     const gap = scale()
 

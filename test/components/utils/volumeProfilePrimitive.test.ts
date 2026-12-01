@@ -341,6 +341,7 @@ describe('escala con hueco', () => {
       xToTime: () => null,
       priceToY: (price) => 300 - price,
       yToPrice: () => null,
+      timeAtIndex: () => null, // solo lo usa el viewport del chart
     })
     const render = buildProfileRender(
       CANDLES,
