@@ -436,12 +436,12 @@ describe('App', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Descargar velas' }))
 
-    // D5 (sin fechas): el rango se ancla al presente con el ancho de ventana
-    // (5000 velas) → 5 páginas. El fake devuelve siempre la misma kline y el
-    // repositorio la deduplica: 5 velas descargadas, 1 vela guardada.
-    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(5))
+    // D5 (revisado): sin fechas → las últimas MAX_CANDLES velas, una sola
+    // página. El fake devuelve siempre la misma kline y el repositorio la
+    // deduplica: 1 velas descargadas, 1 vela guardada.
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1))
     await waitFor(() =>
-      expect(screen.getByTestId('status')).toHaveTextContent('5 velas descargadas'),
+      expect(screen.getByTestId('status')).toHaveTextContent('1 velas descargadas'),
     )
     expect(screen.getByText('1 velas')).toBeInTheDocument()
     expect(screen.queryByTestId('chart-empty')).not.toBeInTheDocument()
@@ -511,6 +511,10 @@ describe('App', () => {
 
     try {
       const { fetchImpl } = renderApp()
+      // Con fechas el rango son 1104 velas → 2 páginas: la 1ª se guarda y la
+      // 2ª topa con la cuota (sin fechas D5 ahora es 1 sola página).
+      fireEvent.change(screen.getByLabelText('Desde'), { target: { value: '2024-01-01' } })
+      fireEvent.change(screen.getByLabelText('Hasta'), { target: { value: '2024-02-15' } })
       fireEvent.click(screen.getByRole('button', { name: 'Descargar velas' }))
 
       await waitFor(() =>

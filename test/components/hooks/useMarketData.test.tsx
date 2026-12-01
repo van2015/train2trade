@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { MarketDataProvider, TimeRange } from '@/api/marketDataProvider'
-import { MAX_WINDOW_CANDLES } from '@/api/windowFetch'
+import { MAX_CANDLES } from '@/api/candleRequest'
 import { type MarketDataSource, useMarketData } from '@/components/hooks/useMarketData'
 import type { StoredChartUi } from '@/components/utils/chartUiStorage'
 import { DEFAULT_INDICATOR_SETTINGS } from '@/components/utils/chartData'
@@ -234,7 +234,10 @@ describe('useMarketData', () => {
       expect(result.current.busy).toBe(false)
     })
 
-    it('sin fechas descarga lo que falta del rango anclado al presente (D5)', async () => {
+    // D5 (revisado con el usuario, 2026-11-30): sin fechas → las últimas
+    // MAX_CANDLES velas = una sola página; la ventana completa el resto al
+    // acercarse a ella (zoom/pan + auto-carga).
+    it('sin fechas descarga las últimas MAX_CANDLES velas que falten (D5)', async () => {
       const repository = new CandleRepository(new MemoryStorage())
       const getCandles = vi.fn<MarketDataProvider['getCandles']>(async () => [])
       const { result } = renderHook(() => useMarketData({ repository, provider: { getCandles } }))
@@ -243,9 +246,9 @@ describe('useMarketData', () => {
         await result.current.onFetch(undefined)
       })
 
-      expect(getCandles).toHaveBeenCalledTimes(5) // ancho de ventana (5000) → 5 páginas
+      expect(getCandles).toHaveBeenCalledTimes(1) // ancho de una página
       const now = Date.now()
-      const beforeWindow = now - MAX_WINDOW_CANDLES * HOUR
+      const beforeWindow = now - MAX_CANDLES * HOUR
       for (const [, , range] of getCandles.mock.calls) {
         expect(range?.to ?? Infinity).toBeLessThanOrEqual(now) // D8: sin futuro
         expect(range?.from ?? 0).toBeGreaterThan(beforeWindow) // anclado al presente
