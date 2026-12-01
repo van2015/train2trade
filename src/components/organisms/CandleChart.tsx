@@ -319,8 +319,19 @@ export function CandleChart({ window: store, drawings }: CandleChartProps) {
     candleSeries.setData(toCandlestickData(candles))
     volumeSeries.setData(toVolumeData(candles))
     lastPriceLineRef.current = syncLastPriceLine(candleSeries, lastPriceLineRef.current, candles)
-    // Datos nuevos: el viewport no se toca (la librería conserva el rango lógico).
-    applyViewport(win.range)
+
+    if (candles.length === 0) {
+      // Sin datos no hay vista que conservar (par/proveedor nuevo o arranque):
+      // con los primeros datos se vuelve a encajar (rango persistido o fitContent).
+      viewportRef.current = null
+      return
+    }
+    // Datos nuevos: la vista NO se reajusta — lightweight-charts conserva el
+    // rango lógico al hacer `setData`. Solo se encaja si aún no hay vista
+    // (primeros datos): re-aplicar aquí el rango de la ventana —que puede estar
+    // detrás del chart si el usuario se acababa de mover— haría saltar la vista
+    // al llegar los datos.
+    if (viewportRef.current === null) applyViewport(win.range)
   }, [candles])
 
   useEffect(() => {

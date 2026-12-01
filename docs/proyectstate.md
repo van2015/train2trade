@@ -4,8 +4,12 @@
 > (arquitectura y fases) y [`refactors-no-realizados.md`](./refactors-no-realizados.md) (refactors aplazados).
 >
 > Última actualización: 2026-12-01 — `pnpm test && pnpm typecheck && pnpm format:check &&
-pnpm imports:check && pnpm docs:check` en verde (**1589 tests**, 115 archivos) y `pnpm build`
-> compila sin errores: **sidebar colapsable y fin del scroll de página** (UI): un conmutador en
+pnpm imports:check && pnpm docs:check` en verde (**1591 tests**, 115 archivos) y `pnpm build`
+> compila sin errores: **sin reajuste de la vista al pintar datos nuevos** (CandleChart): el
+> viewport solo se encaja con los primeros datos (rango persistido o `fitContent`) o al quedar
+> sin velas (par/proveedor nuevo); con datos que llegan, lightweight-charts conserva el rango
+> lógico y re-aplicar el rango de la ventana —que puede estar detrás del chart si el usuario se
+> acababa de mover— haría saltar la vista. **Sidebar colapsable y fin del scroll de página** (UI): un conmutador en
 > la cabecera del sidebar lo pliega a una tira de 36 px —el contenido se oculta con el atributo
 > `hidden`, sin desmontar, y la elección se persiste en `ui:sidebar-collapsed`—, y `html/body`
 > quedan con `overflow: hidden` (shell de aplicación): la página ya no hace scroll ni muestra

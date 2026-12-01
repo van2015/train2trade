@@ -388,6 +388,53 @@ describe('CandleChart', () => {
         vi.useRealTimers()
       }
     })
+
+    it('datos nuevos no reajustan la vista: no se vuelve a aplicar un rango decidido', () => {
+      const range = { from: 1_000, to: 4_000 }
+      const { rerender } = render(
+        <CandleChart
+          window={chartWindowStub({ candles: [candle(1_000), candle(2_000)], range })}
+        />,
+      )
+      expect(timeScaleMock.setVisibleRange).toHaveBeenCalledWith({ from: 1, to: 4 })
+      const applied = timeScaleMock.setVisibleRange.mock.calls.length
+
+      // El usuario mueve la vista: la librería emite otro rango (la ventana
+      // aún no lo tiene; el rango del stub es el mismo objeto, como en la app)…
+      act(() => rangeHandler()?.({ from: 2, to: 9 }))
+
+      // …y mientras llegan datos nuevos (se pinta la última vela).
+      rerender(
+        <CandleChart
+          window={chartWindowStub({
+            candles: [candle(1_000), candle(2_000), candle(3_000)],
+            range,
+          })}
+        />,
+      )
+
+      // Sin reajuste: la vista manda el chart, no el rango (posiblemente
+      // desactualizado) de la ventana.
+      expect(timeScaleMock.setVisibleRange).toHaveBeenCalledTimes(applied)
+      expect(timeScaleMock.fitContent).not.toHaveBeenCalled()
+    })
+
+    it('sin datos la vista se descarta y los primeros datos la vuelven a encajar', () => {
+      const { rerender } = render(
+        <CandleChart window={chartWindowStub({ candles: [candle(1_000)] })} />,
+      )
+      expect(timeScaleMock.fitContent).toHaveBeenCalledTimes(1)
+      act(() => rangeHandler()?.({ from: 1, to: 3 })) // la vista queda establecida
+
+      // Par/proveedor nuevo: sin velas no hay vista que conservar…
+      rerender(<CandleChart window={chartWindowStub({ candles: [] })} />)
+      // …y con las primeras del nuevo se vuelve a encajar.
+      rerender(
+        <CandleChart window={chartWindowStub({ candles: [candle(1_000), candle(2_000)] })} />,
+      )
+
+      expect(timeScaleMock.fitContent).toHaveBeenCalledTimes(2)
+    })
   })
 
   describe('Fixed Range Volume Profile', () => {
