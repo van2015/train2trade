@@ -55,7 +55,7 @@ export async function fetchMissing(
     const wanted = clampToPresent(range)
     if (wanted === null) return { planned, loaded }
 
-    const available = deps.repository.find(deps.instrument, deps.timeframe)
+    const available = await deps.repository.find(deps.instrument, deps.timeframe)
     requests = planWindowRequests(wanted, available, deps.timeframe)
     planned = requests.length
     onPlanned?.(planned)
@@ -124,8 +124,8 @@ function loadPage(
 
   const task = provider
     .getCandles(instrument, timeframe, range)
-    .then((fetched) => {
-      repository.save(instrument, timeframe, fetched)
+    .then(async (fetched) => {
+      await repository.save(instrument, timeframe, fetched)
       return fetched.length
     })
     .catch((error: unknown) => {

@@ -1,16 +1,10 @@
-import { Candle } from '@/domain/candles/candle'
-import { normalizeCandles } from '@/domain/candles/normalize'
-import { Timeframe } from '@/domain/candles/timeframe'
-import { Instrument } from '@/domain/instruments/instrument'
-import { CorruptedStorageError } from '@/storage/errors'
-import { parseStoredJson, prefixedKeys } from '@/storage/store'
+import type { Candle } from '@/domain/candles/candle'
+import type { Timeframe } from '@/domain/candles/timeframe'
+import type { Instrument } from '@/domain/instruments/instrument'
 
-// La API pública sigue residiendo aquí; la definición vive en `storage/errors`
-// para compartirla con el repositorio de experimentos (Fase 6).
+// Compartido con los dos proveedores (y con el repositorio de experimentos,
+// Fase 6): la definición vive en `storage/errors`.
 export { CorruptedStorageError } from '@/storage/errors'
-
-/** Prefijo de claves (deja espacio para otros repos en el mismo Storage). */
-const KEY_PREFIX = 'candles:'
 
 /** Rango de consulta por timestamps Unix en ms (ambos límites inclusivos). */
 export interface CandleRange {
@@ -18,88 +12,22 @@ export interface CandleRange {
   to?: number
 }
 
+/** Proveedores de almacenamiento de velas (elegible en la UI, `candleStoreChoice`). */
+export type CandleStoreId = 'storage' | 'indexeddb'
+
 /**
- * Repositorio de velas con `Storage` inyectado (localStorage en prod, doble en
- * memoria en tests). Clave `candles:BTC/USDT:1h`; corrupta → `CorruptedStorageError`.
+ * Contrato del repositorio de velas con dos proveedores intercambiables:
+ * `StorageCandleRepository` (localStorage) e `IndexedDbCandleRepository`
+ * (IndexedDB, sin límite de cuota práctico). Es **asíncrono** porque IndexedDB
+ * lo es; el proveedor de `Storage` lo cumple con operaciones síncronas.
  */
-export class CandleRepository {
-  private readonly storage: Storage
-
-  constructor(storage: Storage) {
-    this.storage = storage
-  }
-
-  /** Mergea velas en la clave: dedupe (gana la nueva) + orden ascendente. `[]` es no-op. */
-  save(instrument: Instrument, timeframe: Timeframe, candles: readonly Candle[]): void {
-    if (candles.length === 0) return
-
-    const key = this.keyOf(instrument, timeframe)
-    const merged = normalizeCandles([...this.read(key), ...candles])
-    this.storage.setItem(key, JSON.stringify(merged))
-  }
-
-  /** Velas en `range` inclusivo; `from > to` → `RangeError`. */
-  find(instrument: Instrument, timeframe: Timeframe, range?: CandleRange): Candle[] {
-    const from = range?.from
-    const to = range?.to
-    if (from !== undefined && to !== undefined && from > to) {
-      throw new RangeError('Rango de fechas inválido: from no puede ser mayor que to')
-    }
-
-    const candles = this.read(this.keyOf(instrument, timeframe))
-    if (from === undefined && to === undefined) return candles
-
-    return candles.filter(
-      (candle) =>
-        (from === undefined || candle.time >= from) && (to === undefined || candle.time <= to),
-    )
-  }
-
-  /** Número de velas almacenadas para esa clave (0 si no existe). */
-  count(instrument: Instrument, timeframe: Timeframe): number {
-    return this.read(this.keyOf(instrument, timeframe)).length
-  }
-
+export interface CandleRepository {
+  /** Guarda velas del par (upsert: ante una vela repetida gana la nueva). `[]` es no-op. */
+  save(instrument: Instrument, timeframe: Timeframe, candles: readonly Candle[]): Promise<void>
+  /** Velas en `range` inclusivo, ascendentes; `from > to` → `RangeError`. */
+  find(instrument: Instrument, timeframe: Timeframe, range?: CandleRange): Promise<Candle[]>
+  /** Número de velas almacenadas para ese par (0 si no existe). */
+  count(instrument: Instrument, timeframe: Timeframe): Promise<number>
   /** Instrumentos con datos almacenados, ordenados por `toString()`. */
-  listInstruments(): Instrument[] {
-    const symbols = new Set<string>()
-
-    for (const key of prefixedKeys(this.storage, KEY_PREFIX)) {
-      const rest = key.slice(KEY_PREFIX.length)
-      const separator = rest.lastIndexOf(':')
-      if (separator <= 0) continue
-      try {
-        symbols.add(Instrument.from(rest.slice(0, separator)).toString())
-      } catch {
-        // Clave con nuestro prefijo pero símbolo inválido: no es datos de velas.
-      }
-    }
-
-    return [...symbols].map((symbol) => Instrument.from(symbol)).sort((a, b) => this.bySymbol(a, b))
-  }
-
-  private read(key: string): Candle[] {
-    const raw = this.storage.getItem(key)
-    if (raw === null) return []
-
-    const parsed = parseStoredJson(raw, key)
-
-    if (!Array.isArray(parsed)) {
-      throw new CorruptedStorageError('se esperaba un array de velas', key, parsed)
-    }
-
-    try {
-      return parsed.map((item) => Candle.from(item))
-    } catch (error) {
-      throw new CorruptedStorageError('el array contiene velas inválidas', key, error)
-    }
-  }
-
-  private keyOf(instrument: Instrument, timeframe: Timeframe): string {
-    return `${KEY_PREFIX}${instrument.toString()}:${timeframe.toString()}`
-  }
-
-  private bySymbol(a: Instrument, b: Instrument): number {
-    return a.toString() < b.toString() ? -1 : 1
-  }
+  listInstruments(): Promise<Instrument[]>
 }

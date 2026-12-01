@@ -23,7 +23,7 @@ referencia estable citada por el resto de `docs/`; no renumerar.
 ```
 src/                  → solo código de la app (nunca tests)
   domain/             → lógica pura (sin React, sin I/O)
-  storage/            → repositorios con Storage inyectado
+  storage/            → repositorios con el motor de persistencia inyectado (Storage / IDBFactory)
   api/                → adaptadores al exchange (proveedor de velas)
   components/         → componentes React (Atomic Design: pages, templates, organisms,
                         molecules, atoms, hooks, utils)

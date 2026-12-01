@@ -53,6 +53,15 @@ export interface MarketDataSource {
   onStatus(status: Status): void
 }
 
+/** Serie leída del repositorio con el proveedor y el par al que pertenece. */
+interface StoredSeries {
+  repository: CandleRepository
+  instrument: Instrument
+  timeframe: Timeframe
+  candles: readonly Candle[]
+  error: string | null
+}
+
 /** Rebanada de datos de mercado que comparten el sidebar y el área principal. */
 export interface MarketDataSlice {
   instrument: Instrument
@@ -72,7 +81,7 @@ export interface MarketDataSlice {
   onTimeframeChange: (timeframe: Timeframe) => void
   onSettingsChange: (settings: IndicatorSettings) => void
   onFetch: (range: TimeRange | undefined) => Promise<void>
-  onImport: (candles: readonly Candle[]) => void
+  onImport: (candles: readonly Candle[]) => Promise<void>
   /** Error de un panel (p. ej. el importador CSV) → mensaje en el sidebar. */
   onError: (message: string) => void
 }
@@ -104,9 +113,7 @@ export function useMarketData({
 
   const [instrument, setInstrument] = useState<Instrument>(() => restoredInstrument(initial))
   const [timeframe, setTimeframe] = useState<Timeframe>(() => restoredTimeframe(initial))
-  const [instruments, setInstruments] = useState<readonly Instrument[]>(() =>
-    repository.listInstruments(),
-  )
+  const [instruments, setInstruments] = useState<readonly Instrument[]>([])
   const [settings, setSettings] = useState<IndicatorSettings>(
     () => initial?.indicators ?? DEFAULT_INDICATOR_SETTINGS,
   )
@@ -125,33 +132,75 @@ export function useMarketData({
   const [busy, setBusy] = useState(false)
   /** Cambia en cada `reload()` (guardar/importar): fuerza releer el repositorio. */
   const [version, setVersion] = useState(0)
+  /** Última serie leída, con el proveedor y el par al que pertenece. */
+  const [stored, setStored] = useState<StoredSeries>(() => ({
+    repository,
+    instrument,
+    timeframe,
+    candles: [],
+    error: null,
+  }))
 
   /**
-   * Velas del par activo derivadas **durante el render**: instrumento,
-   * timeframe y serie cambian juntos. Derivarlas en un `useEffect` dejaba un
-   * render «mezclado» (timeframe nuevo con velas del anterior) y, como el chart
-   * emite su rango en ese mismo flush, el auto-fetch trataba la separación
-   * entre las velas viejas como huecos perdidos: lluvia de peticiones al bajar
-   * de timeframe (1h → 1m/5m/15m), nunca al subirlo.
+   * Lectura asíncrona del par activo (los proveedores son async): proveedor y
+   * par viajan con la serie y **durante el render** se expone `[]` si aún no
+   * corresponde — nunca la serie de otro par o proveedor (mismo invariante que
+   * antes: timeframe y serie cambian juntos; un render mezclado dispara
+   * auto-fetch de huecos fantasma).
    */
-  const read = useMemo(() => {
-    try {
-      return { candles: repository.find(instrument, timeframe), error: null as string | null }
-    } catch (error) {
-      return { candles: [] as readonly Candle[], error: describeError(error) }
+  useEffect(() => {
+    let alive = true
+    repository.find(instrument, timeframe).then(
+      (found) => {
+        if (alive) setStored({ repository, instrument, timeframe, candles: found, error: null })
+      },
+      (error: unknown) => {
+        if (alive) {
+          setStored({
+            repository,
+            instrument,
+            timeframe,
+            candles: [],
+            error: describeError(error),
+          })
+        }
+      },
+    )
+    return () => {
+      alive = false
     }
   }, [repository, instrument, timeframe, version])
 
   useEffect(() => {
-    if (read.error !== null) setStatus({ kind: 'error', text: read.error })
-  }, [read])
+    if (stored.error !== null) setStatus({ kind: 'error', text: stored.error })
+  }, [stored])
 
-  const candles = read.candles
+  /** El listado de instrumentos se relée con el mismo disparador que las velas. */
+  useEffect(() => {
+    let alive = true
+    repository.listInstruments().then(
+      (list) => {
+        if (alive) setInstruments(list)
+      },
+      () => {
+        // Sin listado no se rompe nada: las sugerencias quedan como estaban.
+      },
+    )
+    return () => {
+      alive = false
+    }
+  }, [repository, version])
+
+  const candles =
+    stored.repository === repository &&
+    stored.instrument === instrument &&
+    stored.timeframe === timeframe
+      ? stored.candles
+      : []
 
   const reload = useCallback(() => {
-    setInstruments(repository.listInstruments())
     setVersion((current) => current + 1)
-  }, [repository])
+  }, [])
 
   const onFetch = async (range: TimeRange | undefined) => {
     setBusy(true)
@@ -168,9 +217,9 @@ export function useMarketData({
     setBusy(false)
   }
 
-  const onImport = (imported: readonly Candle[]) => {
+  const onImport = async (imported: readonly Candle[]): Promise<void> => {
     try {
-      repository.save(instrument, timeframe, imported)
+      await repository.save(instrument, timeframe, imported)
       reload()
       setStatus({
         kind: 'success',

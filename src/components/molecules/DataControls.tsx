@@ -3,10 +3,17 @@ import { Timeframe } from '@/domain/candles/timeframe'
 import { Instrument } from '@/domain/instruments/instrument'
 import { describeError } from '@/domain/errors'
 import type { TimeRange } from '@/api/marketDataProvider'
+import type { CandleStoreId } from '@/storage/candleRepository'
 import { Field } from '@/components/atoms/Field'
 import { Button } from '@/components/atoms/Button'
 
 const SUGGESTED_INSTRUMENTS = ['BTC/USDT', 'ETH/USDT', 'SOL/USDT', 'BNB/USDT', 'XRP/USDT']
+
+/** Proveedores de velas ofrecidos en el selector (mismos ids que el contrato). */
+const STORE_OPTIONS: readonly { id: CandleStoreId; label: string }[] = [
+  { id: 'indexeddb', label: 'IndexedDB' },
+  { id: 'storage', label: 'Local (localStorage)' },
+]
 
 /** Fechas `YYYY-MM-DD` → `TimeRange` UTC de día completo (inclusivo); vacías → `undefined`. */
 export function buildRange(fromDate: string, toDate: string): TimeRange | undefined {
@@ -32,22 +39,27 @@ export interface DataControlsProps {
   instrument: Instrument
   timeframe: Timeframe
   busy: boolean
+  candleStore: CandleStoreId
   onInstrumentChange: (instrument: Instrument) => void
   onTimeframeChange: (timeframe: Timeframe) => void
+  onCandleStoreChange: (store: CandleStoreId) => void
   onFetch: (range: TimeRange | undefined) => void
 }
 
 /**
- * Selector de instrumento/timeframe, rango de fechas y descarga. Validación
- * local: solo se notifica al padre cuando la entrada es válida.
+ * Selector de instrumento/timeframe, proveedor de almacenamiento, rango de
+ * fechas y descarga. Validación local: solo se notifica al padre cuando la
+ * entrada es válida.
  */
 export function DataControls({
   instruments,
   instrument,
   timeframe,
   busy,
+  candleStore,
   onInstrumentChange,
   onTimeframeChange,
+  onCandleStoreChange,
   onFetch,
 }: DataControlsProps) {
   const [text, setText] = useState(instrument.toString())
@@ -122,6 +134,20 @@ export function DataControls({
           {Timeframe.ALL.map((option) => (
             <option key={option.code} value={option.code}>
               {option.code}
+            </option>
+          ))}
+        </select>
+      </Field>
+
+      <Field htmlFor="data-controls__store" label="Almacenamiento">
+        <select
+          id="data-controls__store"
+          value={candleStore}
+          onChange={(event) => onCandleStoreChange(event.target.value as CandleStoreId)}
+        >
+          {STORE_OPTIONS.map((option) => (
+            <option key={option.id} value={option.id}>
+              {option.label}
             </option>
           ))}
         </select>

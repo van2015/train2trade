@@ -516,7 +516,8 @@ modelos de dominio independientes de React, organizado en tres capas:
 > **Estado: la propuesta de carpetas no se adoptó tal cual.** La estructura real condensa el
 > monolito modular en cuatro carpetas: `src/domain/` (lógica pura por paquetes: `candles`,
 > `strategies`, `execution`, `portfolio`, `backtest`, `replay`, `testforward`, `trading`, `time`…),
-> `src/storage/` (repositorios con `Storage` inyectado), `src/api/` (adaptadores al exchange) y
+> `src/storage/` (repositorios con el motor de persistencia inyectado: `Storage` o `IDBFactory`),
+> `src/api/` (adaptadores al exchange) y
 > `src/components/` (Atomic Design). En la práctica, Application vive en la coordinación de
 > `src/components/` (hooks y `pages/App`). Ver «Estructura de carpetas» en
 > [`AGENTS.md`](../AGENTS.md) y «Estructura de componentes» en [`proyectstate.md`](./proyectstate.md).

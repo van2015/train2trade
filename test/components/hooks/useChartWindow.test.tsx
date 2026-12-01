@@ -15,7 +15,7 @@ import type { StoredChartUi } from '@/components/utils/chartUiStorage'
 import { Candle } from '@/domain/candles/candle'
 import { Timeframe } from '@/domain/candles/timeframe'
 import { Instrument } from '@/domain/instruments/instrument'
-import { CandleRepository } from '@/storage/candleRepository'
+import { StorageCandleRepository } from '@/storage/storageCandleRepository'
 import { candle } from '../../support/candles'
 import { MemoryStorage } from '../../support/memoryStorage'
 
@@ -35,22 +35,19 @@ function series(...indexes: number[]): Candle[] {
 const NO_FETCH: MarketDataProvider['getCandles'] = async () => []
 
 /** Réplica de `useMarketData`: par activo, velas del repositorio y mensajes. */
-function useHarness(seed: readonly Candle[], getCandles: MarketDataProvider['getCandles']) {
-  const [repository] = useState(() => {
-    const repo = new CandleRepository(new MemoryStorage())
-    if (seed.length > 0) repo.save(BTC, TF, seed)
-    return repo
-  })
+function useHarness(
+  repository: StorageCandleRepository,
+  getCandles: MarketDataProvider['getCandles'],
+) {
   const [instrument, setInstrument] = useState<Instrument>(BTC)
   const [timeframe] = useState<Timeframe>(TF)
   const [settings] = useState<IndicatorSettings>(DEFAULT_INDICATOR_SETTINGS)
-  const [candles, setCandles] = useState<readonly Candle[]>(() => repository.find(BTC, TF))
+  const [candles, setCandles] = useState<readonly Candle[]>([])
   const [statuses, setStatuses] = useState<Status[]>([])
 
-  const reload = useCallback(
-    () => setCandles(repository.find(instrument, timeframe)),
-    [repository, instrument, timeframe],
-  )
+  const reload = useCallback(() => {
+    void repository.find(instrument, timeframe).then(setCandles)
+  }, [repository, instrument, timeframe])
 
   useEffect(() => {
     reload()
@@ -73,30 +70,47 @@ function useHarness(seed: readonly Candle[], getCandles: MarketDataProvider['get
   return { source, statuses, setInstrument }
 }
 
-function renderWindow(
+/** Repo nuevo con la semilla ya escrita (los tests no vuelven a tocarlo). */
+async function seededRepository(seed: readonly Candle[]): Promise<StorageCandleRepository> {
+  const repository = new StorageCandleRepository(new MemoryStorage())
+  if (seed.length > 0) await repository.save(BTC, TF, seed)
+  return repository
+}
+
+async function renderWindow(
   kind: WindowKind,
   seed: readonly Candle[],
   getCandles = NO_FETCH,
   initial: StoredChartUi | null = null,
 ) {
-  return renderHook(
+  const repository = await seededRepository(seed)
+  const rendered = renderHook(
     ({ cursor }: { cursor: number | null }) => {
-      const harness = useHarness(seed, getCandles)
+      const harness = useHarness(repository, getCandles)
       const window = useChartWindow(kind, harness.source, cursor, initial)
       return { window, harness }
     },
     { initialProps: { cursor: null as number | null } },
   )
+  if (seed.length > 0) {
+    await waitFor(() => expect(rendered.result.current.window.candles).toHaveLength(seed.length))
+  }
+  return rendered
 }
 
 /** Dos ventanas compartiendo fuente (para el dedup de peticiones en vuelo). */
-function renderWindows(seed: readonly Candle[], getCandles = NO_FETCH) {
-  return renderHook(() => {
-    const harness = useHarness(seed, getCandles)
+async function renderWindows(seed: readonly Candle[], getCandles = NO_FETCH) {
+  const repository = await seededRepository(seed)
+  const rendered = renderHook(() => {
+    const harness = useHarness(repository, getCandles)
     const chart = useChartWindow('chart', harness.source, null)
     const replay = useChartWindow('replay', harness.source, null)
     return { chart, replay, harness }
   })
+  if (seed.length > 0) {
+    await waitFor(() => expect(rendered.result.current.chart.candles).toHaveLength(seed.length))
+  }
+  return rendered
 }
 
 beforeEach(() => {
@@ -105,8 +119,8 @@ beforeEach(() => {
 
 describe('useChartWindow', () => {
   describe('exposición por tipo de ventana', () => {
-    it('sin sesión, la ventana del gráfico expone la serie completa', () => {
-      const { result } = renderWindow('chart', series(0, 1, 2, 3, 4))
+    it('sin sesión, la ventana del gráfico expone la serie completa', async () => {
+      const { result } = await renderWindow('chart', series(0, 1, 2, 3, 4))
 
       expect(result.current.window.candles).toHaveLength(5)
       expect(result.current.window.range).toEqual({})
@@ -114,8 +128,8 @@ describe('useChartWindow', () => {
       expect(result.current.window.status).toBeNull()
     })
 
-    it.each(WINDOW_KINDS)('%s nunca expone velas más allá del cursor', (kind) => {
-      const { result, rerender } = renderWindow(kind, series(0, 1, 2, 3, 4, 5, 6, 7, 8))
+    it.each(WINDOW_KINDS)('%s nunca expone velas más allá del cursor', async (kind) => {
+      const { result, rerender } = await renderWindow(kind, series(0, 1, 2, 3, 4, 5, 6, 7, 8))
       expect(result.current.window.candles).toHaveLength(9)
 
       rerender({ cursor: 3 })
@@ -127,16 +141,16 @@ describe('useChartWindow', () => {
       ])
     })
 
-    it('el cursor también recorta la ventana del gráfico (§7B: nada de futuro)', () => {
-      const { result, rerender } = renderWindow('chart', series(0, 1, 2, 3, 4))
+    it('el cursor también recorta la ventana del gráfico (§7B: nada de futuro)', async () => {
+      const { result, rerender } = await renderWindow('chart', series(0, 1, 2, 3, 4))
 
       rerender({ cursor: 2 })
 
       expect(result.current.window.candles).toHaveLength(2)
     })
 
-    it('las líneas se calculan en la serie completa y se recortan al cursor', () => {
-      const { result, rerender } = renderWindow('replay', series(0, 1, 2, 3, 4, 5, 6, 7, 8))
+    it('las líneas se calculan en la serie completa y se recortan al cursor', async () => {
+      const { result, rerender } = await renderWindow('replay', series(0, 1, 2, 3, 4, 5, 6, 7, 8))
 
       rerender({ cursor: 3 })
 
@@ -146,8 +160,8 @@ describe('useChartWindow', () => {
   })
 
   describe('viewport persistente', () => {
-    it('setVisibleRange guarda el rango y notifica a los suscriptores', () => {
-      const { result } = renderWindow('chart', series(0, 1, 2))
+    it('setVisibleRange guarda el rango y notifica a los suscriptores', async () => {
+      const { result } = await renderWindow('chart', series(0, 1, 2))
       const listener = vi.fn()
       const unsubscribe = result.current.window.subscribe(listener)
 
@@ -168,7 +182,7 @@ describe('useChartWindow', () => {
 
     it('un rango equivalente (±1 s) no notifica ni recarga', async () => {
       const getCandles = vi.fn<MarketDataProvider['getCandles']>(NO_FETCH)
-      const { result } = renderWindow('chart', series(0, 1, 7, 8), getCandles)
+      const { result } = await renderWindow('chart', series(0, 1, 7, 8), getCandles)
       const range = { from: T0, to: T0 + 8 * HOUR }
       const listener = vi.fn()
       result.current.window.subscribe(listener)
@@ -191,7 +205,7 @@ describe('useChartWindow', () => {
 
     it('al cambiar de par el rango y los mensajes vuelven a vacío', async () => {
       const getCandles = vi.fn<MarketDataProvider['getCandles']>(NO_FETCH)
-      const { result } = renderWindow('chart', series(0, 1, 2, 3, 4), getCandles)
+      const { result } = await renderWindow('chart', series(0, 1, 2, 3, 4), getCandles)
 
       await act(async () => {
         result.current.window.setVisibleRange({ from: T0, to: T0 + 4 * HOUR })
@@ -203,7 +217,7 @@ describe('useChartWindow', () => {
       })
 
       expect(result.current.window.range).toEqual({})
-      expect(result.current.window.candles).toEqual([])
+      await waitFor(() => expect(result.current.window.candles).toEqual([]))
       expect(result.current.window.status).toBeNull()
       expect(getCandles).not.toHaveBeenCalled()
     })
@@ -212,7 +226,7 @@ describe('useChartWindow', () => {
   describe('auto-fetch sin techos', () => {
     it('un rango ya cubierto no llama al proveedor', async () => {
       const getCandles = vi.fn<MarketDataProvider['getCandles']>(NO_FETCH)
-      const { result } = renderWindow('chart', series(0, 1, 2, 3, 4), getCandles)
+      const { result } = await renderWindow('chart', series(0, 1, 2, 3, 4), getCandles)
 
       await act(async () => {
         result.current.window.setVisibleRange({ from: T0, to: T0 + 4 * HOUR })
@@ -224,7 +238,7 @@ describe('useChartWindow', () => {
 
     it('un hueco dispara una única llamada con el rango justo', async () => {
       const getCandles = vi.fn<MarketDataProvider['getCandles']>(async () => series(5, 6))
-      const { result } = renderWindow('chart', series(0, 1, 2, 3, 4, 7, 8, 9), getCandles)
+      const { result } = await renderWindow('chart', series(0, 1, 2, 3, 4, 7, 8, 9), getCandles)
 
       await act(async () => {
         result.current.window.setVisibleRange({ from: T0, to: T0 + 9 * HOUR })
@@ -246,7 +260,7 @@ describe('useChartWindow', () => {
     // planificador; desde aquí el ancho lo acota esta ventana, no la planificación.)
     it('acota el rango ancho al máximo de ventana y solo pide ese tramo', async () => {
       const getCandles = vi.fn<MarketDataProvider['getCandles']>(NO_FETCH)
-      const { result } = renderWindow('chart', [], getCandles)
+      const { result } = await renderWindow('chart', [], getCandles)
       const to = T0 + 12_000 * HOUR // 12001 velas: más que MAX_WINDOW_CANDLES
 
       await act(async () => {
@@ -273,7 +287,7 @@ describe('useChartWindow', () => {
         const total = Math.floor((to - from) / HOUR) + 1
         return Array.from({ length: total }, (_, index) => candle(from + index * HOUR, 100))
       })
-      const { result } = renderWindow('chart', seed, getCandles)
+      const { result } = await renderWindow('chart', seed, getCandles)
 
       await act(async () => {
         result.current.window.setVisibleRange({ from: T0, to: T0 + 98 * HOUR })
@@ -295,7 +309,7 @@ describe('useChartWindow', () => {
         const total = Math.floor((to - from) / HOUR) + 1
         return Array.from({ length: total }, (_, index) => candle(from + index * HOUR, 100))
       })
-      const { result } = renderWindow('chart', [], getCandles)
+      const { result } = await renderWindow('chart', [], getCandles)
 
       await act(async () => {
         result.current.window.setVisibleRange({ from: T0, to: T0 + 12_000 * HOUR })
@@ -317,7 +331,7 @@ describe('useChartWindow', () => {
 
     it('dos ventanas no piden el mismo trozo a la vez (dedup en vuelo)', async () => {
       const getCandles = vi.fn<MarketDataProvider['getCandles']>(NO_FETCH)
-      const { result } = renderWindows(series(0, 1, 7, 8), getCandles)
+      const { result } = await renderWindows(series(0, 1, 7, 8), getCandles)
       const range = { from: T0, to: T0 + 8 * HOUR }
 
       await act(async () => {
@@ -332,7 +346,11 @@ describe('useChartWindow', () => {
 
     it('el rango a rellenar se acota al cursor: nada de futuro (§7B/§2.3)', async () => {
       const getCandles = vi.fn<MarketDataProvider['getCandles']>(NO_FETCH)
-      const { result, rerender } = renderWindow('chart', series(0, 1, 3, 4, 5, 6, 7, 8), getCandles)
+      const { result, rerender } = await renderWindow(
+        'chart',
+        series(0, 1, 3, 4, 5, 6, 7, 8),
+        getCandles,
+      )
       rerender({ cursor: 5 })
 
       await act(async () => {
@@ -353,12 +371,13 @@ describe('useChartWindow', () => {
         deferred.release = resolve
       })
       const getCandles = vi.fn<MarketDataProvider['getCandles']>(() => pending)
-      const { result } = renderWindow('chart', [], getCandles)
+      const { result } = await renderWindow('chart', [], getCandles)
 
       act(() => {
         result.current.window.setVisibleRange({ from: T0, to: T0 + 4 * HOUR })
       })
-      expect(result.current.window.busy).toBe(true)
+      // El plan llega tras la lectura del repositorio (async).
+      await waitFor(() => expect(result.current.window.busy).toBe(true))
 
       await act(async () => {
         deferred.release?.([])
@@ -371,7 +390,7 @@ describe('useChartWindow', () => {
         .fn<MarketDataProvider['getCandles']>()
         .mockRejectedValueOnce(new Error('El exchange respondió 500'))
         .mockResolvedValueOnce(series(5, 6))
-      const { result } = renderWindow('chart', series(0, 1, 7, 8), getCandles)
+      const { result } = await renderWindow('chart', series(0, 1, 7, 8), getCandles)
 
       await act(async () => {
         result.current.window.setVisibleRange({ from: T0, to: T0 + 8 * HOUR })
@@ -421,7 +440,7 @@ describe('rango inicial persistido', () => {
     const getCandles = vi.fn(NO_FETCH)
     const initial = chartUi('BTC/USDT:1h', { chart: { from: T0, to: T0 + 8 * HOUR } })
 
-    const { result } = renderWindow('chart', series(0, 1), getCandles, initial)
+    const { result } = await renderWindow('chart', series(0, 1), getCandles, initial)
     await act(async () => {})
 
     // R1: sin ensureData en el ctor, el eco de equivalentRanges impediría la
@@ -430,30 +449,30 @@ describe('rango inicial persistido', () => {
     expect(getCandles).toHaveBeenCalledTimes(1)
   })
 
-  it('sin rango persistido la ventana arranca vacía y no pide nada', () => {
+  it('sin rango persistido la ventana arranca vacía y no pide nada', async () => {
     const getCandles = vi.fn(NO_FETCH)
 
-    const { result } = renderWindow('chart', series(0, 1), getCandles)
+    const { result } = await renderWindow('chart', series(0, 1), getCandles)
 
     expect(result.current.window.range).toEqual({})
     expect(getCandles).not.toHaveBeenCalled()
   })
 
-  it('un rango de otro par no se aplica', () => {
+  it('un rango de otro par no se aplica', async () => {
     const getCandles = vi.fn(NO_FETCH)
     const initial = chartUi('ETH/USDT:1h', { chart: { from: T0, to: T0 + 8 * HOUR } })
 
-    const { result } = renderWindow('chart', series(0, 1), getCandles, initial)
+    const { result } = await renderWindow('chart', series(0, 1), getCandles, initial)
 
     expect(result.current.window.range).toEqual({})
     expect(getCandles).not.toHaveBeenCalled()
   })
 
-  it('cada ventana solo lee el rango guardado para su tipo', () => {
+  it('cada ventana solo lee el rango guardado para su tipo', async () => {
     const getCandles = vi.fn(NO_FETCH)
     const initial = chartUi('BTC/USDT:1h', { chart: { from: T0, to: T0 + HOUR } })
 
-    const { result } = renderWindow('replay', series(0, 1), getCandles, initial)
+    const { result } = await renderWindow('replay', series(0, 1), getCandles, initial)
 
     expect(result.current.window.range).toEqual({})
     expect(getCandles).not.toHaveBeenCalled()

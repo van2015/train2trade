@@ -4,19 +4,14 @@
 > (arquitectura y fases) y [`refactors-no-realizados.md`](./refactors-no-realizados.md) (refactors aplazados).
 >
 > Última actualización: 2026-12-01 — `pnpm test && pnpm typecheck && pnpm format:check &&
-pnpm imports:check && pnpm docs:check` en verde (**1536 tests**, 109 archivos) y `pnpm build`
-> compila sin errores: **revisión de código** (métodos largos, acoplamiento, cohesión) → los dos
-> ciclos de imports del dominio se rompieron con `trading/config.ts` (config, `findConfigProblem` y
-> `BrokerDecorator`, antes en el motor) y `testforward/types.ts` (confirmaciones y log, antes en el
-> orquestador); la lógica de dominio que vivía en la UI pasó a `domain/drawings/positionBox.ts`
-> (reglas de precio de las cajas de posición) y `domain/strategies/previewLevels.ts` (niveles
-> evaluados en la última vela; la UI solo pinta id/label/color); el cierre opcional del backtest
-> rellena con `ExecutionModel.fillMarketAt` (costes en una sola fuente); los dibujos viajan como un
-> solo objeto `DrawingsState` por `MainArea → ChartView → CandleChart` (4 props por nivel en vez
-> de 13) y `StrategyEditor`/`CandleChart` delegan en subcomponentes y en `chartSetup`; los cajones
-> de sastre se dividieron por tema (`boxCoordinates`, `chartColors`/`chartFormat`/`indicatorLines`,
-> `ranking` y `volumeProfile` por fases) y las reglas de validación duplicadas tienen fuente única
-> (`strategies/specContract.ts` + `guards.isPositiveNumber`).
+pnpm imports:check && pnpm docs:check` en verde (**1562 tests**, 112 archivos) y `pnpm build`
+> compila sin errores: **almacenamiento de velas en IndexedDB** (revisión 3): contrato
+> `CandleRepository` (async) con dos proveedores intercambiables — `StorageCandleRepository`
+> (localStorage, el histórico) e `IndexedDbCandleRepository` (IndexedDB, una entrada por vela,
+> sin la cuota de 5 MB) — elegibles en la UI con el selector «Almacenamiento» de Datos
+> (persistido en `ui:candle-store`, por defecto IndexedDB, **sin migración** de los datos
+> legados). `fetchMissing` y `useMarketData` leen/guardan en async y la serie expuesta nunca
+> mezcla proveedor ni par (guard con `[]` hasta que cargue la del actual).
 
 ## Qué hay
 
@@ -67,6 +62,18 @@ el puntero, stop en el extremo visible, objetivo a ratio 1:1) y se ajustan con *
 nivel**; el panel muestra su ratio riesgo/beneficio (ver
 [`plans/position-boxes-plan.md`](./plans/position-boxes-plan.md)).
 
+Y el **almacenamiento de velas en IndexedDB con proveedor elegible** (2026-12-01, revisión 3 de
+[`revision.md`](./revision.md)): `CandleRepository` es un **contrato asíncrono** con dos
+proveedores intercambiables — `StorageCandleRepository` (localStorage, el histórico, su cuota de
+5 MB era el límite alcanzado) e `IndexedDbCandleRepository` (IndexedDB, una entrada por vela en
+la clave compuesta `[instrumento, timeframe, time]`: `put` incremental y rangos de clave sin
+índices)— que la app cablea juntos en `main.tsx`. El usuario elige cuál activo con el selector
+**«Almacenamiento»** de Datos (persistido en `ui:candle-store`, **por defecto IndexedDB**) y
+**sin migración**: los datos legados siguen intactos en localStorage y se recuperan eligiendo
+`Local (localStorage)`. Los consumidores (`fetchMissing`, `useMarketData`) leen y guardan en
+async, y la serie expuesta **nunca mezcla proveedor ni par** (hasta que cargue la del actual se
+expone `[]`, manteniendo el invariante anti «huecos fantasma» del render mezclado).
+
 ## Estructura de componentes (Atomic Design, 2026-11-18)
 
 `src/components/**` está organizado por capas de Atomic Design. Regla de importación: una capa
@@ -95,30 +102,31 @@ src/components/
 
 ### Fase 1 — Datos y gráficos (completa)
 
-| Módulo                                                               | Archivos                                       | Tests |
-| -------------------------------------------------------------------- | ---------------------------------------------- | ----- |
-| Modelo de velas                                                      | `src/domain/candles/candle.ts`, `timeframe.ts` | 9 + 7 |
-| Normalización de respuestas del exchange                             | `src/domain/candles/normalize.ts`              | 7     |
-| Importación de CSV (parser puro texto → `Candle[]`)                  | `src/domain/candles/csv.ts`                    | 18    |
-| Modelo de instrumentos (`BTC/USDT`, internado, `exchangeSymbol`)     | `src/domain/instruments/instrument.ts`         | 21    |
-| Almacenamiento y consultas (`CandleRepository`, `Storage` inyectado) | `src/storage/candleRepository.ts`              | 14    |
-| **Capa de API** (`MarketDataProvider`, `BinanceProvider`)            | `src/api/**`                                   | 15    |
-| **Gráficos de velas + volumen + indicadores**                        | `src/components/organisms/CandleChart.tsx`     | 14    |
-| **UI de la Fase 1** (App, controles, importación, panel indicadores) | `src/components/*.tsx`                         | 64    |
+| Módulo                                                               | Archivos                                                                                          | Tests   |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ------- |
+| Modelo de velas                                                      | `src/domain/candles/candle.ts`, `timeframe.ts`                                                    | 9 + 7   |
+| Normalización de respuestas del exchange                             | `src/domain/candles/normalize.ts`                                                                 | 7       |
+| Importación de CSV (parser puro texto → `Candle[]`)                  | `src/domain/candles/csv.ts`                                                                       | 18      |
+| Modelo de instrumentos (`BTC/USDT`, internado, `exchangeSymbol`)     | `src/domain/instruments/instrument.ts`                                                            | 21      |
+| Almacenamiento y consultas (contrato async + 2 proveedores)          | `src/storage/candleRepository.ts` + `storageCandleRepository.ts` + `indexedDbCandleRepository.ts` | 14 + 14 |
+| **Capa de API** (`MarketDataProvider`, `BinanceProvider`)            | `src/api/**`                                                                                      | 15      |
+| **Gráficos de velas + volumen + indicadores**                        | `src/components/organisms/CandleChart.tsx`                                                        | 14      |
+| **UI de la Fase 1** (App, controles, importación, panel indicadores) | `src/components/*.tsx`                                                                            | 64      |
 
 ### Fase 1 — detalle de la UI
 
-| Componente                                    | Responsabilidad                                                                   |
-| --------------------------------------------- | --------------------------------------------------------------------------------- |
-| `src/components/pages/App.tsx`                | Orquesta estado, repositorio y proveedor; no contiene lógica de dominio           |
-| `src/components/organisms/CandleChart.tsx`    | `lightweight-charts`: velas, volumen overlay, líneas de indicador, leyenda OHLCV  |
-| `src/components/molecules/DataControls.tsx`   | Instrumento (con sugerencias), timeframe, rango de fechas, botón de descarga      |
-| `src/components/molecules/CsvImportPanel.tsx` | Lectura de `File` → `CsvCandlesImporter` → entrega de velas validadas             |
-| `src/components/molecules/IndicatorPanel.tsx` | Activación y periodo de SMA/EMA/RSI/Mínimo (valida enteros ≥ 1)                   |
-| `src/components/utils/chartData.ts`           | Mappers puros a datos de lightweight-charts + `buildLines` + ajustes de indicador |
+| Componente                                    | Responsabilidad                                                                                           |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `src/components/pages/App.tsx`                | Orquesta estado, repositorio y proveedor; no contiene lógica de dominio                                   |
+| `src/components/organisms/CandleChart.tsx`    | `lightweight-charts`: velas, volumen overlay, líneas de indicador, leyenda OHLCV                          |
+| `src/components/molecules/DataControls.tsx`   | Instrumento (con sugerencias), timeframe, proveedor de almacenamiento, rango de fechas, botón de descarga |
+| `src/components/molecules/CsvImportPanel.tsx` | Lectura de `File` → `CsvCandlesImporter` → entrega de velas validadas                                     |
+| `src/components/molecules/IndicatorPanel.tsx` | Activación y periodo de SMA/EMA/RSI/Mínimo (valida enteros ≥ 1)                                           |
+| `src/components/utils/chartData.ts`           | Mappers puros a datos de lightweight-charts + `buildLines` + ajustes de indicador                         |
 
-El arranque es `src/main.tsx` (fija `CandleRepository(localStorage)` y `BinanceProvider`), servido
-por `index.html` + `vite.config.ts`. Comandos: `pnpm dev`, `pnpm build`, `pnpm preview`.
+El arranque es `src/main.tsx` (fija los dos proveedores de velas — `StorageCandleRepository`
+(localStorage) e `IndexedDbCandleRepository` — y `BinanceProvider`), servido por `index.html` +
+`vite.config.ts`. Comandos: `pnpm dev`, `pnpm build`, `pnpm preview`.
 
 ### Fase 2 — Dominio de estrategias (completa)
 

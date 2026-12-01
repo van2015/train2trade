@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import type { MarketDataProvider } from '@/api/marketDataProvider'
-import { CandleRepository } from '@/storage/candleRepository'
+import type { CandleRepository, CandleStoreId } from '@/storage/candleRepository'
+import { loadCandleStore, saveCandleStore } from '@/storage/candleStoreChoice'
 import { ExperimentRepository } from '@/storage/experimentRepository'
 import { StrategyRepository } from '@/storage/strategyRepository'
 import { AppSidebar } from '@/components/templates/AppSidebar'
@@ -16,7 +17,8 @@ import { browserStorage } from '@/components/utils/browserStorage'
 import { loadChartUi } from '@/components/utils/chartUiStorage'
 
 export interface AppProps {
-  repository: CandleRepository
+  /** Los proveedores de velas tras el mismo contrato; cuál activo decide la UI. */
+  repositories: Record<CandleStoreId, CandleRepository>
   provider: MarketDataProvider
   experiments: ExperimentRepository
   strategies: StrategyRepository
@@ -31,7 +33,7 @@ export interface AppProps {
  * el editor → pestaña Gráfico; iniciar test-forward → corta el replay y abre
  * su pestaña.
  */
-export function App({ repository, provider, experiments, strategies, uiStorage }: AppProps) {
+export function App({ repositories, provider, experiments, strategies, uiStorage }: AppProps) {
   // Resolución única del almacén de UI: `undefined` ⇒ localStorage del navegador,
   // `null` ⇒ la UI vive solo en memoria.
   const storage = useMemo(
@@ -40,6 +42,16 @@ export function App({ repository, provider, experiments, strategies, uiStorage }
   )
   /** Estado persistido del gráfico (plan T7): semilla de los hooks de arranque. */
   const [initial] = useState(() => loadChartUi(storage))
+  /** Proveedor de velas activo (selector en Datos); la elección se persiste. */
+  const [candleStore, setCandleStore] = useState<CandleStoreId>(() => loadCandleStore(storage))
+  const repository = repositories[candleStore]
+  const handleCandleStoreChange = useCallback(
+    (next: CandleStoreId) => {
+      setCandleStore(next)
+      saveCandleStore(storage, next)
+    },
+    [storage],
+  )
 
   const nav = useMainView(initial?.view)
   const data = useMarketData({ repository, provider, initial })
@@ -77,6 +89,8 @@ export function App({ repository, provider, experiments, strategies, uiStorage }
       <div className="app__body">
         <AppSidebar
           uiStorage={storage}
+          candleStore={candleStore}
+          onCandleStoreChange={handleCandleStoreChange}
           data={data}
           windows={windows}
           catalog={catalog}

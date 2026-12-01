@@ -30,10 +30,12 @@ function candlesFor(range?: TimeRange): Candle[] {
 function fakeRepository(initial: readonly Candle[] = []) {
   const stored = [...initial]
   return {
-    find: vi.fn((_instrument: Instrument, _timeframe: Timeframe) => [...stored]),
-    save: vi.fn((_instrument: Instrument, _timeframe: Timeframe, added: readonly Candle[]) => {
-      stored.push(...added)
-    }),
+    find: vi.fn(async (_instrument: Instrument, _timeframe: Timeframe) => [...stored]),
+    save: vi.fn(
+      async (_instrument: Instrument, _timeframe: Timeframe, added: readonly Candle[]) => {
+        stored.push(...added)
+      },
+    ),
     stored,
   }
 }
@@ -112,7 +114,9 @@ describe('fetchMissing', () => {
       from: T0,
       to: T0 + 11_999 * HOUR,
     })
-    // Se captura sin esperar: con la descarga secuencial solo hay 1 en vuelo.
+    // Se captura tras la lectura (async) pero sin liberar páginas: con la
+    // descarga secuencial solo habría 1 en vuelo, no el primer lote completo.
+    await new Promise((resolve) => setTimeout(resolve, 0))
     const firstBatch = getCandles.mock.calls.length
 
     try {
@@ -193,8 +197,8 @@ describe('fetchMissing', () => {
   it('la cuota al guardar detiene la pasada con lo ya guardado', async () => {
     let saves = 0
     const repository = {
-      find: vi.fn(() => []),
-      save: vi.fn((_i: Instrument, _t: Timeframe, _added: readonly Candle[]) => {
+      find: vi.fn(async () => []),
+      save: vi.fn(async (_i: Instrument, _t: Timeframe, _added: readonly Candle[]) => {
         saves += 1
         // La cuota sigue llena: todo lo posterior a la 1ª página también topa.
         if (saves >= 2) throw new DOMException('full', 'QuotaExceededError')
@@ -216,10 +220,10 @@ describe('fetchMissing', () => {
 
   it('un repositorio ilegible devuelve error sin llamar al proveedor', async () => {
     const repository = {
-      find: vi.fn(() => {
+      find: vi.fn(async () => {
         throw new Error('JSON inválido')
       }),
-      save: vi.fn(),
+      save: vi.fn(async () => {}),
     }
     const provider = fakeProvider()
 

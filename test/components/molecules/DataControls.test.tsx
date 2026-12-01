@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import {
   DataControls,
   buildRange,
@@ -13,6 +13,7 @@ const BTC_USDT = Instrument.of('BTC', 'USDT')
 function renderControls(overrides: Partial<DataControlsProps> = {}) {
   const onInstrumentChange = vi.fn()
   const onTimeframeChange = vi.fn()
+  const onCandleStoreChange = vi.fn()
   const onFetch = vi.fn()
   render(
     <DataControls
@@ -20,13 +21,15 @@ function renderControls(overrides: Partial<DataControlsProps> = {}) {
       instrument={BTC_USDT}
       timeframe={Timeframe.HOUR}
       busy={false}
+      candleStore="indexeddb"
       onInstrumentChange={onInstrumentChange}
       onTimeframeChange={onTimeframeChange}
+      onCandleStoreChange={onCandleStoreChange}
       onFetch={onFetch}
       {...overrides}
     />,
   )
-  return { onInstrumentChange, onTimeframeChange, onFetch }
+  return { onInstrumentChange, onTimeframeChange, onCandleStoreChange, onFetch }
 }
 
 describe('buildRange', () => {
@@ -75,7 +78,9 @@ describe('DataControls', () => {
   it('lista todos los timeframes soportados', () => {
     renderControls()
 
-    const options = screen.getAllByRole('option').map((option) => option.textContent)
+    const options = within(screen.getByLabelText('Timeframe'))
+      .getAllByRole('option')
+      .map((option) => option.textContent)
     expect(options).toEqual(['1m', '5m', '15m', '1h', '4h', '1d'])
   })
 
@@ -174,5 +179,25 @@ describe('DataControls', () => {
     renderControls({ busy: true })
 
     expect(screen.getByRole('button', { name: 'Descargando…' })).toBeDisabled()
+  })
+
+  it('ofrece los dos proveedores de almacenamiento con el activo seleccionado', () => {
+    renderControls({ candleStore: 'storage' })
+
+    const select = screen.getByLabelText('Almacenamiento')
+    expect(select).toHaveValue('storage')
+    expect(
+      within(select)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['IndexedDB', 'Local (localStorage)'])
+  })
+
+  it('notifica al cambiar el proveedor de almacenamiento', () => {
+    const { onCandleStoreChange } = renderControls()
+
+    fireEvent.change(screen.getByLabelText('Almacenamiento'), { target: { value: 'indexeddb' } })
+
+    expect(onCandleStoreChange).toHaveBeenCalledWith('indexeddb')
   })
 })

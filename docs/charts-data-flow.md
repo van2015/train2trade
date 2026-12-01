@@ -3,7 +3,8 @@
 > Diagramas Mermaid de la colaboración entre el **subsistema de datos de precios** (§2 de
 > [`architecture.md`](./architecture.md)) y los **gráficos** (§3A «Charting»), mediada por la
 > abstracción **Ventana** (plan: [`plans/window-plan.md`](./plans/window-plan.md)). Fuente de verdad: el
-> código actual de `src/api/`, `src/storage/candleRepository.ts`,
+> código actual de `src/api/`, `src/storage/{candleRepository,storageCandleRepository,
+indexedDbCandleRepository,candleStoreChoice}.ts`,
 > `src/components/hooks/{useMarketData,useChartWindow,useWindows,useChartUiPersistence, fetchMissing}.ts` y
 > `src/components/{templates,organisms,utils}/`.
 >
@@ -22,9 +23,11 @@ flowchart TB
         CsvPanel["CsvImportPanel<br/>CsvCandlesImporter.parse(text)"]
     end
 
-    subgraph Persist["Persistencia (Storage inyectado)"]
-        Repo["CandleRepository<br/>save: merge + dedupe + orden<br/>find: por instrumento + timeframe"]
-        LS[("localStorage<br/>candles:BTC/USDT:1h")]
+    subgraph Persist["Persistencia (contrato CandleRepository, async)"]
+        Repo["CandleRepository<br/>save: upsert + dedupe · find: por par (+ rango)"]
+        LS[("StorageCandleRepository<br/>localStorage · candles:BTC/USDT:1h")]
+        IDB[("IndexedDbCandleRepository<br/>IndexedDB · train2trade/candles")]
+        Choice[("localStorage<br/>ui:candle-store · selector en Datos")]
         ChartState[("localStorage<br/>ui:chart-state")]
     end
 
@@ -46,7 +49,7 @@ flowchart TB
     end
 
     subgraph Entrada["Sidebar (escritura)"]
-        DC["DataControls<br/>instrumento · timeframe · rango"]
+        DC["DataControls<br/>instrumento · timeframe · almacenamiento · rango"]
         IP["IndicatorPanel<br/>activación + períodos"]
     end
 
@@ -93,9 +96,9 @@ flowchart TB
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
 | Descarga manual      | `onFetch` → `fetchMissing`: lee el repositorio, planifica **sus huecos** (sin fechas ⇒ anclado al presente, D5) y baja páginas ≤ 1000 hasta cubrir; recarga y status siempre                                                                                                              | `useMarketData.ts` (`onFetch`) + `fetchMissing.ts`                        |
 | Importación CSV      | El panel parsea y valida; el **padre** decide guardar                                                                                                                                                                                                                                     | `CsvImportPanel.tsx` → `useMarketData.onImport`                           |
-| Persistencia         | Merge por clave (`candles:PAR:timeframe`): dedupe donde gana la nueva + orden ascendente                                                                                                                                                                                                  | `candleRepository.ts` (`save`)                                            |
+| Persistencia         | Upsert por entrada en la clave del par (el proveedor `Storage` mergea el array JSON; el IndexedDB hace `put` por vela): dedupe donde gana la nueva + orden ascendente por clave                                                                                                           | `storageCandleRepository.ts` / `indexedDbCandleRepository.ts` (`save`)    |
 | Estado de la UI      | Un solo blob `ui:chart-state` (≈2 KB) con debounce de 300 ms y flush en `pagehide`; se lee **una vez** al arranque y cualquier fallo o forma desconocida ⇒ defaults                                                                                                                       | `chartUiStorage.ts` + `useChartUiPersistence.ts`                          |
-| Selección            | Cambiar instrumento/timeframe relee el repositorio **en el mismo render** (`useMemo` del par + versión) → nuevo `candles` sin render «mezclado»                                                                                                                                           | `useMarketData.ts`                                                        |
+| Selección            | Cambiar instrumento/timeframe/proveedor dispara la relectura asíncrona (efecto con proveedor + par + versión); hasta que la serie del par actual cargue se expone `[]` — nunca la serie de otro par o proveedor (sin render «mezclado»)                                                   | `useMarketData.ts`                                                        |
 | Auto-carga (ventana) | El chart escribe su rango → **gate de gesto** (una sola emisión por arrastre/zoom) → **acote al ancho de ventana** (D2) → `fetchMissing`: huecos = rango − repositorio → páginas ≤ 1000 **en paralelo acotado** hasta cubrir (sin techo) → `save` por página → `reload` **siempre** (D10) | `useChartWindow.ts` (`ensureData`) + `fetchMissing.ts` + `windowFetch.ts` |
 | Recorte anti-futuro  | Con sesión activa la ventana de cada vista solo expone lo ya consumido                                                                                                                                                                                                                    | `useChartWindow.ts` (`exposedCandles`)                                    |
 | Indicadores          | `buildLines(serie completa)` y recorte a la ventana: SMA/EMA/RSI conservan su memoria                                                                                                                                                                                                     | `chartData.ts` (`buildLines`) + `useChartWindow.ts`                       |

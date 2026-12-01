@@ -25,7 +25,7 @@ export interface CsvImportPanelProps {
   /** Destino de la importación, p. ej. `BTC/USDT · 1h` (solo informativo). */
   target: string
   disabled?: boolean
-  onImport: (candles: readonly Candle[]) => void
+  onImport: (candles: readonly Candle[]) => void | Promise<void>
   onError: (message: string) => void
 }
 
@@ -60,7 +60,7 @@ export function CsvImportPanel({
         onError('El CSV no contiene velas válidas')
         return
       }
-      onImport(candles)
+      await onImport(candles)
       setFileName(null)
       input.value = ''
     } catch (error) {

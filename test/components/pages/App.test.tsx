@@ -6,7 +6,8 @@ import type { MarketDataProvider } from '@/api/marketDataProvider'
 import { Candle } from '@/domain/candles/candle'
 import { Timeframe } from '@/domain/candles/timeframe'
 import { Instrument } from '@/domain/instruments/instrument'
-import { CandleRepository } from '@/storage/candleRepository'
+import { IndexedDbCandleRepository } from '@/storage/indexedDbCandleRepository'
+import { StorageCandleRepository } from '@/storage/storageCandleRepository'
 import { ExperimentRepository } from '@/storage/experimentRepository'
 import { StrategyRepository } from '@/storage/strategyRepository'
 import type { StrategySpec } from '@/domain/strategies/spec'
@@ -17,6 +18,7 @@ import { BoxDrawingPrimitive } from '@/components/utils/boxPrimitive'
 import { jsonResponse, kline } from '../../support/api'
 import { MemoryStorage } from '../../support/memoryStorage'
 import { smaCrossSpec } from '../../support/specs'
+import { IDBFactory } from 'fake-indexeddb'
 import {
   chartEvents,
   chartMock,
@@ -30,7 +32,7 @@ function candle(time: number, close = 100): Candle {
   return Candle.from({ time, open: 90, high: 110, low: 80, close, volume: 42 })
 }
 
-let repository: CandleRepository
+let repository: StorageCandleRepository
 let experiments: ExperimentRepository
 let strategies: StrategyRepository
 let strategiesStorage: MemoryStorage
@@ -52,8 +54,8 @@ const ALPHA_SPEC: StrategySpec = {
 }
 
 /** Guarda la serie de cruce E2E (9 velas: sube en i4 y baja en i7) en el repositorio. */
-function seedCandles(closes: number[] = [100, 100, 100, 90, 130, 130, 130, 100, 100]) {
-  repository.save(
+async function seedCandles(closes: number[] = [100, 100, 100, 90, 130, 130, 130, 100, 100]) {
+  await repository.save(
     Instrument.of('BTC', 'USDT'),
     Timeframe.HOUR,
     closes.map((close, index) => candle(1_700_000_000_000 + index * 3_600_000, close)),
@@ -80,7 +82,10 @@ function renderApp(provider?: MarketDataProvider) {
     provider ?? new BinanceProvider({ fetch: fetchImpl as unknown as FetchLike })
   const utils = render(
     <App
-      repository={repository}
+      repositories={{
+        storage: repository,
+        indexeddb: new IndexedDbCandleRepository(new IDBFactory()),
+      }}
       provider={marketProvider}
       experiments={experiments}
       strategies={strategies}
@@ -111,18 +116,30 @@ function clickChart(x: number) {
   fireEvent.click(container as Element, { clientX: x, clientY: 100 })
 }
 
+/**
+ * Espera a que el chart pinte la serie sembrada: la lectura del repositorio es
+ * asíncrona y las interacciones siguientes (descargas, dibujos, paneles)
+ * dependen de tener datos cargados.
+ */
+async function waitForChartData() {
+  await waitFor(() => expect(screen.queryByTestId('chart-empty')).not.toBeInTheDocument())
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
   seriesMock.created.length = 0
   chartEvents.emitRangeOnFitContent = false
   // El eje de tiempo del mock devuelve las coordenadas en segundos (identidad).
   timeScaleMock.coordinateToTime.mockImplementation((x) => x)
-  repository = new CandleRepository(new MemoryStorage())
+  repository = new StorageCandleRepository(new MemoryStorage())
   experiments = new ExperimentRepository(new MemoryStorage())
   strategiesStorage = new MemoryStorage()
   strategies = new StrategyRepository(strategiesStorage)
   strategies.save(SPEC)
   uiStorage = new MemoryStorage()
+  // Los tests siembran en el proveedor Local: la elección (por defecto
+  // IndexedDB) se fija aquí para que las velas sembradas sean visibles.
+  uiStorage.setItem('ui:candle-store', 'storage')
 })
 
 describe('App', () => {
@@ -301,9 +318,10 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: 'Borrar todo' })).toBeDisabled()
   })
 
-  it('ejecutar un backtest lo auto-guarda en el historial', () => {
-    seedCandles()
+  it('ejecutar un backtest lo auto-guarda en el historial', async () => {
+    await seedCandles()
     renderApp()
+    await waitForChartData()
     openSection('Experimentos')
 
     expect(screen.queryByTestId('history-table')).not.toBeInTheDocument()
@@ -316,11 +334,12 @@ describe('App', () => {
     expect(experiments.list()).toHaveLength(1)
   })
 
-  it('ejecuta un backtest desde la UI con las velas del repositorio', () => {
+  it('ejecuta un backtest desde la UI con las velas del repositorio', async () => {
     // Serie con cruce SMA(2)/SMA(3): sube en i4 y baja en i7 (igual que los E2E).
-    seedCandles()
+    await seedCandles()
 
     renderApp()
+    await waitForChartData()
     openSection('Experimentos')
     fireEvent.click(screen.getByRole('button', { name: 'Ejecutar backtest' }))
 
@@ -331,9 +350,10 @@ describe('App', () => {
     expect(screen.getByTestId('backtest-trades')).toBeInTheDocument()
   })
 
-  it('iniciar un test-forward corta el gráfico y abre su pestaña (§2.3)', () => {
-    seedCandles()
+  it('iniciar un test-forward corta el gráfico y abre su pestaña (§2.3)', async () => {
+    await seedCandles()
     renderApp()
+    await waitForChartData()
     openSection('Experimentos')
 
     // Hay dos formularios con los mismos labels: acotar al panel Test-Forward.
@@ -353,9 +373,10 @@ describe('App', () => {
     expect(experiments.list()).toHaveLength(0)
   })
 
-  it('ejecutar una optimización muestra sus resultados en su pestaña', () => {
-    seedCandles()
+  it('ejecutar una optimización muestra sus resultados en su pestaña', async () => {
+    await seedCandles()
     renderApp()
+    await waitForChartData()
     openSection('Experimentos')
 
     // Rejilla por defecto centrada en la spec (6 × 7 = 42 combinaciones) sobre las 9 velas.
@@ -368,9 +389,10 @@ describe('App', () => {
     expect(screen.getByTestId('opt-runs')).toBeInTheDocument()
   })
 
-  it('recorta el gráfico a las velas consumidas durante el replay', () => {
-    seedCandles()
+  it('recorta el gráfico a las velas consumidas durante el replay', async () => {
+    await seedCandles()
     renderApp()
+    await waitForChartData()
     fireEvent.click(screen.getByRole('tab', { name: 'Replay' }))
 
     expect(screen.getByText('9 velas')).toBeInTheDocument()
@@ -388,38 +410,38 @@ describe('App', () => {
     expect(screen.queryByText('9 velas')).not.toBeInTheDocument()
   })
 
-  it('carga las velas existentes del repositorio al montar', () => {
-    repository.save(Instrument.of('BTC', 'USDT'), Timeframe.HOUR, [
+  it('carga las velas existentes del repositorio al montar', async () => {
+    await repository.save(Instrument.of('BTC', 'USDT'), Timeframe.HOUR, [
       candle(1_700_000_000_000, 42_000),
       candle(1_700_003_600_000, 43_000),
     ])
 
     renderApp()
 
-    expect(screen.queryByTestId('chart-empty')).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByTestId('chart-empty')).not.toBeInTheDocument())
     expect(screen.getByText('2 velas')).toBeInTheDocument()
     expect(screen.getByTestId('chart-legend')).toHaveTextContent('43,000')
   })
 
-  it('recarga las velas al cambiar de timeframe', () => {
-    repository.save(Instrument.of('BTC', 'USDT'), Timeframe.HOUR, [candle(1_700_000_000_000)])
-    repository.save(Instrument.of('BTC', 'USDT'), Timeframe.DAY, [
+  it('recarga las velas al cambiar de timeframe', async () => {
+    await repository.save(Instrument.of('BTC', 'USDT'), Timeframe.HOUR, [candle(1_700_000_000_000)])
+    await repository.save(Instrument.of('BTC', 'USDT'), Timeframe.DAY, [
       candle(1_700_000_000_000, 777),
       candle(1_700_086_400_000, 888),
       candle(1_700_172_800_000, 999),
     ])
     renderApp()
 
-    expect(screen.getByText('1 velas')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText('1 velas')).toBeInTheDocument())
 
     fireEvent.change(screen.getByLabelText('Timeframe'), { target: { value: '1d' } })
 
-    expect(screen.getByText('3 velas')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText('3 velas')).toBeInTheDocument())
   })
 
-  it('recarga las velas al cambiar de instrumento', () => {
-    repository.save(Instrument.of('BTC', 'USDT'), Timeframe.HOUR, [candle(1_700_000_000_000)])
-    repository.save(Instrument.of('ETH', 'USDT'), Timeframe.HOUR, [
+  it('recarga las velas al cambiar de instrumento', async () => {
+    await repository.save(Instrument.of('BTC', 'USDT'), Timeframe.HOUR, [candle(1_700_000_000_000)])
+    await repository.save(Instrument.of('ETH', 'USDT'), Timeframe.HOUR, [
       candle(1_700_000_000_000, 2_000),
       candle(1_700_003_600_000, 2_100),
     ])
@@ -427,7 +449,7 @@ describe('App', () => {
 
     fireEvent.change(screen.getByLabelText('Instrumento'), { target: { value: 'ETH/USDT' } })
 
-    expect(screen.getByText('2 velas')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText('2 velas')).toBeInTheDocument())
     expect(screen.getByTestId('chart-instrument')).toHaveTextContent('ETH/USDT · 1h')
   })
 
@@ -447,7 +469,7 @@ describe('App', () => {
     expect(screen.queryByTestId('chart-empty')).not.toBeInTheDocument()
 
     // Quedan guardadas: un nuevo montaje las ve sin volver a descargar.
-    expect(repository.count(Instrument.of('BTC', 'USDT'), Timeframe.HOUR)).toBe(1)
+    expect(await repository.count(Instrument.of('BTC', 'USDT'), Timeframe.HOUR)).toBe(1)
   })
 
   it('descarga con el rango de fechas indicado', async () => {
@@ -494,7 +516,7 @@ describe('App', () => {
       timeout: 5_000,
     })
     expect(fetchImpl).toHaveBeenCalledTimes(18) // 17544 velas → 18 páginas de ≤ 1000
-    expect(repository.count(Instrument.of('BTC', 'USDT'), Timeframe.HOUR)).toBe(17_544)
+    expect(await repository.count(Instrument.of('BTC', 'USDT'), Timeframe.HOUR)).toBe(17_544)
     expect(screen.getByTestId('status')).toHaveTextContent('17544 velas descargadas')
   })
 
@@ -546,7 +568,7 @@ describe('App', () => {
       expect(screen.getByTestId('status')).toHaveTextContent('2 velas importadas'),
     )
     expect(screen.getByText('2 velas')).toBeInTheDocument()
-    expect(repository.count(Instrument.of('BTC', 'USDT'), Timeframe.HOUR)).toBe(2)
+    expect(await repository.count(Instrument.of('BTC', 'USDT'), Timeframe.HOUR)).toBe(2)
   })
 
   it('muestra el error de un CSV inválido', async () => {
@@ -563,15 +585,15 @@ describe('App', () => {
     expect(screen.getByTestId('status')).toHaveClass('status--error')
   })
 
-  it('activa los indicadores y dibuja sus series en el gráfico', () => {
-    repository.save(Instrument.of('BTC', 'USDT'), Timeframe.HOUR, [
+  it('activa los indicadores y dibuja sus series en el gráfico', async () => {
+    await repository.save(Instrument.of('BTC', 'USDT'), Timeframe.HOUR, [
       candle(1_700_000_000_000),
       candle(1_700_003_600_000),
     ])
     renderApp()
 
     // Por defecto solo el SMA está activo: velas, volumen y una línea.
-    expect(chartMock.addSeries).toHaveBeenCalledTimes(3)
+    await waitFor(() => expect(chartMock.addSeries).toHaveBeenCalledTimes(3))
 
     fireEvent.click(screen.getByRole('checkbox', { name: /RSI/ }))
 
@@ -581,11 +603,11 @@ describe('App', () => {
     expect(chartMock.addSeries.mock.calls[3]?.[0]).toBe('LineSeries')
   })
 
-  it('desactiva el indicador y elimina su serie', () => {
-    repository.save(Instrument.of('BTC', 'USDT'), Timeframe.HOUR, [candle(1_700_000_000_000)])
+  it('desactiva el indicador y elimina su serie', async () => {
+    await repository.save(Instrument.of('BTC', 'USDT'), Timeframe.HOUR, [candle(1_700_000_000_000)])
     renderApp()
 
-    expect(chartMock.addSeries).toHaveBeenCalledTimes(3)
+    await waitFor(() => expect(chartMock.addSeries).toHaveBeenCalledTimes(3))
     fireEvent.click(screen.getByRole('checkbox', { name: /SMA/ }))
 
     expect(chartMock.removeSeries).toHaveBeenCalledTimes(1)
@@ -631,12 +653,13 @@ describe('App', () => {
       expect(screen.getByTestId('strategy-preview')).toBeInTheDocument()
     })
 
-    it('el draft en vivo del editor alimenta el preview (periodo inválido → nota)', () => {
-      repository.save(Instrument.of('BTC', 'USDT'), Timeframe.HOUR, [
+    it('el draft en vivo del editor alimenta el preview (periodo inválido → nota)', async () => {
+      await repository.save(Instrument.of('BTC', 'USDT'), Timeframe.HOUR, [
         candle(1_700_000_000_000),
         candle(1_700_003_600_000),
       ])
       renderApp()
+      await waitForChartData()
       openEditor()
 
       expect(screen.queryByTestId('preview-note')).not.toBeInTheDocument()
@@ -690,9 +713,10 @@ describe('App', () => {
       return { from: base / 1000, to: end / 1000 }
     }
 
-    it('el zoom de la pestaña Gráfico sobrevive a cambiar de pestaña y volver', () => {
-      seedCandles()
+    it('el zoom de la pestaña Gráfico sobrevive a cambiar de pestaña y volver', async () => {
+      await seedCandles()
       renderApp()
+      await waitForChartData()
       const handler = rangeHandler()
       expect(handler).toBeDefined()
       const fitBefore = chartMock.timeScaleMock.fitContent.mock.calls.length
@@ -710,8 +734,8 @@ describe('App', () => {
       expect(chartMock.timeScaleMock.fitContent.mock.calls.length).toBe(fitBefore)
     })
 
-    it('cambiar de indicador no resetea el zoom (invariante existente)', () => {
-      seedCandles()
+    it('cambiar de indicador no resetea el zoom (invariante existente)', async () => {
+      await seedCandles()
       renderApp()
       const handler = rangeHandler()
       const fitBefore = chartMock.timeScaleMock.fitContent.mock.calls.length
@@ -726,8 +750,8 @@ describe('App', () => {
       expect(chartMock.timeScaleMock.fitContent.mock.calls.length).toBe(fitBefore)
     })
 
-    it('panear hacia el futuro no recorta el hueco ni cambia la escala', () => {
-      seedCandles() // 9 velas: la última en el índice 8
+    it('panear hacia el futuro no recorta el hueco ni cambia la escala', async () => {
+      await seedCandles() // 9 velas: la última en el índice 8
       renderApp()
       const handler = rangeHandler()
       const fitBefore = chartMock.timeScaleMock.fitContent.mock.calls.length
@@ -742,7 +766,7 @@ describe('App', () => {
     })
 
     it('recargar datos con la ventana posicionada no vuelve a aplicar el viewport', async () => {
-      seedCandles()
+      await seedCandles()
       renderApp()
       const handler = rangeHandler()
 
@@ -766,7 +790,7 @@ describe('App', () => {
     }
 
     it('sobre un hueco descarga solo ese rango y lo refleja en el sidebar', async () => {
-      seedCandles([100, 100, 100, 90]) // 4 velas: el rango ampliado incluye el hueco
+      await seedCandles([100, 100, 100, 90]) // 4 velas: el rango ampliado incluye el hueco
       const { fetchImpl } = renderApp()
 
       // El usuario amplía el viewport hasta la vela 8 (solo existen 0–3).
@@ -787,7 +811,7 @@ describe('App', () => {
     })
 
     it('un gesto del chart hace una sola petición: nada mientras se arrastra', async () => {
-      seedCandles([100, 100, 100, 90]) // 4 velas: el rango ampliado incluye el hueco
+      await seedCandles([100, 100, 100, 90]) // 4 velas: el rango ampliado incluye el hueco
       const { fetchImpl } = renderApp()
       const container = document.querySelector('.candle-chart__canvas')
       expect(container).not.toBeNull()
@@ -822,7 +846,7 @@ describe('App', () => {
     })
 
     it('un fallo de auto-carga muestra el error y el botón Reintentar', async () => {
-      seedCandles([100, 100, 100, 90])
+      await seedCandles([100, 100, 100, 90])
       const getCandles = vi
         .fn<MarketDataProvider['getCandles']>()
         .mockRejectedValueOnce(new Error('boom'))
@@ -848,7 +872,7 @@ describe('App', () => {
     })
 
     it('cambiar a un timeframe menor no dispara auto-fetch con velas de otro timeframe', async () => {
-      seedCandles(Array.from({ length: 200 }, () => 100)) // 200 velas de 1h
+      await seedCandles(Array.from({ length: 200 }, () => 100)) // 200 velas de 1h
       chartEvents.emitRangeOnFitContent = true // el chart real emite el rango en fitContent
       const { fetchImpl } = renderApp()
 
@@ -882,7 +906,7 @@ describe('App', () => {
         },
       )
       expect(fetchImpl).toHaveBeenCalledTimes(5) // el acote deja 5000 → 5 páginas
-      expect(repository.count(Instrument.of('BTC', 'USDT'), Timeframe.HOUR)).toBe(5_000)
+      expect(await repository.count(Instrument.of('BTC', 'USDT'), Timeframe.HOUR)).toBe(5_000)
       // Ninguna página pide por debajo del tramo acotado (se preserva `to`).
       const clampedFrom = base + 1_000 * 3_600_000
       for (const [url] of fetchImpl.mock.calls) {
@@ -941,9 +965,10 @@ describe('App', () => {
   })
 
   describe('Fixed Range Volume Profile', () => {
-    it('flujo completo: armar desde el panel, dos clics en el chart y el rango en la lista', () => {
-      seedCandles()
+    it('flujo completo: armar desde el panel, dos clics en el chart y el rango en la lista', async () => {
+      await seedCandles()
       renderApp()
+      await waitForChartData()
 
       fireEvent.click(screen.getByRole('button', { name: 'Rango FRVP' }))
 
@@ -965,9 +990,10 @@ describe('App', () => {
       expect(screen.getByText('Sin rangos dibujados.')).toBeInTheDocument()
     })
 
-    it('el perfil dibujado se selecciona desde el chart y se resalta en la lista', () => {
-      seedCandles()
+    it('el perfil dibujado se selecciona desde el chart y se resalta en la lista', async () => {
+      await seedCandles()
       renderApp()
+      await waitForChartData()
 
       // Se dibuja un rango entre las velas 0 y 1 (dos clics con el modo armado).
       fireEvent.click(screen.getByRole('button', { name: 'Rango FRVP' }))
@@ -999,8 +1025,8 @@ describe('App', () => {
       )
     })
 
-    it('un perfil con el fin en el hueco persiste y vuelve a pintarse', () => {
-      seedCandles()
+    it('un perfil con el fin en el hueco persiste y vuelve a pintarse', async () => {
+      await seedCandles()
       uiStorage.setItem(
         'ui:chart-state',
         JSON.stringify({
@@ -1019,6 +1045,7 @@ describe('App', () => {
       )
 
       renderApp()
+      await waitForChartData()
 
       // La lista conserva el rango escrito (10 h más allá de la última vela)…
       expect(screen.getByTestId('profile-list')).toHaveTextContent(
@@ -1033,9 +1060,10 @@ describe('App', () => {
   })
 
   describe('Cajas de posición', () => {
-    it('una posición creada con un clic conserva sus niveles tras recargar', () => {
-      seedCandles()
+    it('una posición creada con un clic conserva sus niveles tras recargar', async () => {
+      await seedCandles()
       const first = renderApp()
+      await waitForChartData()
       seriesMock.created[0]?.coordinateToPrice.mockImplementation((y) => 300 - y)
 
       // Armar «Long» desde la toolbar y crear con un clic: x en «segundos»
@@ -1059,8 +1087,8 @@ describe('App', () => {
   })
 
   describe('Cajas dibujables', () => {
-    it('flujo completo: armar desde el panel, dos clics y la caja en la lista', () => {
-      seedCandles()
+    it('flujo completo: armar desde el panel, dos clics y la caja en la lista', async () => {
+      await seedCandles()
       renderApp()
       // El precio del clic sale de `series.coordinateToPrice(y)`; el mock da `null` por defecto.
       seriesMock.created[0]?.coordinateToPrice.mockImplementation((y) => 300 - y)
@@ -1079,8 +1107,8 @@ describe('App', () => {
       expect(screen.getByText('Sin cajas dibujadas.')).toBeInTheDocument()
     })
 
-    it('la geometría redimensionada sobrevive a una recarga', () => {
-      seedCandles()
+    it('la geometría redimensionada sobrevive a una recarga', async () => {
+      await seedCandles()
       const first = renderApp()
       seriesMock.created[0]?.coordinateToPrice.mockImplementation((y) => 300 - y)
       // El canal trabaja en segundos: una vela = 3 600 s = 60 px (los dos sentidos).

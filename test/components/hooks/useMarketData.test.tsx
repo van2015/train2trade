@@ -1,4 +1,4 @@
-import { act, renderHook } from '@testing-library/react'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { MarketDataProvider, TimeRange } from '@/api/marketDataProvider'
 import { MAX_CANDLES } from '@/api/candleRequest'
@@ -10,7 +10,7 @@ import { nextProfileId } from '@/components/utils/profileDrawing'
 import { DEFAULT_VOLUME_PROFILE_SETTINGS } from '@/components/utils/volumeProfileData'
 import { Timeframe } from '@/domain/candles/timeframe'
 import { Instrument } from '@/domain/instruments/instrument'
-import { CandleRepository } from '@/storage/candleRepository'
+import { StorageCandleRepository } from '@/storage/storageCandleRepository'
 import { candle } from '../../support/candles'
 import { MemoryStorage } from '../../support/memoryStorage'
 
@@ -47,8 +47,12 @@ const INITIAL: StoredChartUi = {
 }
 
 /** Serie regular del par activo: `count` velas separadas un `timeframe`. */
-function seed(repository: CandleRepository, timeframe: Timeframe, count: number): void {
-  repository.save(
+async function seed(
+  repository: StorageCandleRepository,
+  timeframe: Timeframe,
+  count: number,
+): Promise<void> {
+  await repository.save(
     BTC,
     timeframe,
     Array.from({ length: count }, (_, index) =>
@@ -58,10 +62,10 @@ function seed(repository: CandleRepository, timeframe: Timeframe, count: number)
 }
 
 describe('useMarketData', () => {
-  it('el par y sus velas cambian juntos: ninguna fuente expuesta mezcla timeframe y serie', () => {
-    const repository = new CandleRepository(new MemoryStorage())
-    seed(repository, Timeframe.HOUR, 10)
-    seed(repository, Timeframe.MINUTE, 10)
+  it('el par y sus velas cambian juntos: ninguna fuente expuesta mezcla timeframe y serie', async () => {
+    const repository = new StorageCandleRepository(new MemoryStorage())
+    await seed(repository, Timeframe.HOUR, 10)
+    await seed(repository, Timeframe.MINUTE, 10)
 
     const seen: MarketDataSource[] = []
     const { result } = renderHook(() => {
@@ -73,6 +77,7 @@ describe('useMarketData', () => {
     act(() => {
       result.current.onTimeframeChange(Timeframe.MINUTE)
     })
+    await waitFor(() => expect(result.current.candles).toHaveLength(10))
 
     // Cada render publica un `source` coherente: la separación entre velas es la
     // del timeframe que dice representar (si no, una ventana planea «huecos» que
@@ -89,22 +94,24 @@ describe('useMarketData', () => {
     expect(result.current.source.candles).toBe(result.current.candles)
   })
 
-  it('un almacenamiento de velas corrupto deja la serie vacía y avisa en el status', () => {
+  it('un almacenamiento de velas corrupto deja la serie vacía y avisa en el status', async () => {
     const storage = new MemoryStorage()
     storage.setItem('candles:BTC/USDT:1h', '{no es json')
-    const repository = new CandleRepository(storage)
+    const repository = new StorageCandleRepository(storage)
 
     const { result } = renderHook(() => useMarketData({ repository, provider: NO_PROVIDER }))
 
+    await waitFor(() =>
+      expect(result.current.status).toEqual({
+        kind: 'error',
+        text: 'Datos corruptos en "candles:BTC/USDT:1h": el JSON no es válido',
+      }),
+    )
     expect(result.current.candles).toEqual([])
-    expect(result.current.status).toEqual({
-      kind: 'error',
-      text: 'Datos corruptos en "candles:BTC/USDT:1h": el JSON no es válido',
-    })
   })
 
   it('sin estado persistido arranca con los defaults actuales', () => {
-    const repository = new CandleRepository(new MemoryStorage())
+    const repository = new StorageCandleRepository(new MemoryStorage())
 
     const { result } = renderHook(() =>
       useMarketData({ repository, provider: NO_PROVIDER, initial: null }),
@@ -120,7 +127,7 @@ describe('useMarketData', () => {
   })
 
   it('con estado persistido restaura par, indicadores, cajas, perfiles y estilos', () => {
-    const repository = new CandleRepository(new MemoryStorage())
+    const repository = new StorageCandleRepository(new MemoryStorage())
 
     const { result } = renderHook(() =>
       useMarketData({ repository, provider: NO_PROVIDER, initial: INITIAL }),
@@ -136,7 +143,7 @@ describe('useMarketData', () => {
   })
 
   it('las herramientas de dibujo no se restauran: son estado de sesión', () => {
-    const repository = new CandleRepository(new MemoryStorage())
+    const repository = new StorageCandleRepository(new MemoryStorage())
 
     const { result } = renderHook(() =>
       useMarketData({ repository, provider: NO_PROVIDER, initial: INITIAL }),
@@ -155,7 +162,7 @@ describe('useMarketData', () => {
   })
 
   it('adelanta las secuencias de ids para que no colisionen con las nuevas', () => {
-    const repository = new CandleRepository(new MemoryStorage())
+    const repository = new StorageCandleRepository(new MemoryStorage())
 
     renderHook(() => useMarketData({ repository, provider: NO_PROVIDER, initial: INITIAL }))
 
@@ -164,7 +171,7 @@ describe('useMarketData', () => {
   })
 
   it('solo hay un dibujo seleccionado a la vez (perfil y caja se excluyen)', () => {
-    const repository = new CandleRepository(new MemoryStorage())
+    const repository = new StorageCandleRepository(new MemoryStorage())
     const { result } = renderHook(() => useMarketData({ repository, provider: NO_PROVIDER }))
 
     act(() => result.current.drawings.onSelectedProfileChange('vp1'))
@@ -177,7 +184,7 @@ describe('useMarketData', () => {
   })
 
   it('al borrar el perfil seleccionado queda deseleccionado', () => {
-    const repository = new CandleRepository(new MemoryStorage())
+    const repository = new StorageCandleRepository(new MemoryStorage())
     const { result } = renderHook(() => useMarketData({ repository, provider: NO_PROVIDER }))
 
     act(() => result.current.drawings.onSelectedProfileChange('vp1'))
@@ -187,7 +194,7 @@ describe('useMarketData', () => {
   })
 
   it('un initial sin campos cae en defaults en lugar de romper', () => {
-    const repository = new CandleRepository(new MemoryStorage())
+    const repository = new StorageCandleRepository(new MemoryStorage())
     const partial = { v: 1 } as unknown as StoredChartUi
 
     const { result } = renderHook(() =>
@@ -215,7 +222,7 @@ describe('useMarketData', () => {
     }
 
     it('un rango mayor que 1000 velas se pagina hasta cubrirlo (D1)', async () => {
-      const repository = new CandleRepository(new MemoryStorage())
+      const repository = new StorageCandleRepository(new MemoryStorage())
       const getCandles = vi.fn<MarketDataProvider['getCandles']>(async (_i, _t, range) =>
         hourly(range),
       )
@@ -226,7 +233,7 @@ describe('useMarketData', () => {
       })
 
       expect(getCandles).toHaveBeenCalledTimes(12) // 12000 velas → 12 páginas, sin techo
-      expect(repository.count(BTC, Timeframe.HOUR)).toBe(12_000) // cobertura total
+      expect(await repository.count(BTC, Timeframe.HOUR)).toBe(12_000) // cobertura total
       expect(result.current.status).toMatchObject({
         kind: 'success',
         text: expect.stringContaining('12000 velas descargadas'),
@@ -238,7 +245,7 @@ describe('useMarketData', () => {
     // MAX_CANDLES velas = una sola página; la ventana completa el resto al
     // acercarse a ella (zoom/pan + auto-carga).
     it('sin fechas descarga las últimas MAX_CANDLES velas que falten (D5)', async () => {
-      const repository = new CandleRepository(new MemoryStorage())
+      const repository = new StorageCandleRepository(new MemoryStorage())
       const getCandles = vi.fn<MarketDataProvider['getCandles']>(async () => [])
       const { result } = renderHook(() => useMarketData({ repository, provider: { getCandles } }))
 
@@ -259,8 +266,8 @@ describe('useMarketData', () => {
     })
 
     it('un rango ya cubierto no llama al proveedor y lo dice en el status (D1)', async () => {
-      const repository = new CandleRepository(new MemoryStorage())
-      seed(repository, Timeframe.HOUR, 5)
+      const repository = new StorageCandleRepository(new MemoryStorage())
+      await seed(repository, Timeframe.HOUR, 5)
       const getCandles = vi.fn<MarketDataProvider['getCandles']>(async () => [])
       const { result } = renderHook(() => useMarketData({ repository, provider: { getCandles } }))
 
@@ -277,7 +284,7 @@ describe('useMarketData', () => {
     })
 
     it('una cuota al guardar detiene la descarga y la explica (D4)', async () => {
-      const repository = new CandleRepository(new MemoryStorage())
+      const repository = new StorageCandleRepository(new MemoryStorage())
       vi.spyOn(repository, 'save').mockImplementationOnce(() => {
         throw new DOMException('full', 'QuotaExceededError')
       })
