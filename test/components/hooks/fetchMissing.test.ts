@@ -27,25 +27,21 @@ function candlesFor(range?: TimeRange): Candle[] {
 }
 
 /** Repositorio falso: `find` devuelve la serie en memoria; `save` la amplía. */
-function fakeRepository(initial: readonly Candle[] = [], events?: string[]) {
+function fakeRepository(initial: readonly Candle[] = []) {
   const stored = [...initial]
   return {
     find: vi.fn((_instrument: Instrument, _timeframe: Timeframe) => [...stored]),
     save: vi.fn((_instrument: Instrument, _timeframe: Timeframe, added: readonly Candle[]) => {
-      events?.push('save')
       stored.push(...added)
     }),
     stored,
   }
 }
 
-/** Proveedor falso que registra cada llamada en `events` (si se pasa). */
-function fakeProvider(events?: string[]) {
+/** Proveedor falso: devuelve las velas del rango pedido. */
+function fakeProvider() {
   return {
-    getCandles: vi.fn<MarketDataProvider['getCandles']>(async (_i, _t, range) => {
-      events?.push('fetch')
-      return candlesFor(range)
-    }),
+    getCandles: vi.fn<MarketDataProvider['getCandles']>(async (_i, _t, range) => candlesFor(range)),
   }
 }
 
@@ -80,10 +76,9 @@ describe('fetchMissing', () => {
     expect(repository.save).not.toHaveBeenCalled()
   })
 
-  it('trocea el rango pedido en páginas de ≤ 1000 y guarda cada página en su momento', async () => {
-    const events: string[] = []
-    const repository = fakeRepository([], events)
-    const provider = fakeProvider(events)
+  it('trocea el rango pedido en páginas de ≤ 1000 y las guarda todas', async () => {
+    const repository = fakeRepository()
+    const provider = fakeProvider()
 
     const outcome = await fetchMissing(depsOf(repository, provider), {
       from: T0,
@@ -97,9 +92,51 @@ describe('fetchMissing', () => {
       expect(page).toBeLessThanOrEqual(MAX_CANDLES)
     }
     expect(repository.save).toHaveBeenCalledTimes(12)
-    const expected: string[] = []
-    for (let page = 0; page < 12; page += 1) expected.push('fetch', 'save')
-    expect(events).toEqual(expected) // secuencial, página a página
+  })
+
+  // T3 (window-pagination-plan.md): las páginas bajan en paralelo acotado —
+  // una pasada de 5 cabe en≈ 1 RTT en vez de 5 seguidas.
+  it('descarga en paralelo acotado: hasta 5 páginas en vuelo sin esperar', async () => {
+    const PARALLEL = 5 // MAX_PARALLEL_PAGES (lo exporta fetchMissing)
+    const PAGES = 12
+    const repository = fakeRepository()
+    const gates: Array<() => void> = []
+    const getCandles = vi.fn<MarketDataProvider['getCandles']>(
+      (_i, _t, range) =>
+        new Promise<readonly Candle[]>((resolve) => {
+          gates.push(() => resolve(candlesFor(range)))
+        }),
+    )
+
+    const pending = fetchMissing(depsOf(repository, { getCandles }), {
+      from: T0,
+      to: T0 + 11_999 * HOUR,
+    })
+    // Se captura sin esperar: con la descarga secuencial solo hay 1 en vuelo.
+    const firstBatch = getCandles.mock.calls.length
+
+    try {
+      while (gates.length > 0 || getCandles.mock.calls.length < PAGES) {
+        expect(gates.length).toBeLessThanOrEqual(PARALLEL) // nunca más de 5 en vuelo
+        gates.splice(0).forEach((release) => release())
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      }
+
+      const outcome = await pending
+      // Todo el primer lote se lanza de golpe: una pasada ≈ 1 RTT.
+      expect(firstBatch).toBe(PARALLEL)
+      expect(outcome).toEqual({ planned: 12, loaded: 12_000 })
+      expect(getCandles).toHaveBeenCalledTimes(PAGES)
+      expect(repository.save).toHaveBeenCalledTimes(PAGES)
+    } finally {
+      // Drena cualquier ola lanzada tras un fallo: sus claves se quedarían
+      // clavadas en `inFlight` (compartida del módulo) y contagiarian el resto
+      // de tests del fichero, que comparten rango.
+      for (let wave = 0; wave < 10 && gates.length > 0; wave += 1) {
+        gates.splice(0).forEach((release) => release())
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      }
+    }
   })
 
   it('solo pide el hueco que falta del repositorio', async () => {
@@ -135,7 +172,7 @@ describe('fetchMissing', () => {
     expect(second.loaded).toBe(12_000)
   })
 
-  it('un error de red detiene la pasada: conserva lo guardado y no sigue pidiendo', async () => {
+  it('un error de red corta el lanzamiento y conserva lo guardado (D10)', async () => {
     const repository = fakeRepository()
     const provider = flakyProvider(3) // la 3ª página se cae
 
@@ -145,10 +182,12 @@ describe('fetchMissing', () => {
     })
 
     expect(outcome.planned).toBe(12)
-    expect(outcome.loaded).toBe(2_000) // las 2 páginas anteriores sí se guardaron
+    // El primer error corta el lanzamiento: las 4 restantes del primer lote ya
+    // estaban en vuelo, terminan y guardan; la 6ª jamás se pide.
+    expect(outcome.loaded).toBe(4_000)
     expect(outcome.error).toEqual(new Error('red caída'))
-    expect(provider.getCandles).toHaveBeenCalledTimes(3)
-    expect(repository.save).toHaveBeenCalledTimes(2)
+    expect(provider.getCandles).toHaveBeenCalledTimes(5)
+    expect(repository.save).toHaveBeenCalledTimes(4)
   })
 
   it('la cuota al guardar detiene la pasada con lo ya guardado', async () => {
@@ -157,7 +196,8 @@ describe('fetchMissing', () => {
       find: vi.fn(() => []),
       save: vi.fn((_i: Instrument, _t: Timeframe, _added: readonly Candle[]) => {
         saves += 1
-        if (saves === 2) throw new DOMException('full', 'QuotaExceededError')
+        // La cuota sigue llena: todo lo posterior a la 1ª página también topa.
+        if (saves >= 2) throw new DOMException('full', 'QuotaExceededError')
       }),
     }
     const provider = fakeProvider()
@@ -168,9 +208,10 @@ describe('fetchMissing', () => {
     })
 
     expect(outcome.planned).toBe(12)
-    expect(outcome.loaded).toBe(1_000) // la 1ª página se guardó; la 2ª no
+    expect(outcome.loaded).toBe(1_000) // solo la 1ª página se guardó
     expect(outcome.error).toBeInstanceOf(DOMException)
-    expect(provider.getCandles).toHaveBeenCalledTimes(2)
+    expect(provider.getCandles).toHaveBeenCalledTimes(5) // el 1er fallo corta el lanzamiento
+    expect(repository.save).toHaveBeenCalledTimes(5)
   })
 
   it('un repositorio ilegible devuelve error sin llamar al proveedor', async () => {

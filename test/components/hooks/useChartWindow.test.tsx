@@ -298,14 +298,17 @@ describe('useChartWindow', () => {
         result.current.window.setVisibleRange({ from: T0, to: T0 + 12_000 * HOUR })
       })
 
-      expect(getCandles).toHaveBeenCalledTimes(2) // la 3ª jamás se pide
+      // El primer error corta el lanzamiento; las 5 páginas caben todas en el
+      // primer lote y las que salieron bien terminan (D10).
+      expect(getCandles).toHaveBeenCalledTimes(5)
       expect(result.current.window.busy).toBe(false)
       expect(result.current.window.status).toMatchObject({
         kind: 'error',
         text: expect.stringContaining('red caída'),
       })
-      // D10: la página 1 ya guardada se recarga y se ve pese al error.
-      await waitFor(() => expect(result.current.window.candles).toHaveLength(1_000))
+      // D10: las páginas buenas del primer lote se recargan y se ven pese al
+      // error (queda el hueco de la que falló).
+      await waitFor(() => expect(result.current.window.candles).toHaveLength(4_000))
       expect(result.current.harness.statuses.at(-1)).toEqual(result.current.window.status)
     })
 
