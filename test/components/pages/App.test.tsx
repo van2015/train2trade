@@ -6,6 +6,7 @@ import type { MarketDataProvider } from '@/api/marketDataProvider'
 import { Candle } from '@/domain/candles/candle'
 import { Timeframe } from '@/domain/candles/timeframe'
 import { Instrument } from '@/domain/instruments/instrument'
+import type { CandleRepository } from '@/storage/candleRepository'
 import { IndexedDbCandleRepository } from '@/storage/indexedDbCandleRepository'
 import { StorageCandleRepository } from '@/storage/storageCandleRepository'
 import { ExperimentRepository } from '@/storage/experimentRepository'
@@ -74,7 +75,10 @@ async function rangeAwareFetch(url: string): Promise<Response> {
   )
 }
 
-function renderApp(provider?: MarketDataProvider) {
+function renderApp(
+  provider?: MarketDataProvider,
+  indexeddb: CandleRepository = new IndexedDbCandleRepository(new IDBFactory()),
+) {
   const fetchImpl = vi.fn<(url: string) => Promise<Response>>(async () =>
     jsonResponse([kline(1_700_000_000_000)]),
   )
@@ -84,7 +88,7 @@ function renderApp(provider?: MarketDataProvider) {
     <App
       repositories={{
         storage: repository,
-        indexeddb: new IndexedDbCandleRepository(new IDBFactory()),
+        indexeddb,
       }}
       provider={marketProvider}
       experiments={experiments}
@@ -914,6 +918,37 @@ describe('App', () => {
           clampedFrom,
         )
       }
+    })
+
+    // Reproducción del reporte: con el proveedor por defecto (IndexedDB), el
+    // auto-fetch de zoom/pan debe acumular en la base — no solo pintarse.
+    it('el auto-fetch de la ventana guarda en IndexedDB y acumula con cada gesto', async () => {
+      uiStorage.removeItem('ui:candle-store') // sin elección → default: IndexedDB
+      const factory = new IDBFactory()
+      const idb = new IndexedDbCandleRepository(factory)
+      const { fetchImpl } = renderApp(undefined, idb)
+      fetchImpl.mockImplementation(rangeAwareFetch)
+      const base = 1_700_002_800_000
+
+      // Primer gesto: 10 velas de hueco → se pintan y se guardan.
+      act(() => rangeHandler()({ from: base / 1000, to: (base + 9 * 3_600_000) / 1000 }))
+      await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('velas cargadas'))
+      expect(await idb.count(Instrument.of('BTC', 'USDT'), Timeframe.HOUR)).toBe(10)
+
+      // Segundo gesto (zoom out): hueco nuevo → se acumula, no se reemplaza.
+      act(() => rangeHandler()({ from: base / 1000, to: (base + 19 * 3_600_000) / 1000 }))
+      await waitFor(() =>
+        expect(screen.getByTestId('status')).toHaveTextContent('10 velas cargadas'),
+      )
+      expect(await idb.count(Instrument.of('BTC', 'USDT'), Timeframe.HOUR)).toBe(20)
+
+      // Una instancia nueva sobre la misma base (lo que vería tras recargar).
+      expect(
+        await new IndexedDbCandleRepository(factory).count(
+          Instrument.of('BTC', 'USDT'),
+          Timeframe.HOUR,
+        ),
+      ).toBe(20)
     })
   })
 
