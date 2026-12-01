@@ -32,6 +32,16 @@ body,
   margin: 0;
 }
 
+/* Shell de aplicación: la página no hace scroll — cada región tiene el suyo
+   (sidebar, resultados, panel de replay). Cualquier desbordamiento residual es
+   espacio vacío bajo la app, así que se recorta en lugar de mostrar la zona
+   negra al scrollear. En pantallas estrechas se rehabilita (el apilado sí
+   necesita la página). */
+html,
+body {
+  overflow: hidden;
+}
+
 body {
   background: var(--bg);
   color: var(--text);
@@ -95,7 +105,50 @@ body {
   border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
+  gap: 8px;
+}
+
+/* Contenido del sidebar: mantiene el apilado y el gap originales bajo el
+   conmutador de colapso. */
+.app__sidebar-content {
+  display: flex;
+  flex-direction: column;
   gap: 16px;
+}
+
+/* Gana al `display: flex` del autor (mismo motivo que `.app__view[hidden]`). */
+.app__sidebar-content[hidden] {
+  display: none;
+}
+
+/* Conmutador de colapso: siempre visible (también en la tira colapsada). */
+.app__sidebar-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: 4px 0;
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.app__sidebar-toggle:hover {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+/* Colapsado: tira estrecha con el conmutador; el contenido se oculta con el
+   atributo `hidden` —sin desmontar— para que su estado sobreviva. */
+.app__sidebar--collapsed {
+  width: 36px;
+  padding: 8px 6px;
+  gap: 0;
 }
 
 /* Aviso de storage de estrategias corrupto (arranque tolerante): el usuario
@@ -679,6 +732,13 @@ input[aria-invalid='true'] {
 }
 
 @media (max-width: 860px) {
+  /* El apilado estrecho sí necesita scroll de página (el chart mínimo puede
+     no caber): se rehabilita lo que el shell corta en escritorio. */
+  html,
+  body {
+    overflow: auto;
+  }
+
   .app__body {
     flex-direction: column;
   }

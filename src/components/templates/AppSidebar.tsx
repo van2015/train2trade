@@ -20,7 +20,12 @@ import type { StrategyCatalogSlice } from '@/components/hooks/useStrategyCatalog
 import type { CandleStoreId } from '@/storage/candleRepository'
 import { type Windows, windowForView } from '@/components/hooks/useWindows'
 import { browserStorage } from '@/components/utils/browserStorage'
-import { loadOpenSection, saveOpenSection } from '@/storage/sidebarState'
+import {
+  loadOpenSection,
+  loadSidebarCollapsed,
+  saveOpenSection,
+  saveSidebarCollapsed,
+} from '@/storage/sidebarState'
 import { Button } from '@/components/atoms/Button'
 
 export interface AppSidebarProps {
@@ -179,6 +184,15 @@ export function AppSidebar({
     const stored = loadOpenSection(storage)
     return isSidebarSectionId(stored) ? stored : 'datos'
   })
+  /** Colapso total del sidebar (más espacio para el chart); el contenido se
+   *  oculta con CSS —sin desmontar— para que secciones y formularios sobrevivan. */
+  const [collapsed, setCollapsed] = useState(() => loadSidebarCollapsed(storage))
+
+  const handleToggleCollapsed = () => {
+    const next = !collapsed
+    setCollapsed(next)
+    saveSidebarCollapsed(storage, next)
+  }
 
   // Último mensaje de datos + estado de la ventana de la pestaña activa.
   const activeWindow = windowForView(nav.view, windows)
@@ -194,51 +208,66 @@ export function AppSidebar({
   }
 
   return (
-    <aside className="app__sidebar">
-      {catalog.corrupted.length > 0 && (
-        <div className="storage-warning" role="alert" data-testid="storage-warning">
-          <span>
-            {catalog.corrupted.length === 1
-              ? '1 estrategia ignorada'
-              : `${catalog.corrupted.length} estrategias ignoradas`}{' '}
-            (datos corruptos en el almacenamiento)
-          </span>
-          <Button onClick={catalog.onRepair}>Reparar</Button>
-        </div>
-      )}
+    <aside className={collapsed ? 'app__sidebar app__sidebar--collapsed' : 'app__sidebar'}>
+      <button
+        type="button"
+        className="app__sidebar-toggle"
+        data-testid="sidebar-toggle"
+        aria-expanded={!collapsed}
+        aria-label={collapsed ? 'Expandir panel lateral' : 'Colapsar panel lateral'}
+        title={collapsed ? 'Expandir el panel' : 'Colapsar el panel'}
+        onClick={handleToggleCollapsed}
+      >
+        {collapsed ? '›' : '‹'}
+      </button>
+      {/* `hidden` (display:none) sin desmontar: secciones, formularios y
+          sesiones sobreviven al colapso (mismo patrón que las secciones). */}
+      <div className="app__sidebar-content" hidden={collapsed}>
+        {catalog.corrupted.length > 0 && (
+          <div className="storage-warning" role="alert" data-testid="storage-warning">
+            <span>
+              {catalog.corrupted.length === 1
+                ? '1 estrategia ignorada'
+                : `${catalog.corrupted.length} estrategias ignoradas`}{' '}
+              (datos corruptos en el almacenamiento)
+            </span>
+            <Button onClick={catalog.onRepair}>Reparar</Button>
+          </div>
+        )}
 
-      <DataSection
-        data={data}
-        fetching={fetching}
-        candleStore={candleStore}
-        onCandleStoreChange={onCandleStoreChange}
-        open={openSection === 'datos'}
-        onToggle={handleToggleSection}
-      />
+        <DataSection
+          data={data}
+          fetching={fetching}
+          candleStore={candleStore}
+          onCandleStoreChange={onCandleStoreChange}
+          open={openSection === 'datos'}
+          onToggle={handleToggleSection}
+        />
 
-      <ExperimentsSection
-        data={data}
-        catalog={catalog}
-        store={store}
-        nav={nav}
-        sessions={sessions}
-        open={openSection === 'experimentos'}
-        onToggle={handleToggleSection}
-      />
+        <ExperimentsSection
+          data={data}
+          catalog={catalog}
+          store={store}
+          nav={nav}
+          sessions={sessions}
+          open={openSection === 'experimentos'}
+          onToggle={handleToggleSection}
+        />
 
-      <StrategiesSection
-        data={data}
-        catalog={catalog}
-        open={openSection === 'estrategias'}
-        onToggle={handleToggleSection}
-      />
+        <StrategiesSection
+          data={data}
+          catalog={catalog}
+          open={openSection === 'estrategias'}
+          onToggle={handleToggleSection}
+        />
 
-      {message !== null && (
-        <p className={`status status--${message.kind}`} role="status" data-testid="status">
-          {message.text}
-          {retryable && <Button onClick={() => void win.reload()}>Reintentar</Button>}
-        </p>
-      )}
+        {message !== null && (
+          <p className={`status status--${message.kind}`} role="status" data-testid="status">
+            {message.text}
+            {retryable && <Button onClick={() => void win.reload()}>Reintentar</Button>}
+          </p>
+        )}
+      </div>
     </aside>
   )
 }

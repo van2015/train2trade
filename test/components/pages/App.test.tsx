@@ -240,6 +240,33 @@ describe('App', () => {
     )
   })
 
+  it('colapsa el sidebar a una tira, oculta su contenido y lo recuerda', () => {
+    const first = renderApp()
+    const toggle = screen.getByTestId('sidebar-toggle')
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(toggle).toHaveAttribute('aria-label', 'Colapsar panel lateral')
+    expect(screen.getByRole('button', { name: 'Datos' })).toBeInTheDocument()
+
+    fireEvent.click(toggle)
+
+    // El contenido se oculta sin desmontar (display:none): solo sale del árbol
+    // de accesibilidad, y la elección se persiste.
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('button', { name: 'Datos' })).not.toBeInTheDocument()
+    expect(screen.getByTestId('sidebar-toggle')).toBeInTheDocument()
+    expect(uiStorage.getItem('ui:sidebar-collapsed')).toBe('1')
+
+    first.unmount()
+    renderApp()
+
+    expect(screen.queryByRole('button', { name: 'Datos' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByTestId('sidebar-toggle'))
+
+    expect(screen.getByRole('button', { name: 'Datos' })).toBeInTheDocument()
+    expect(uiStorage.getItem('ui:sidebar-collapsed')).toBe('0')
+  })
+
   it('restaura indicadores, instrumento y pestaña tras recargar', () => {
     const first = renderApp()
 

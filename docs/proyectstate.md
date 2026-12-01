@@ -4,9 +4,14 @@
 > (arquitectura y fases) y [`refactors-no-realizados.md`](./refactors-no-realizados.md) (refactors aplazados).
 >
 > Última actualización: 2026-12-01 — `pnpm test && pnpm typecheck && pnpm format:check &&
-pnpm imports:check && pnpm docs:check` en verde (**1583 tests**, 115 archivos) y `pnpm build`
-> compila sin errores: **zoom vertical en el eje de precios y línea punteada del precio actual**
-> (revisión 1 y 2): la rueda sobre la banda derecha se intercepta y escala el rango visible de
+pnpm imports:check && pnpm docs:check` en verde (**1589 tests**, 115 archivos) y `pnpm build`
+> compila sin errores: **sidebar colapsable y fin del scroll de página** (UI): un conmutador en
+> la cabecera del sidebar lo pliega a una tira de 36 px —el contenido se oculta con el atributo
+> `hidden`, sin desmontar, y la elección se persiste en `ui:sidebar-collapsed`—, y `html/body`
+> quedan con `overflow: hidden` (shell de aplicación): la página ya no hace scroll ni muestra
+> la zona negra bajo la app (en pantallas estrechas se rehabilita, porque ahí el apilado sí
+> necesita la página). El **zoom vertical en el eje de precios y la línea punteada del precio
+> actual** (revisión 1 y 2): la rueda sobre la banda derecha se intercepta y escala el rango visible de
 > precios **del panel bajo el cursor** —10 % por muesca, anclada al precio bajo el cursor,
 > `deltaMode` normalizado como la librería— (`priceScaleWheel.ts`) en lugar del zoom horizontal; `lastPriceLine.ts` mantiene la
 > línea del último cierre (punteada, etiqueta en el eje, color según el sentido de la vela)
@@ -93,6 +98,16 @@ normalizado como la librería, y el autoscale apagado hasta el doble clic del ej
 color al alza/baja según el sentido de la última vela (igual que la leyenda), se crea con la
 serie, se actualiza en su sitio con cada actualización de velas y se retira sin datos
 (`lastPriceLine.ts`).
+
+Y el **sidebar colapsable y el fin del scroll de página** (2026-12-01): un conmutador
+(`‹`/`›`) en la cabecera del sidebar lo pliega a una **tira de 36 px** para dar todo el ancho
+al chart; el contenido se oculta con el atributo `hidden` **sin desmontar** (secciones,
+formularios y sesiones sobreviven, mismo patrón que el acordeón) y la elección se persiste en
+`ui:sidebar-collapsed` (`sidebarState.ts`, fallo → expandido). Y `html/body` quedan con
+`overflow: hidden`: la **página deja de hacer scroll** —al scrollear solo aparecía la zona
+negra vacía bajo la app—; cada región sigue con su propio scroll (sidebar, resultados, panel de
+replay) y en pantallas estrechas (`≤ 860 px`) se rehabilita el scroll de página, porque ahí el
+apilado con el chart mínimo sí lo necesita.
 
 ## Estructura de componentes (Atomic Design, 2026-11-18)
 
