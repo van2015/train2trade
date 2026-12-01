@@ -825,11 +825,14 @@ describe('App', () => {
       const { fetchImpl } = renderApp()
       fetchImpl.mockImplementation(rangeAwareFetch)
 
-      // 6000 velas en pantalla: más que el ancho máximo de la ventana.
+      // 6000 velas en pantalla: más que el ancho máximo de la ventana. Base
+      // epoch alineada — las páginas se alinean a la rejilla (T1), un rango
+      // desalineado recortaría las velas de los bordes (4998 en vez de 5000).
+      const base = 1_700_002_800_000
       act(() =>
         rangeHandler()({
-          from: 1_700_000_000_000 / 1000,
-          to: (1_700_000_000_000 + 5_999 * 3_600_000) / 1000,
+          from: base / 1000,
+          to: (base + 5_999 * 3_600_000) / 1000,
         }),
       )
 
@@ -842,7 +845,7 @@ describe('App', () => {
       expect(fetchImpl).toHaveBeenCalledTimes(5) // el acote deja 5000 → 5 páginas
       expect(repository.count(Instrument.of('BTC', 'USDT'), Timeframe.HOUR)).toBe(5_000)
       // Ninguna página pide por debajo del tramo acotado (se preserva `to`).
-      const clampedFrom = 1_700_000_000_000 + 1_000 * 3_600_000
+      const clampedFrom = base + 1_000 * 3_600_000
       for (const [url] of fetchImpl.mock.calls) {
         expect(Number(new URL(String(url)).searchParams.get('startTime'))).toBeGreaterThanOrEqual(
           clampedFrom,

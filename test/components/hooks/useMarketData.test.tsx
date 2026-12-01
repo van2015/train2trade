@@ -203,6 +203,8 @@ describe('useMarketData', () => {
 
   describe('onFetch (botón «Descargar velas»)', () => {
     const HOUR = Timeframe.HOUR.ms
+    /** Hora epoch alineada (472223 × 3 600 000): las páginas se alinean a la rejilla (T1). */
+    const ALIGNED = 1_700_002_800_000
 
     /** Velas horarias que devolvería el proveedor para un rango alineado. */
     function hourly(range?: TimeRange): ReturnType<typeof candle>[] {
@@ -220,7 +222,7 @@ describe('useMarketData', () => {
       const { result } = renderHook(() => useMarketData({ repository, provider: { getCandles } }))
 
       await act(async () => {
-        await result.current.onFetch({ from: FROM, to: FROM + 11_999 * HOUR })
+        await result.current.onFetch({ from: ALIGNED, to: ALIGNED + 11_999 * HOUR })
       })
 
       expect(getCandles).toHaveBeenCalledTimes(12) // 12000 velas → 12 páginas, sin techo

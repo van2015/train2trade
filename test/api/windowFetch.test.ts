@@ -9,7 +9,7 @@ import {
 import { Timeframe } from '@/domain/candles/timeframe'
 import { candle } from '../support/candles'
 
-const T0 = 1_700_000_000_000
+const T0 = 1_700_002_800_000 // hora epoch alineada (472223 × 3 600 000), como las de Binance
 const HOUR = Timeframe.HOUR.ms
 
 /** Vela horaria en el índice `index` de la serie base. */
@@ -98,6 +98,43 @@ describe('planWindowRequests', () => {
 
     expect(plan).toHaveLength(MAX_WINDOW_CANDLES / MAX_CANDLES)
     expect(plan.at(-1)?.to).toBe(T0 + (MAX_WINDOW_CANDLES - 1) * HOUR)
+  })
+
+  // Costuras (window-pagination-plan.md, arreglo posterior a pruebas manuales):
+  // un tramo desalineado perdía la vela que caía en cada borde de página.
+  it('alinea las páginas a la rejilla de la época: un rango desalineado no deja costuras', () => {
+    const from = T0 + 1_234_567 // desalineado respecto de la hora
+    const to = from + 2_500 * HOUR
+
+    const plan = planWindowRequests({ from, to }, [], Timeframe.HOUR)
+
+    expect(plan).toHaveLength(3) // 2500 velas de rejilla → 3 páginas
+    expect(plan[0]?.from).toBe(T0 + HOUR) // primera vela de rejilla ≥ from
+    expect(plan.at(-1)?.to).toBe(T0 + 2_500 * HOUR) // última ≤ to
+    for (let index = 1; index < plan.length; index += 1) {
+      // Sin costuras: cada página empieza en la vela siguiente a la anterior.
+      expect(plan[index]?.from).toBe((plan[index - 1]?.to ?? 0) + HOUR)
+    }
+    for (const page of plan) {
+      expect((page.from ?? 1) % HOUR).toBe(0) // bordes siempre en la rejilla
+      expect((page.to ?? 1) % HOUR).toBe(0)
+    }
+  })
+
+  it('alinea a la rejilla de los datos, no a la de la época', () => {
+    const grid = 800_000 // serie con rejilla desplazada (p. ej. un CSV)
+    const at = (index: number) => candle(T0 + grid + index * HOUR, 100)
+    const available = [0, 1, 2].map(at)
+    const from = T0 + grid - 4_000_000 // hueco izquierdo desalineado
+    const to = T0 + grid + 3 * HOUR + 1_500_000 // hueco derecho desalineado
+
+    const plan = planWindowRequests({ from, to }, available, Timeframe.HOUR)
+
+    // La única vela de rejilla de cada hueco, en su sitio exacto.
+    expect(plan).toEqual([
+      { from: T0 + grid - HOUR, to: T0 + grid - HOUR + 1 },
+      { from: T0 + grid + 3 * HOUR, to: T0 + grid + 3 * HOUR + 1 },
+    ])
   })
 
   it('rango invertido → RangeError', () => {

@@ -40,9 +40,11 @@ interface Span {
 
 /**
  * Rango deseado + velas ya disponibles → trozos a pedir al proveedor, **todos**
- * los huecos y cada trozo ≤ `MAX_CANDLES` (una petición = una página). Sin
- * techo de recuento: el plan lo deciden los huecos (plan
- * `window-pagination-plan.md`, D1/D3).
+ * los huecos y cada trozo ≤ `MAX_CANDLES` (una petición = una página), con los
+ * bordes **alineados a la rejilla de los datos**: el proveedor solo sirve velas
+ * en su rejilla y un borde desalineado perdía la vela que caía en él (costuras
+ * de 1 vela entre páginas). Sin techo de recuento: el plan lo deciden los huecos
+ * (plan `window-pagination-plan.md`, D1/D3).
  *
  * `available` se asume ordenado ascendentemente (contrato de `CandleRepository`).
  * `[]` = todo cubierto; `from > to` → `RangeError` (mismo contrato que
@@ -92,22 +94,35 @@ function resolveRange(range: TimeRange, timeframe: Timeframe): Span | null {
   return { from, to }
 }
 
-/** Tramos sin velas dentro del rango, en orden ascendente. */
+/**
+ * Tramos sin velas dentro del rango, en orden ascendente y **con los bordes en
+ * la rejilla de los datos** (offset de la primera vela; 0 = época, p. ej.
+ * Binance): el proveedor solo devuelve velas de su rejilla, así que pedir un
+ * rango desalineado perdía la vela de cada borde y dejaba costuras de 1 vela
+ * entre páginas consecutivas.
+ */
 function uncoveredSpans(wanted: Span, available: readonly Candle[], timeframe: Timeframe): Span[] {
   const step = timeframe.ms
+  const first = available[0]
+  const offset = first === undefined ? 0 : first.time % step
   const inside = available
     .filter((candle) => candle.time >= wanted.from && candle.time <= wanted.to)
     .sort((a, b) => a.time - b.time)
 
-  if (inside.length === 0) return [wanted]
+  if (inside.length === 0) {
+    const from = alignUp(wanted.from, step, offset)
+    const to = alignDown(wanted.to, step, offset)
+    return from > to ? [] : [{ from, to }]
+  }
 
   const gaps: Span[] = []
   let previous: Candle | undefined
 
   for (const current of inside) {
     if (previous === undefined) {
-      if (current.time - step >= wanted.from) {
-        gaps.push({ from: wanted.from, to: current.time - step })
+      const from = alignUp(wanted.from, step, offset)
+      if (from <= current.time - step) {
+        gaps.push({ from, to: current.time - step })
       }
     } else if (current.time - previous.time > step) {
       gaps.push({ from: previous.time + step, to: current.time - step })
@@ -115,11 +130,25 @@ function uncoveredSpans(wanted: Span, available: readonly Candle[], timeframe: T
     previous = current
   }
 
-  if (previous !== undefined && previous.time + step <= wanted.to) {
-    gaps.push({ from: previous.time + step, to: wanted.to })
+  if (previous !== undefined) {
+    const from = previous.time + step
+    const to = alignDown(wanted.to, step, offset)
+    if (from <= to) gaps.push({ from, to })
   }
 
   return gaps
+}
+
+/** Primer punto de rejilla ≥ `x` (offset de la serie; 0 = múltiplo de `step`). */
+function alignUp(x: number, step: number, offset: number): number {
+  const rest = (((x - offset) % step) + step) % step
+  return rest === 0 ? x : x + (step - rest)
+}
+
+/** Último punto de rejilla ≤ `x`. */
+function alignDown(x: number, step: number, offset: number): number {
+  const rest = (((x - offset) % step) + step) % step
+  return x - rest
 }
 
 /** Velo que cubre un rango alineado al timeframe (ambos límites inclusivos). */

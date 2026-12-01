@@ -9,7 +9,7 @@ import { candle } from '../../support/candles'
 
 const BTC = Instrument.of('BTC', 'USDT')
 const TF = Timeframe.HOUR
-const T0 = 1_700_000_000_000
+const T0 = 1_700_002_800_000 // hora epoch alineada (472223 × 3 600 000), como las de Binance
 const HOUR = Timeframe.HOUR.ms
 
 /** Vela horaria en el índice `index` de la serie base. */
@@ -238,7 +238,11 @@ describe('fetchMissing', () => {
     expect(provider.getCandles).toHaveBeenCalledTimes(1)
     const [first] = provider.getCandles.mock.calls
     expect(first?.[2]?.to ?? Infinity).toBeLessThanOrEqual(now)
-    expect(outcome.loaded).toBe(11) // 10 horas pasadas + el presente, sin el futuro
+    // 10 horas completas entre el inicio y el presente; los bordes parciales
+    // («ahora» no cae en la hora) se recortan a la rejilla (10) y en el peor
+    // caso (reloj justo en la hora) cabe también la vela del presente (11).
+    expect(outcome.loaded).toBeGreaterThanOrEqual(10)
+    expect(outcome.loaded).toBeLessThanOrEqual(11)
   })
 })
 

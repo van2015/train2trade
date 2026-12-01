@@ -20,7 +20,7 @@ const BTC = Instrument.of('BTC', 'USDT')
 const ETH = Instrument.of('ETH', 'USDT')
 const TF = Timeframe.HOUR
 const HOUR = Timeframe.HOUR.ms
-const T0 = 1_700_000_000_000
+const T0 = 1_700_002_800_000 // hora epoch alineada (472223 × 3 600 000), como las de Binance
 
 const WINDOW_KINDS: WindowKind[] = ['replay', 'testforward']
 
