@@ -89,18 +89,18 @@ flowchart TB
     SP -.->|"sin datos"| Vacio
 ```
 
-| Tramo                | Qué pasa                                                                                                                                                                                                 | Dónde                                                                     |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| Descarga manual      | `onFetch` → `fetchMissing`: lee el repositorio, planifica **sus huecos** (sin fechas ⇒ anclado al presente, D5) y baja páginas ≤ 1000 hasta cubrir; recarga y status siempre                             | `useMarketData.ts` (`onFetch`) + `fetchMissing.ts`                        |
-| Importación CSV      | El panel parsea y valida; el **padre** decide guardar                                                                                                                                                    | `CsvImportPanel.tsx` → `useMarketData.onImport`                           |
-| Persistencia         | Merge por clave (`candles:PAR:timeframe`): dedupe donde gana la nueva + orden ascendente                                                                                                                 | `candleRepository.ts` (`save`)                                            |
-| Estado de la UI      | Un solo blob `ui:chart-state` (≈2 KB) con debounce de 300 ms y flush en `pagehide`; se lee **una vez** al arranque y cualquier fallo o forma desconocida ⇒ defaults                                      | `chartUiStorage.ts` + `useChartUiPersistence.ts`                          |
-| Selección            | Cambiar instrumento/timeframe relee el repositorio **en el mismo render** (`useMemo` del par + versión) → nuevo `candles` sin render «mezclado»                                                          | `useMarketData.ts`                                                        |
-| Auto-carga (ventana) | El chart escribe su rango → **acote al ancho de ventana** (D2) → `fetchMissing`: huecos = rango − repositorio → páginas ≤ 1000 hasta cubrir (sin techo) → `save` por página → `reload` **siempre** (D10) | `useChartWindow.ts` (`ensureData`) + `fetchMissing.ts` + `windowFetch.ts` |
-| Recorte anti-futuro  | Con sesión activa la ventana de cada vista solo expone lo ya consumido                                                                                                                                   | `useChartWindow.ts` (`exposedCandles`)                                    |
-| Indicadores          | `buildLines(serie completa)` y recorte a la ventana: SMA/EMA/RSI conservan su memoria                                                                                                                    | `chartData.ts` (`buildLines`) + `useChartWindow.ts`                       |
-| Dibujo               | Conversiones a `CandlestickData`/`HistogramData`/`LineData` y `setData`                                                                                                                                  | `chartData.ts` + `CandleChart.tsx`                                        |
-| Retroalimentación    | El rango visible del chart escribe la ventana; el crosshair devuelve la vela al hover (leyenda)                                                                                                          | `CandleChart.tsx` (viewport + `subscribeCrosshairMove`)                   |
+| Tramo                | Qué pasa                                                                                                                                                                                                                                                                                  | Dónde                                                                     |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Descarga manual      | `onFetch` → `fetchMissing`: lee el repositorio, planifica **sus huecos** (sin fechas ⇒ anclado al presente, D5) y baja páginas ≤ 1000 hasta cubrir; recarga y status siempre                                                                                                              | `useMarketData.ts` (`onFetch`) + `fetchMissing.ts`                        |
+| Importación CSV      | El panel parsea y valida; el **padre** decide guardar                                                                                                                                                                                                                                     | `CsvImportPanel.tsx` → `useMarketData.onImport`                           |
+| Persistencia         | Merge por clave (`candles:PAR:timeframe`): dedupe donde gana la nueva + orden ascendente                                                                                                                                                                                                  | `candleRepository.ts` (`save`)                                            |
+| Estado de la UI      | Un solo blob `ui:chart-state` (≈2 KB) con debounce de 300 ms y flush en `pagehide`; se lee **una vez** al arranque y cualquier fallo o forma desconocida ⇒ defaults                                                                                                                       | `chartUiStorage.ts` + `useChartUiPersistence.ts`                          |
+| Selección            | Cambiar instrumento/timeframe relee el repositorio **en el mismo render** (`useMemo` del par + versión) → nuevo `candles` sin render «mezclado»                                                                                                                                           | `useMarketData.ts`                                                        |
+| Auto-carga (ventana) | El chart escribe su rango → **gate de gesto** (una sola emisión por arrastre/zoom) → **acote al ancho de ventana** (D2) → `fetchMissing`: huecos = rango − repositorio → páginas ≤ 1000 **en paralelo acotado** hasta cubrir (sin techo) → `save` por página → `reload` **siempre** (D10) | `useChartWindow.ts` (`ensureData`) + `fetchMissing.ts` + `windowFetch.ts` |
+| Recorte anti-futuro  | Con sesión activa la ventana de cada vista solo expone lo ya consumido                                                                                                                                                                                                                    | `useChartWindow.ts` (`exposedCandles`)                                    |
+| Indicadores          | `buildLines(serie completa)` y recorte a la ventana: SMA/EMA/RSI conservan su memoria                                                                                                                                                                                                     | `chartData.ts` (`buildLines`) + `useChartWindow.ts`                       |
+| Dibujo               | Conversiones a `CandlestickData`/`HistogramData`/`LineData` y `setData`                                                                                                                                                                                                                   | `chartData.ts` + `CandleChart.tsx`                                        |
+| Retroalimentación    | El rango visible del chart escribe la ventana **a través del gate de gesto** (`viewportGate`: en un arrastre o una ráfaga de zoom se coalesce y se entrega una sola vez, al soltar o tras el silencio); el crosshair devuelve la vela al hover (leyenda)                                  | `CandleChart.tsx` (viewport + `subscribeCrosshairMove`)                   |
 
 ## 2. Ciclos: descarga manual y auto-carga de la ventana
 
@@ -122,13 +122,13 @@ sequenceDiagram
     F->>R: find → serie actual
     F->>F: planWindowRequests: huecos del rango → N páginas ≤ 1000
     alt N > 0
-        loop cada página en secuencia (D8: sin tiempo futuro)
+        par "páginas en paralelo acotado (MAX_PARALLEL_PAGES = 5, D8: sin tiempo futuro)"
             F->>P: getCandles(página)
             alt página ok
                 P-->>F: Candle[] (ascendente, normalizadas)
                 F->>R: save (merge + dedupe)
             else red / HTTP / cuota
-                P-->>F: throw → outcome.error (la pasada se para)
+                P-->>F: throw → outcome.error (no se lanzan más, las en vuelo terminan)
             end
         end
         F-->>MD: FetchOutcome { planned · loaded · error? }
@@ -154,7 +154,8 @@ sequenceDiagram
     participant MD as useMarketData
 
     U->>CC: arrastra o hace zoom out
-    CC->>W: setVisibleRange(range)
+    CC->>CC: viewportGate: coalesce del gesto (una emisión por gesto)
+    CC->>W: setVisibleRange(range) (al soltar / tras el silencio del zoom)
     W->>W: clampRangeWidth → ancho ≤ MAX_WINDOW_CANDLES (D2, rebota en el chart)
     alt sin acotar y rango equivalente al expuesto (±1 s)
         W-->>CC: eco de setData suprimido (sin recarga)
@@ -164,13 +165,13 @@ sequenceDiagram
         F-->>W: onPlanned(N)
         alt N > 0
             W->>W: busy = true
-            loop cada página en secuencia (sin techo de recuento)
+            par "páginas en paralelo acotado (MAX_PARALLEL_PAGES = 5)"
                 F->>P: getCandles(página)
                 alt página ok
                     P-->>F: Candle[]
                     F->>R: save (merge + dedupe)
                 else red / cuota
-                    F-->>F: outcome.error (para la pasada)
+                    F-->>F: outcome.error (no se lanzan más, las en vuelo terminan)
                 end
             end
             F-->>W: FetchOutcome { planned · loaded · error? }
@@ -188,9 +189,13 @@ sequenceDiagram
   comparten la misma promesa (clave `instrumento|timeframe|from|to`), así no se pide dos veces nada.
 - **Anti-futuro**: con sesión activa el rango a rellenar se acota al cursor (§7B/§2.3) y
   `fetchMissing` recorta `to` al presente (D8): el paneo al futuro no pide ni muestra «0 velas».
-- **Fallo**: la pasada se detiene en el primer error (red o cuota) con `status` en la ventana y en
-  el sidebar; lo ya guardado se recarga y se ve (D10) y «Reintentar» vuelve a planificar desde lo
-  que falte. La cuota se traduce en un mensaje accionable (`describeFetchError`).
+- **Fallo**: la pasada deja de lanzar páginas en cuanto una falla (red o cuota) —las que ya están
+  en vuelo terminan y se guardan— con `status` en la ventana y en el sidebar; lo ya guardado se
+  recarga y se ve (D10) y «Reintentar» vuelve a planificar desde lo que falte. La cuota se traduce
+  en un mensaje accionable (`describeFetchError`).
+- **Gate de gesto**: mientras el puntero está abajo (o durante la ráfaga de zoom) el chart no
+  escribe el rango en la ventana; se coalesce el último y se entrega una sola vez, al soltar o tras
+  `ZOOM_QUIET_MS` de silencio. Un arrastre o un zoom produce **una** petición, no una por frame.
 
 ## 3. Interior del chart: qué serie dibuja qué dato
 

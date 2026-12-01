@@ -36,7 +36,7 @@ flowchart TB
     B --> FM
     FM --> R["repository.find → serie actual"]
     R --> P["planWindowRequests<br/>huecos = rango − repositorio (D3: sin techos)"]
-    P -->|"N páginas ≤ 1000, secuenciales"| Prov["provider.getCandles<br/>(1 HTTP = 1 página)"]
+    P -->|"N páginas ≤ 1000, paralelo acotado (≤5)"| Prov["provider.getCandles<br/>(1 HTTP = 1 página)"]
     Prov --> S["repository.save (merge + dedupe)"]
     S --> L["reload() SIEMPRE (D10) + status"]
     L -.->|"pan posterior / hueco nuevo"| C
@@ -44,18 +44,18 @@ flowchart TB
 
 ## 2. Decisiones
 
-| #   | Decisión                     | Elección                                                                                                                                                                                                                       | Origen                      |
-| --- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------- |
-| D1  | Alcance                      | **Auto-carga + botón manual unificados**: los dos pasan por el mismo cálculo (repositorio → huecos → páginas). El botón conserva sus fechas como _rango a cubrir_ y deja de truncar en 1000                                    | **Usuario, 2026-11-30**     |
-| D2  | Techo total de velas         | **Sin tope de recuento**: manda lo que falta y se pagina hasta cubrir. **Pero la ventana tiene ancho máximo** (`MAX_WINDOW_CANDLES`, zoom out incluido): el tope es el tamaño del **viewport**, no un número de importación    | **Usuario, 2026-11-30**     |
-| D3  | Dónde vive la paginación     | En el **planificador** (`windowFetch.ts`): se quitan los techos de cobertura y se planifican todas las páginas. El proveedor sigue siendo «1 petición = 1 página»                                                              | **Usuario, 2026-11-30**     |
-| D4  | Cuota de localStorage        | **Reportar y parar**: status de error legible, se conserva lo ya cargado (y se recarga para verlo); **sin poda automática** de series                                                                                          | **Usuario, 2026-11-30**     |
-| D5  | Botón sin fechas             | Rango abierto `{ to: Date.now() }` → el planificador ancla el inicio con el ancho máximo («últimas `MAX_WINDOW_CANDLES` velas»); antes el proveedor devolvía 1000 recientes. **Amplía el arranque** de 1000 → 5000 velas       | Plan (marcado para revisar) |
-| D6  | Código compartido            | Función libre `fetchMissing(deps, range)` en `src/components/hooks/fetchMissing.ts`; `MarketDataSource` **no cambia** (su forma ya es la de `deps`) y el bucle de peticiones en vuelo (`inFlight`) se muda ahí                 | Plan                        |
-| D7  | Extremo que recorta el acote | Preservar **`to`** (el presente siempre visible cuando el zoom out revienta el ancho máximo)                                                                                                                                   | Plan (marcado para revisar) |
-| D8  | Tiempo futuro                | El rango pedido **no se extiende más allá del presente** (`to = min(to, now)`; `from > now` → sin llamadas): sin páginas sabidamente vacías ni «0 velas cargadas» al paneo al futuro                                           | Plan                        |
-| D9  | Demasiados huecos            | Si los huecos de una pasada superan `MAX_WINDOW_REQUESTS` (20) se **fusiona el tramo completo** en páginas ≤ 1000 (el merge del repositorio absorbe el solape) en lugar del `break` actual que **abandona** el resto del rango | Plan                        |
-| D10 | Fallo a mitad de descarga    | `source.reload()` **siempre** (éxito o error): lo ya guardado se ve; el error queda en el status y «Reintentar» retoma desde lo que falte                                                                                      | Plan                        |
+| #   | Decisión                     | Elección                                                                                                                                                                                                                                      | Origen                      |
+| --- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| D1  | Alcance                      | **Auto-carga + botón manual unificados**: los dos pasan por el mismo cálculo (repositorio → huecos → páginas). El botón conserva sus fechas como _rango a cubrir_ y deja de truncar en 1000                                                   | **Usuario, 2026-11-30**     |
+| D2  | Techo total de velas         | **Sin tope de recuento**: manda lo que falta y se pagina hasta cubrir. **Pero la ventana tiene ancho máximo** (`MAX_WINDOW_CANDLES`, zoom out incluido): el tope es el tamaño del **viewport**, no un número de importación                   | **Usuario, 2026-11-30**     |
+| D3  | Dónde vive la paginación     | En el **planificador** (`windowFetch.ts`): se quitan los techos de cobertura y se planifican todas las páginas. El proveedor sigue siendo «1 petición = 1 página»                                                                             | **Usuario, 2026-11-30**     |
+| D4  | Cuota de localStorage        | **Reportar y parar**: status de error legible, se conserva lo ya cargado (y se recarga para verlo); **sin poda automática** de series                                                                                                         | **Usuario, 2026-11-30**     |
+| D5  | Botón sin fechas             | Rango reciente `recentRange()` = últimas `MAX_CANDLES` (1000) → **1 sola página**; el hueco por detrás lo cubre la auto-carga de la ventana. (Revisión 2026-11-30: el arranque original de 5000 pedía 5 páginas en serie en el primer render) | **Usuario, 2026-11-30**     |
+| D6  | Código compartido            | Función libre `fetchMissing(deps, range)` en `src/components/hooks/fetchMissing.ts`; `MarketDataSource` **no cambia** (su forma ya es la de `deps`) y el bucle de peticiones en vuelo (`inFlight`) se muda ahí                                | Plan                        |
+| D7  | Extremo que recorta el acote | Preservar **`to`** (el presente siempre visible cuando el zoom out revienta el ancho máximo)                                                                                                                                                  | Plan (marcado para revisar) |
+| D8  | Tiempo futuro                | El rango pedido **no se extiende más allá del presente** (`to = min(to, now)`; `from > now` → sin llamadas): sin páginas sabidamente vacías ni «0 velas cargadas» al paneo al futuro                                                          | Plan                        |
+| D9  | Demasiados huecos            | Si los huecos de una pasada superan `MAX_WINDOW_REQUESTS` (20) se **fusiona el tramo completo** en páginas ≤ 1000 (el merge del repositorio absorbe el solape) en lugar del `break` actual que **abandona** el resto del rango                | Plan                        |
+| D10 | Fallo a mitad de descarga    | `source.reload()` **siempre** (éxito o error): lo ya guardado se ve; el error queda en el status y «Reintentar» retoma desde lo que falte                                                                                                     | Plan                        |
 
 ## 3. Diseño
 
@@ -136,9 +136,10 @@ Flujo:
    miden contra lo último guardado — es exactamente «después de haber recuperado datos de
    repositorio». (Re-parseo del JSON por llamada: coste asumido, anotado en §8.)
 3. **Planifica** con `planWindowRequests(wanted, available, timeframe)` (§3.3, sin techos).
-4. **Pagina en secuencia**: por cada petición, dedupe en vuelo (el mapa `inFlight` **se muda aquí**
-   desde `useChartWindow.ts` — misma clave `par|rango`), `provider.getCandles` →
-   `repository.save` (merge + dedupe). **Primer error ⇒ para** y devuelve el acumulado (D4).
+4. **Pagina en paralelo acotado** (`MAX_PARALLEL_PAGES = 5`): dedupe en vuelo (el mapa `inFlight`
+   **se muda aquí** desde `useChartWindow.ts` — misma clave `par|rango`), `provider.getCandles` →
+   `repository.save` (merge + dedupe). **Primer error ⇒ deja de lanzar** y devuelve el acumulado
+   (D4); las páginas ya en vuelo terminan y se guardan.
 5. Devuelve el `FetchOutcome`. **No recarga ni pone status**: lo deciden los llamantes (D10).
 
 Llamantes:
@@ -345,6 +346,34 @@ Diferencias respecto a los contratos propuestos de arriba:
 - **Status**: la ventana no muestra nada cuando `planned === 0` (comportamiento previo conservado);
   «todo cubierto» es solo del botón, donde la acción explícita necesita respuesta.
 
+### Correcciones de carga tras probar en el navegador (2026-11-30/12-01)
+
+Cuatro defectos verificados en el navegador (5 llamadas seguidas al primer render, llamadas
+repetidas al panear y llamadas que se cortaban con huecos visibles) + un requisito nuevo de
+interacción:
+
+- **T1 — páginas alineadas a la rejilla**: `planWindowRequests` alinea los bordes del hueco
+  (`alignUp`/`alignDown`, offset = primera vela `%` paso; epoch para Binance). Antes cada frontera
+  perdía la vela que la atravesaba y Binance la devolvía en un `limit=1` posterior: 4 costuras en
+  4999 velas. Tests migrados: fixtures `T0` → `1_700_002_800_000` epoch-alineada.
+- **T2 — D5 revisado**: el botón sin fechas usa `recentRange(timeframe)` = últimas `MAX_CANDLES`
+  (1000) → **1 sola página** en el arranque (antes 5 secuenciales por el ancla `now − 4999h`).
+- **T3 — páginas en paralelo**: worker pool en `fetchMissing` con `MAX_PARALLEL_PAGES = 5`;
+  `onFailure` se marca en el momento de la rechazo. **Trampa**: `loaded += await …` pierde
+  actualizaciones (el operando izquierdo se lee antes del `await`) — siempre partir en dos
+  sentencias.
+- **T4 — extrapolación del viewport**: lightweight-charts recorta `timeRangeForLogicalRange` a
+  `[primera, última]`, así que la ventana nunca se enteraba de los huecos más allá de los extremos
+  («no llama más veces»). La suscripción lee `getVisibleLogicalRange()` y traduce los bordes con
+  `GapScale.timeAtIndex()`; el valor de la librería queda de respaldo.
+- **Gate de gesto (requisito nuevo)**: `viewportGate.ts` (`bindViewportGate`) mantiene el rango
+  **pendiente** mientras el puntero está abajo o dura la ráfaga de rueda y lo entrega **una sola
+  vez**, al soltar (`pointerup`/`pointercancel`/`click`) o tras `ZOOM_QUIET_MS` (100 ms) de
+  silencio. Sin gesto la entrega es inmediata (los cambios programáticos no se retrasan). Cubierto
+  a tres niveles: unitario del gate, `CandleChart` (arrastre y zoom) y E2E en `App` (una sola
+  petición por gesto). **Trampa**: los promises sin drenar envenenan el mapa `inFlight` del módulo
+  y arrastran timeouts al resto del fichero — drenar en `finally`.
+
 ### Mensajes de commit sugeridos (AGENTS.md §Git: el agente no hace commits)
 
 ```
@@ -354,4 +383,9 @@ feat: clamp chart window width and delegate window fetches to fetchMissing
 feat: unify manual download with window gap fetching
 test: add end-to-end acceptance for window pagination
 docs: record window pagination plan
+fix: align window request pages to the candle grid
+feat: fetch a single page for the no-dates manual download
+feat: fetch window pages in parallel with a bounded pool
+feat: extend the emitted viewport range into the visible gap
+feat: coalesce chart viewport emissions into one request per gesture
 ```

@@ -4,8 +4,10 @@
 > (arquitectura y fases) y [`refactors-no-realizados.md`](./refactors-no-realizados.md) (refactors aplazados).
 >
 > Última actualización: 2026-11-30 — `pnpm test && pnpm typecheck && pnpm format:check &&
-pnpm imports:check` en verde (**1515 tests**, 102 archivos; **+26** del plan de paginación de
-> descarga). `pnpm build` compila sin errores.
+pnpm imports:check` en verde (**1530 tests**, 103 archivos; **+26** del plan de paginación de
+> descarga + **+9** de la ronda de correcciones de carga — páginas alineadas a la rejilla, D5 a
+> 1000 velas, páginas en paralelo, extrapolación del viewport y gate de gesto — una petición por
+> arrastre/zoom). `pnpm build` compila sin errores.
 
 ## Qué hay
 
@@ -599,6 +601,12 @@ repositorio dice qué falta y eso determina cuántas velas se piden), **sin tope
 (ninguna constante corta la cobertura); ancho de ventana ≤ `MAX_WINDOW_CANDLES` (zoom out incluido);
 anti-futuro y `to ≤ now` recortan antes de planificar; todo lo guardado antes de un fallo se ve
 (`reload` siempre); dedupe en vuelo; sin cambios en `domain/`, `storage/` ni `MarketDataProvider`.
+
+**Correcciones tras probar en el navegador** (2026-11-30/12-01, ver notas del plan): páginas
+alineadas a la rejilla (T1), botón sin fechas a 1 página (T2), páginas en paralelo acotadas (T3),
+extrapolación del viewport al hueco visible (T4) y **gate de gesto** — `viewportGate.ts`: el rango
+se coalesce durante un arrastre/zoom y se entrega una sola vez, al soltar o tras 100 ms de
+silencio → **una petición por gesto**. +9 tests (1530 en total).
 
 ## Pendiente
 
