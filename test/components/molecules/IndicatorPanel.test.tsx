@@ -7,7 +7,7 @@ import {
   type VolumeProfileSettings,
   type VolumeProfileSpec,
 } from '@/components/utils/volumeProfileData'
-import { DEFAULT_BOX_STYLE, positionFromClick, type ChartBox } from '@/components/utils/boxDrawing'
+import { DEFAULT_BOX_STYLE, createPositionBox, type ChartBox } from '@/components/utils/boxDrawing'
 
 function renderPanel(settings: IndicatorSettings = DEFAULT_INDICATOR_SETTINGS) {
   const onChange = vi.fn()
@@ -300,7 +300,7 @@ describe('IndicatorPanel · Cajas', () => {
   })
 
   it('muestra el ratio riesgo/beneficio de la posición seleccionada', () => {
-    const position = positionFromClick({
+    const position = createPositionBox({
       kind: 'long',
       time: 1_000,
       entry: 100,

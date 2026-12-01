@@ -1,9 +1,6 @@
 import { Broker } from '@/domain/execution/broker'
-import {
-  BrokerDecorator,
-  TradingSession,
-  TradingSessionConfig,
-} from '@/domain/trading/tradingSession'
+import { BrokerDecorator, TradingSessionConfig } from '@/domain/trading/config'
+import { TradingSession } from '@/domain/trading/tradingSession'
 
 /**
  * Esqueleto de los motores que gobiernan el tiempo sobre `TradingSession` (§7):

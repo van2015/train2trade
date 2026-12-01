@@ -6,6 +6,7 @@ import {
   boxGeometry,
   boxHandleAt,
   boxRect,
+  createPositionBox,
   DEFAULT_BOX_STYLE,
   nextBoxDrawing,
   nextBoxId,
@@ -258,5 +259,32 @@ describe('resizeBox', () => {
 
   it('conserva el id y el estilo de la caja', () => {
     expect(resizeBox(box, 'right', { time: time(5), price: 999 })).toEqual({ ...box, to: time(5) })
+  })
+})
+
+describe('createPositionBox', () => {
+  it('envuelve la regla del dominio (stop visible + target 1:1) con id y estilo', () => {
+    const box = createPositionBox({
+      kind: 'long',
+      time: time(1),
+      entry: 100,
+      visibleLow: 90,
+      visibleHigh: 110,
+      lastTime: time(5),
+      style: DEFAULT_BOX_STYLE,
+    })
+
+    expect(box).toMatchObject({
+      kind: 'long',
+      from: time(1),
+      to: time(5),
+      entry: 100,
+      stop: 90,
+      target: 110,
+      top: 110,
+      bottom: 90,
+      style: DEFAULT_BOX_STYLE,
+    })
+    expect(box.id).toMatch(/^box\d+$/)
   })
 })

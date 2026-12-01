@@ -5,7 +5,7 @@ import { CandleChart } from '@/components/organisms/CandleChart'
 import { ZOOM_QUIET_MS } from '@/components/utils/viewportGate'
 import { VolumeProfilePrimitive } from '@/components/utils/volumeProfilePrimitive'
 import { BoxDrawingPrimitive } from '@/components/utils/boxPrimitive'
-import { DEFAULT_BOX_STYLE, positionFromClick, type ChartBox } from '@/components/utils/boxDrawing'
+import { DEFAULT_BOX_STYLE, createPositionBox, type ChartBox } from '@/components/utils/boxDrawing'
 import { createChart } from 'lightweight-charts'
 import type { ChartLine } from '@/components/utils/chartData'
 import { chartWindowStub } from '../../support/windows'
@@ -923,7 +923,7 @@ describe('CandleChart', () => {
     describe('cajas de posición', () => {
       /** Entrada 200 con las velas del fixture (low 80, high 110, última 3_000). */
       const position = (kind: 'long' | 'short') =>
-        positionFromClick({
+        createPositionBox({
           kind,
           time: 1_000,
           entry: 200,

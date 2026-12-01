@@ -5,7 +5,17 @@
  *
  * Todo es puro (sin React, sin lightweight-charts): la conversión datos → px
  * la aporta el llamador vía `BoxCoordinates`, la misma que usa para pintar.
+ * Las **reglas de precio** de las posiciones (entrada/stop/target) viven en
+ * `domain/drawings/positionBox`; aquí queda el envoltorio de dibujo.
  */
+
+import {
+  positionFromClick,
+  positionLevels,
+  type BoxLevelHandle,
+  type PositionClick,
+  type PositionSide,
+} from '@/domain/drawings/positionBox'
 
 /** Esquina de una caja: tiempo (ms) y precio bajo el puntero. */
 export interface BoxCorner {
@@ -240,90 +250,20 @@ export function resizeBox(box: ChartBox, handle: BoxHandle, point: BoxCorner): C
 }
 
 /** Tipo de caja: normal (dos clics) o de posición (un clic + niveles). */
-export type BoxKind = 'box' | 'long' | 'short'
+export type BoxKind = 'box' | PositionSide
 
-/** Los tres precios que definen una posición (D2). */
-export interface PositionLevels {
-  entry: number
-  stop: number
-  target: number
+/**
+ * Caja de posición creada: la regla (stop al extremo visible + target 1:1)
+ * vive en `domain/drawings/positionBox`; aquí solo se envuelve con el id y el
+ * estilo que aporta la capa de dibujo.
+ */
+export function createPositionBox(click: PositionClick & { style: BoxStyle }): ChartBox {
+  const { style, ...draft } = click
+  return { ...positionFromClick(draft), id: nextBoxId(), style }
 }
-
-/** Tirador de precio de una posición. */
-export type BoxLevelHandle = keyof PositionLevels
 
 /** Lado (px) del tirador de un nivel. */
 export const BOX_LEVEL_HANDLE_PX = 10
-
-/** Parámetros del clic que crea una posición (D4/D5). */
-export interface PositionClick {
-  kind: 'long' | 'short'
-  /** Instante del clic (ms): `from` de la caja. */
-  time: number
-  /** Precio bajo el puntero: la entrada. */
-  entry: number
-  /** `min(low)` de las velas visibles (D5). */
-  visibleLow: number
-  /** `max(high)` de las velas visibles (D5). */
-  visibleHigh: number
-  /** `to` por defecto: última vela visible. */
-  lastTime: number
-  style: BoxStyle
-}
-
-/** Último recurso del stop cuando el rango visible no da distancia (1 %). */
-const STOP_FALLBACK_FRACTION = 0.01
-
-/** Deriva el rectángulo desde los niveles: única fuente de `top`/`bottom` (D7). */
-function withLevelGeometry(levels: PositionLevels): Pick<ChartBox, 'top' | 'bottom'> {
-  return {
-    top: Math.max(levels.entry, levels.stop, levels.target),
-    bottom: Math.min(levels.entry, levels.stop, levels.target),
-  }
-}
-
-/**
- * Crea una posición con **un clic** (D4): la entrada es el precio del puntero,
- * el stop va al extremo visible limitado al lado correcto (D5) y el target es
- * su espejo a ratio 1:1 (D9, solo al crear).
- */
-export function positionFromClick(click: PositionClick): ChartBox {
-  const { kind, time, entry, visibleLow, visibleHigh, lastTime, style } = click
-  const span = Math.max(visibleHigh - visibleLow, entry * STOP_FALLBACK_FRACTION)
-  // Si el extremo visible está del lado bueno se usa; si no, se recorre `span`.
-  const stop =
-    kind === 'long'
-      ? visibleLow < entry
-        ? visibleLow
-        : entry - span
-      : visibleHigh > entry
-        ? visibleHigh
-        : entry + span
-  const target = 2 * entry - stop
-  const levels: PositionLevels = { entry, stop, target }
-
-  return {
-    id: nextBoxId(),
-    kind,
-    from: Math.min(time, lastTime),
-    to: Math.max(time, lastTime),
-    ...withLevelGeometry(levels),
-    ...levels,
-    style,
-  }
-}
-
-/** Aplica niveles y rederiva el rectángulo (D7: creación y tiradores pasan por aquí). */
-export function positionWithLevels(box: ChartBox, levels: PositionLevels): ChartBox {
-  return { ...box, ...levels, ...withLevelGeometry(levels) }
-}
-
-/** Niveles de una posición; `null` si la caja no los tiene (caja normal). */
-export function positionLevels(box: ChartBox): PositionLevels | null {
-  const { entry, stop, target } = box
-  if (entry === undefined || stop === undefined || target === undefined) return null
-  return { entry, stop, target }
-}
 
 /** Centro (px) de cada tirador de precio de una posición. */
 export interface LevelCenter {
@@ -359,31 +299,4 @@ export function levelAtY(
     }
   }
   return best?.level ?? null
-}
-
-/**
- * Ratio riesgo/beneficio de una posición (1:1 ⇒ `1`); `null` si no es una
- * posición o el stop queda pegado a la entrada (riesgo 0).
- */
-export function riskRewardRatio(box: ChartBox): number | null {
-  const levels = positionLevels(box)
-  if (levels === null) return null
-
-  const risk = Math.abs(levels.entry - levels.stop)
-  const reward = Math.abs(levels.target - levels.entry)
-  return risk > 0 ? reward / risk : null
-}
-
-/** Mueve un solo nivel (sin la regla 1:1, que es solo del clic, D9). */
-export function resizePositionLevel(box: ChartBox, level: BoxLevelHandle, price: number): ChartBox {
-  const levels = positionLevels(box)
-  if (levels === null) return box
-
-  const next: PositionLevels =
-    level === 'entry'
-      ? { ...levels, entry: price }
-      : level === 'stop'
-        ? { ...levels, stop: price }
-        : { ...levels, target: price }
-  return positionWithLevels(box, next)
 }

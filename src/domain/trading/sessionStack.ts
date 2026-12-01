@@ -8,7 +8,7 @@ import { RiskConfig, RiskManager } from '@/domain/portfolio/riskManager'
 import { StrategyInstance } from '@/domain/strategies/strategyInstance'
 import { MarketClock } from '@/domain/time/marketClock'
 import { StrategyRunner } from '@/domain/trading/strategyRunner'
-import type { BrokerDecorator, TradingSessionConfig } from '@/domain/trading/tradingSession'
+import type { BrokerDecorator, TradingSessionConfig } from '@/domain/trading/config'
 
 /** Piezas del stack que `TradingSession` expone a sus consumidores. */
 export interface SessionStack<B extends Broker> {

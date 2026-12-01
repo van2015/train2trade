@@ -7,28 +7,17 @@ import { Fill } from '@/domain/execution/fill'
 import { MarketContext, OperationLevels } from '@/domain/strategies/marketContext'
 import { Strategy, StrategyAction, StrategyDecision } from '@/domain/strategies/strategy'
 import { SessionHost } from '@/domain/trading/sessionHost'
-import { SessionLog, SessionLogEntry } from '@/domain/trading/sessionLog'
-import { TradingSessionConfig } from '@/domain/trading/tradingSession'
+import { SessionLog } from '@/domain/trading/sessionLog'
+import { TradingSessionConfig } from '@/domain/trading/config'
 import { confirmationPoints } from '@/domain/testforward/confirmationPoints'
 import { PendingTake } from '@/domain/testforward/pendingTake'
-
-/** Estado de la sesión (§2.1): `awaiting` = pausada esperando `decide()`. */
-export type TestForwardStatus = 'idle' | 'awaiting' | 'finished'
-
-export type ConfirmationKind = 'entry' | 'exit'
-
-/** Confirmación pausada: la señal de la estrategia que el usuario debe decidir. */
-export interface Confirmation {
-  kind: ConfirmationKind
-  decision: StrategyDecision
-}
-
-export type TestForwardLogKind =
-  'confirmation' | 'decision' | 'order' | 'fill' | 'rejection' | 'event'
-
-export interface TestForwardLogEntry extends SessionLogEntry {
-  kind: TestForwardLogKind
-}
+import {
+  Confirmation,
+  ConfirmationKind,
+  TestForwardLogEntry,
+  TestForwardLogKind,
+  TestForwardStatus,
+} from '@/domain/testforward/types'
 
 export class TestForwardError extends DomainError {
   constructor(reason: string, raw?: unknown) {

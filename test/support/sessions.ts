@@ -1,6 +1,6 @@
 import { Candle } from '@/domain/candles/candle'
 import { Timeframe } from '@/domain/candles/timeframe'
-import { TradingSessionConfig } from '@/domain/trading/tradingSession'
+import { TradingSessionConfig } from '@/domain/trading/config'
 import { crossStrategy } from './strategies'
 
 /**

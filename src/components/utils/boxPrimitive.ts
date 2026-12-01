@@ -19,16 +19,18 @@ import {
   handleCenters,
   levelAtY,
   levelCenters,
-  positionLevels,
   type BoxCoordinates,
   type BoxGeometry,
-  type BoxLevelHandle,
   type BoxRect,
   type BoxStyle,
   type BoxTarget,
   type ChartBox,
-  type PositionLevels,
 } from '@/components/utils/boxDrawing'
+import {
+  positionLevels,
+  type BoxLevelHandle,
+  type PositionLevels,
+} from '@/domain/drawings/positionBox'
 
 /** Contexto de dibujo de fancy-canvas, derivado del renderer de lightweight-charts. */
 type RenderTarget = Parameters<IPrimitivePaneRenderer['draw']>[0]

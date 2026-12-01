@@ -2,11 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { RecordingBroker } from '@/domain/execution/recordingBroker'
 import { Timeframe } from '@/domain/candles/timeframe'
 import { MarketContextError } from '@/domain/strategies/marketContext'
-import {
-  TradingSession,
-  TradingSessionConfig,
-  TradingSessionError,
-} from '@/domain/trading/tradingSession'
+import { TradingSession, TradingSessionError } from '@/domain/trading/tradingSession'
+import type { TradingSessionConfig } from '@/domain/trading/config'
 import { candlesFrom, t0, PRICES } from '../../support/candles'
 import { enterOnceStrategy } from '../../support/strategies'
 import { baseConfig } from '../../support/sessions'

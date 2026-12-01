@@ -3,11 +3,14 @@
 > Resumen de implementado y lo pendiente. Fuente de verdad de requisitos: [`architecture.md`](./architecture.md)
 > (arquitectura y fases) y [`refactors-no-realizados.md`](./refactors-no-realizados.md) (refactors aplazados).
 >
-> Última actualización: 2026-11-30 — `pnpm test && pnpm typecheck && pnpm format:check &&
-pnpm imports:check` en verde (**1530 tests**, 103 archivos; **+26** del plan de paginación de
-> descarga + **+9** de la ronda de correcciones de carga — páginas alineadas a la rejilla, D5 a
-> 1000 velas, páginas en paralelo, extrapolación del viewport y gate de gesto — una petición por
-> arrastre/zoom). `pnpm build` compila sin errores.
+> Última actualización: 2026-12-01 — `pnpm test && pnpm typecheck && pnpm format:check &&
+pnpm imports:check && pnpm docs:check` en verde (**1533 tests**, 105 archivos) y `pnpm build`
+> compila sin errores: **revisión de código** (métodos largos, acoplamiento, cohesión) → los dos
+> ciclos de imports del dominio se rompieron con `trading/config.ts` (config, `findConfigProblem` y
+> `BrokerDecorator`, antes en el motor) y `testforward/types.ts` (confirmaciones y log, antes en el
+> orquestador), y la lógica de dominio que vivía en la UI pasó a `domain/drawings/positionBox.ts`
+> (reglas de precio de las cajas de posición) y `domain/strategies/previewLevels.ts` (niveles
+> evaluados en la última vela; la UI solo pinta id/label/color).
 
 ## Qué hay
 
@@ -565,15 +568,15 @@ los botones del sidebar), cajas de posición **con niveles** (entrada/stop/objet
 **un clic** — stop en el mínimo (long) / máximo (short) visible y **objetivo a ratio 1:1** — y
 afine con tiradores.
 
-| Módulo                                                                                                                                                                                                       | Archivos                                                | Tests |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- | ----- |
-| Estado `tool` único (`'profile' \| 'box' \| 'long' \| 'short' \| null`) que sustituye a `drawing`/`boxTool` y su exclusividad manual                                                                         | `useMarketData.ts`, `drawPointer.ts`, `CandleChart.tsx` | +2    |
-| `DrawingToolbar` — barra flotante, `aria-pressed`, pista contextual y grupo «Posición» con menú (Escape lo cierra) + CSS `.chart-toolbar*`                                                                   | `molecules/DrawingToolbar.tsx`, `styles.css`            | +8    |
-| Modelo de posición — `BoxKind`, `positionFromClick` (1 clic, stop al extremo visible con límite lateral, TP 1:1), `positionWithLevels` (única fuente de `top/bottom`), tiradores de nivel, `riskRewardRatio` | `boxDrawing.ts`                                         | +16   |
-| Pintado — `BoxLineShape`, `layoutPosition` (zonas + 3 líneas), tiradores laterales/de nivel, `levelsOf`/`levelAt`                                                                                            | `boxPrimitive.ts`                                       | +7    |
-| Puntero — rama de creación con un clic, `visiblePriceRange`, tiradores de nivel con prioridad, `rangeRef`                                                                                                    | `drawPointer.ts`, `CandleChart.tsx`                     | +3    |
-| Persistencia tolerante — `kind` por defecto `'box'`, niveles validados como grupo                                                                                                                            | `chartUiStorage.ts`                                     | +4    |
-| E2E y panel — crear long con un clic → recargar ⇒ niveles conservados; ratio en el panel                                                                                                                     | `App.test.tsx`, `BoxPanel.tsx`, `positionBox.test.ts`   | +6    |
+| Módulo                                                                                                                                                                                                       | Archivos                                                                                                 | Tests |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- | ----- |
+| Estado `tool` único (`'profile' \| 'box' \| 'long' \| 'short' \| null`) que sustituye a `drawing`/`boxTool` y su exclusividad manual                                                                         | `useMarketData.ts`, `drawPointer.ts`, `CandleChart.tsx`                                                  | +2    |
+| `DrawingToolbar` — barra flotante, `aria-pressed`, pista contextual y grupo «Posición» con menú (Escape lo cierra) + CSS `.chart-toolbar*`                                                                   | `molecules/DrawingToolbar.tsx`, `styles.css`                                                             | +8    |
+| Modelo de posición — `BoxKind`, `positionFromClick` (1 clic, stop al extremo visible con límite lateral, TP 1:1), `positionWithLevels` (única fuente de `top/bottom`), tiradores de nivel, `riskRewardRatio` | `domain/drawings/positionBox.ts` (reglas) + `boxDrawing.ts` (tiradores y envoltorio `createPositionBox`) | +16   |
+| Pintado — `BoxLineShape`, `layoutPosition` (zonas + 3 líneas), tiradores laterales/de nivel, `levelsOf`/`levelAt`                                                                                            | `boxPrimitive.ts`                                                                                        | +7    |
+| Puntero — rama de creación con un clic, `visiblePriceRange`, tiradores de nivel con prioridad, `rangeRef`                                                                                                    | `drawPointer.ts`, `CandleChart.tsx`                                                                      | +3    |
+| Persistencia tolerante — `kind` por defecto `'box'`, niveles validados como grupo                                                                                                                            | `chartUiStorage.ts`                                                                                      | +4    |
+| E2E y panel — crear long con un clic → recargar ⇒ niveles conservados; ratio en el panel                                                                                                                     | `App.test.tsx`, `BoxPanel.tsx`, `positionBox.test.ts`                                                    | +6    |
 
 **Invariantes:** una sola herramienta armada (armar deselecciona, `Escape` desarma); `top`/`bottom`
 siempre derivados de los niveles; el 1:1 solo al crear; pintado = hit test = puntero (misma

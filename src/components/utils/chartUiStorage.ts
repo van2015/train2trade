@@ -11,8 +11,8 @@ import {
   type BoxKind,
   type BoxStyle,
   type ChartBox,
-  type PositionLevels,
 } from '@/components/utils/boxDrawing'
+import type { PositionLevels } from '@/domain/drawings/positionBox'
 import {
   DEFAULT_VOLUME_PROFILE_SETTINGS,
   type VolumeProfileMode,

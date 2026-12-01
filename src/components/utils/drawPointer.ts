@@ -8,15 +8,14 @@ import type { DrawingTool } from '@/components/utils/drawingTool'
 import { boxHandleAt, resizeBox } from '@/components/utils/boxDrawing'
 import {
   boxGeometry,
+  createPositionBox,
   nextBoxDrawing,
   nextBoxId,
-  positionFromClick,
-  positionLevels,
-  resizePositionLevel,
   type BoxDrawingState,
   type BoxStyle,
   type ChartBox,
 } from '@/components/utils/boxDrawing'
+import { positionLevels, resizePositionLevel } from '@/domain/drawings/positionBox'
 import {
   nextDrawing,
   nextProfileId,
@@ -190,7 +189,7 @@ export function createDrawPointerHandlers(ctx: DrawPointerContext): ChartPointer
         const range = visiblePriceRange(ctx.candlesRef.current, ctx.rangeRef.current)
         if (price === null || range === null) return
 
-        const box = positionFromClick({
+        const box = createPositionBox({
           kind: props.tool,
           time: point.time * 1000,
           entry: price,

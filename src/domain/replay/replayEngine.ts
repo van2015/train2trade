@@ -13,7 +13,7 @@ import {
 import { SessionHost } from '@/domain/trading/sessionHost'
 import { SessionLog, SessionLogEntry } from '@/domain/trading/sessionLog'
 import { ExecutionEvent } from '@/domain/trading/strategyRunner'
-import { TradingSessionConfig } from '@/domain/trading/tradingSession'
+import { TradingSessionConfig } from '@/domain/trading/config'
 
 /**
  * Estado de la reproducción (§7B): `ready` cubre el inicio y la pausa (ambos

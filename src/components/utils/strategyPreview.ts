@@ -1,9 +1,12 @@
 import { Candle } from '@/domain/candles/candle'
-import { describeError } from '@/domain/errors'
 import { IndicatorValue } from '@/domain/indicators/indicator'
-import { MarketContext } from '@/domain/strategies/marketContext'
-import { evaluatePriceExpr, PriceExpr } from '@/domain/strategies/priceExpr'
 import { buildIndicator, IndicatorSpec, StrategySpec } from '@/domain/strategies/spec'
+import {
+  evaluatePreviewLevels,
+  indicatorIssue,
+  type StrategyLevel,
+  type StrategyLevelKind,
+} from '@/domain/strategies/previewLevels'
 import {
   CHART_COLORS,
   ChartLine,
@@ -15,12 +18,15 @@ import {
 /**
  * Previsualización del editor de estrategias (plan `strategy-preview-plan.md`):
  * módulo **puro** (patrón `chartData.ts`) que traduce un draft a lo dibujable —
- * velas + indicadores + niveles de operación evaluados en la última vela.
+ * velas + indicadores + niveles de operación.
  *
  * No ejecuta nada: ni `buildStrategy` (un draft con reglas rotas sigue
  * previsualizable) ni backtest (sin capital/comisiones: el preview es una
- * propiedad de la estrategia, §14). Los indicadores y expresiones se evalúan
- * **uno a uno** con try/catch: lo roto se omite y se enumera en `issues`.
+ * propiedad de la estrategia, §14). La **evaluación** de los niveles (qué precio
+ * toma cada uno y cómo se propagan `entry`/`sl`/`tp`) vive en el dominio
+ * (`strategies/previewLevels`); aquí se le añaden id, etiqueta y color. Los
+ * indicadores se evalúan **uno a uno** con try/catch: lo roto se omite y se
+ * enumera en `issues`.
  */
 
 /** Nivel horizontal evaluado en la última vela (sin histórico: `OperationLevels`). */
@@ -171,83 +177,41 @@ export function buildPreviewLines(candles: readonly Candle[], spec: StrategySpec
   return { lines, issues }
 }
 
+/** Labels canónicos por kind de nivel (el trigger numera desde 1). */
+const LEVEL_LABELS: Record<Exclude<StrategyLevelKind, 'trigger'>, string> = {
+  entry: 'Entrada',
+  tp: 'Take profit',
+  sl: 'Stop loss',
+}
+
 /**
- * Niveles de operación evaluados en la última vela: entrada límite (con su
- * precio), TP/SL con **entrada hipotética** (precio límite evaluado o cierre
- * actual) y triggers con los tres niveles disponibles. Cada evaluación es
- * individual: `null` o excepción ⇒ issue, sin romper el resto.
+ * Niveles de operación evaluados en la última vela: la regla (qué precio toma
+ * cada nivel y cómo se propagan `entry`/`sl`/`tp`) vive en el dominio
+ * (`evaluatePreviewLevels`); aquí solo se traduce a lo dibujable — id estable
+ * para sincronizar el `IPriceLine`, etiqueta y color.
  */
 export function buildPreviewLevels(candles: readonly Candle[], spec: StrategySpec): PreviewLevels {
-  const issues: string[] = []
-  if (candles.length === 0) return { levels: [], issues }
+  const { levels, issues } = evaluatePreviewLevels(candles, spec)
+  return { levels: levels.map(toPreviewLevel), issues }
+}
 
-  // 1. Indicadores uno a uno: un periodo inválido no bloquea los demás.
-  const indicators: Record<string, IndicatorValue[]> = {}
-  spec.indicators.forEach((indicator, index) => {
-    try {
-      indicators[indicator.alias] = buildIndicator(indicator).calculate(candles)
-    } catch (error) {
-      issues.push(indicatorIssue(indicator, index, error))
-    }
-  })
-
-  // 2. Contexto base (las velas deben venir ordenadas y normalizadas).
-  let context: MarketContext
-  try {
-    context = MarketContext.from({ candles, indicators })
-  } catch (error) {
-    issues.push(`contexto: ${describeError(error)}`)
-    return { levels: [], issues }
-  }
-
-  const lastClose = candles[candles.length - 1]?.close
-  if (lastClose === undefined) return { levels: [], issues } // inalcanzable (guard superior)
-
-  const levels: PreviewLevel[] = []
-
-  // 3. Entrada: solo `limit` tiene precio dibujable; la hipótesis para TP/SL
-  //    es ese precio y, si no evalúa, el cierre actual (market → siempre).
-  let entryHyp = lastClose
-  if (spec.entry.execution === 'limit') {
-    const price = evaluateLevel(spec.entry.price, context, 'entrada', issues)
-    if (price !== null) {
-      entryHyp = price
-      levels.push({ id: 'entry', label: 'Entrada', price, color: LEVEL_COLORS.entry })
+/** Nivel del dominio → nivel dibujable. */
+function toPreviewLevel(level: StrategyLevel): PreviewLevel {
+  if (level.kind === 'trigger') {
+    const index = level.triggerIndex ?? 0
+    return {
+      id: `trigger-${index}`,
+      label: `Trigger ${index + 1}`,
+      price: level.price,
+      color: LEVEL_COLORS.trigger,
     }
   }
-  const withEntry = context.withLevels({ entry: entryHyp })
-
-  // 4. TP/SL con `entry` ya materializado (p. ej. `entry * 1.02`).
-  let tp: number | null = null
-  if (spec.takeProfit !== undefined) {
-    tp = evaluateLevel(spec.takeProfit.price, withEntry, 'take profit', issues)
-    if (tp !== null) {
-      levels.push({ id: 'tp', label: 'Take profit', price: tp, color: LEVEL_COLORS.tp })
-    }
+  return {
+    id: level.kind,
+    label: LEVEL_LABELS[level.kind],
+    price: level.price,
+    color: LEVEL_COLORS[level.kind],
   }
-  let sl: number | null = null
-  if (spec.stopLoss !== undefined) {
-    sl = evaluateLevel(spec.stopLoss.price, withEntry, 'stop loss', issues)
-    if (sl !== null) {
-      levels.push({ id: 'sl', label: 'Stop loss', price: sl, color: LEVEL_COLORS.sl })
-    }
-  }
-  const withLevels = withEntry.withLevels({ tp, sl })
-
-  // 5. Triggers: pueden usar `entry`/`sl`/`tp` (§1.1).
-  spec.triggers?.forEach((trigger, index) => {
-    const price = evaluateLevel(trigger.price, withLevels, `trigger ${index + 1}`, issues)
-    if (price !== null) {
-      levels.push({
-        id: `trigger-${index}`,
-        label: `Trigger ${index + 1}`,
-        price,
-        color: LEVEL_COLORS.trigger,
-      })
-    }
-  })
-
-  return { levels, issues }
 }
 
 /**
@@ -290,32 +254,6 @@ export function buildStrategyPreview(
     legend: windowLegend(range, spec),
     note: issues.length > 0 ? `Omitidos: ${issues.join(' · ')}` : null,
   }
-}
-
-/** Evaluación de un nivel con captura: `null` o excepción ⇒ issue + `null`. */
-function evaluateLevel(
-  expr: PriceExpr,
-  context: MarketContext,
-  label: string,
-  issues: string[],
-): number | null {
-  try {
-    const price = evaluatePriceExpr(expr, context)
-    if (price === null) issues.push(`${label} no evaluable en la última vela`)
-    return price
-  } catch (error) {
-    issues.push(`${label}: ${describeError(error)}`)
-    return null
-  }
-}
-
-/** Issue de indicador inválido; alias vacío → posición `#N` (a medio editar). */
-function indicatorIssue(spec: IndicatorSpec, index: number, error: unknown): string {
-  return `indicador ${indicatorName(spec, index)}: ${describeError(error)}`
-}
-
-function indicatorName(spec: IndicatorSpec, index: number): string {
-  return spec.alias !== '' ? spec.alias : `#${index + 1}`
 }
 
 /** Label de línea: alias si tiene; si no, descripción del kind (`EMA 9`). */

@@ -1,7 +1,8 @@
 import { Button } from '@/components/atoms/Button'
 import { Field } from '@/components/atoms/Field'
 import { Hint } from '@/components/atoms/Hint'
-import { riskRewardRatio, type BoxStyle, type ChartBox } from '@/components/utils/boxDrawing'
+import { riskRewardRatio } from '@/domain/drawings/positionBox'
+import type { BoxStyle, ChartBox } from '@/components/utils/boxDrawing'
 
 export interface BoxPanelProps {
   boxes: readonly ChartBox[]

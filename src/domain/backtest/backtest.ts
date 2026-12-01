@@ -9,16 +9,13 @@ import { Fill } from '@/domain/execution/fill'
 import { Instrument } from '@/domain/instruments/instrument'
 import { Order, OrderSide, OrderType } from '@/domain/execution/order'
 import { RiskConfig } from '@/domain/portfolio/riskManager'
-import {
-  findConfigProblem,
-  TradingSession,
-  TradingSessionConfig,
-} from '@/domain/trading/tradingSession'
+import { findConfigProblem, TradingSessionConfig } from '@/domain/trading/config'
+import { TradingSession } from '@/domain/trading/tradingSession'
 import { ExecutionEvent } from '@/domain/trading/strategyRunner'
 
 // La API pública de la Fase 4 sigue residiendo aquí (re-export): la validación
-// compartida vive ahora en el motor común de la Fase 5 (§7).
-export { findConfigProblem } from '@/domain/trading/tradingSession'
+// compartida vive en la config de la sesión común (§7).
+export { findConfigProblem } from '@/domain/trading/config'
 
 /** Config de backtest: la sesión compartida (§7) + registro y cierre (Fase 6). */
 export interface BacktestConfig extends TradingSessionConfig {

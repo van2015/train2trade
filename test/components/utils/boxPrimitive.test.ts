@@ -4,7 +4,7 @@ import { CHART_COLORS } from '@/components/utils/chartData'
 import {
   BOX_HANDLE_PX,
   DEFAULT_BOX_STYLE,
-  positionFromClick,
+  createPositionBox,
   type BoxCoordinates,
   type ChartBox,
 } from '@/components/utils/boxDrawing'
@@ -363,7 +363,7 @@ describe('BoxDrawingPrimitive — tiradores', () => {
 })
 
 describe('layoutPosition', () => {
-  const position = positionFromClick({
+  const position = createPositionBox({
     kind: 'long',
     time: time(0),
     entry: 100,
@@ -388,7 +388,7 @@ describe('layoutPosition', () => {
   })
 
   it('short: la zona de beneficio queda por debajo de la entrada', () => {
-    const short = positionFromClick({
+    const short = createPositionBox({
       kind: 'short',
       time: time(0),
       entry: 100,
@@ -424,7 +424,7 @@ describe('layoutPosition', () => {
 })
 
 describe('tiradores de posición', () => {
-  const position = positionFromClick({
+  const position = createPositionBox({
     kind: 'long',
     time: time(0),
     entry: 100,

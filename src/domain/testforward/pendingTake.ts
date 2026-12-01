@@ -3,11 +3,7 @@ import { Order, OrderStatus } from '@/domain/execution/order'
 import { StrategyState, type StrategyInstance } from '@/domain/strategies/strategyInstance'
 import { formatFill, formatOrderSent } from '@/domain/trading/logFormat'
 import type { DecisionOrderRequest, DecisionOrderSubmission } from '@/domain/trading/strategyRunner'
-import type {
-  Confirmation,
-  ConfirmationKind,
-  TestForwardLogKind,
-} from '@/domain/testforward/session'
+import type { Confirmation, ConfirmationKind, TestForwardLogKind } from '@/domain/testforward/types'
 
 /** Lo que la máquina necesita de su sesión para mover la orden propia. */
 export interface PendingTakeHost {

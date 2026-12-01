@@ -182,22 +182,7 @@ describe('buildPreviewLevels', () => {
     }
   }
 
-  it('entrada a mercado: TP/SL evaluados con entry = cierre de la última vela', () => {
-    const spec = levelSpec({
-      takeProfit: { price: bin('+', 'entry', 'off'), execution: 'market' },
-      stopLoss: { price: bin('-', 'entry', 'off'), execution: 'market' },
-    })
-
-    const { levels, issues } = buildPreviewLevels(candles(), spec)
-
-    expect(issues).toEqual([])
-    expect(levels).toEqual([
-      { id: 'tp', label: 'Take profit', price: 110, color: CHART_COLORS.up },
-      { id: 'sl', label: 'Stop loss', price: 90, color: CHART_COLORS.down },
-    ])
-  })
-
-  it('entrada límite: dibuja la entrada y evalúa TP/SL desde el precio límite', () => {
+  it('traduce cada nivel evaluado por el dominio a id, label y color dibujables', () => {
     const spec = levelSpec({
       indicators: [
         { alias: 'anchor', kind: 'const', value: 95 },
@@ -210,6 +195,7 @@ describe('buildPreviewLevels', () => {
       },
       takeProfit: { price: bin('+', 'entry', 'off'), execution: 'market' },
       stopLoss: { price: bin('-', 'entry', 'off'), execution: 'market' },
+      triggers: [{ price: series('tp'), action: 'request_exit', execution: 'market' }],
     })
 
     const { levels, issues } = buildPreviewLevels(candles(), spec)
@@ -219,67 +205,8 @@ describe('buildPreviewLevels', () => {
       { id: 'entry', label: 'Entrada', price: 95, color: CHART_COLORS.sma },
       { id: 'tp', label: 'Take profit', price: 105, color: CHART_COLORS.up },
       { id: 'sl', label: 'Stop loss', price: 85, color: CHART_COLORS.down },
+      { id: 'trigger-0', label: 'Trigger 1', price: 105, color: CHART_COLORS.ema },
     ])
-  })
-
-  it('triggers: se evalúan con los niveles efectivos (tp) disponibles', () => {
-    const spec = levelSpec({
-      takeProfit: { price: bin('+', 'entry', 'off'), execution: 'market' },
-      triggers: [{ price: series('tp'), action: 'request_exit', execution: 'market' }],
-    })
-
-    const { levels, issues } = buildPreviewLevels(candles(), spec)
-
-    expect(issues).toEqual([])
-    expect(levels).toEqual([
-      { id: 'tp', label: 'Take profit', price: 110, color: CHART_COLORS.up },
-      { id: 'trigger-0', label: 'Trigger 1', price: 110, color: CHART_COLORS.ema },
-    ])
-  })
-
-  it('alias no registrado en la expresión → issue, pero el resto de niveles se dibuja', () => {
-    const spec = levelSpec({
-      takeProfit: { price: series('fantasma'), execution: 'market' },
-      stopLoss: { price: bin('-', 'entry', 'off'), execution: 'market' },
-    })
-
-    const { levels, issues } = buildPreviewLevels(candles(), spec)
-
-    expect(issues).toHaveLength(1)
-    expect(issues[0]).toContain('take profit')
-    expect(issues[0]).toContain('fantasma')
-    expect(levels.map((level) => level.id)).toEqual(['sl'])
-  })
-
-  it('indicador omitido por inválido: issue en la construcción y en su expresión, sin romper el resto', () => {
-    const spec = levelSpec({
-      indicators: [
-        { alias: 'malo', kind: 'sma', period: 0 },
-        { alias: 'off', kind: 'const', value: 10 },
-      ],
-      takeProfit: { price: series('malo'), execution: 'market' },
-      stopLoss: { price: bin('-', 'entry', 'off'), execution: 'market' },
-    })
-
-    const { levels, issues } = buildPreviewLevels(candles(), spec)
-
-    expect(issues).toEqual([
-      'indicador malo: Periodo inválido: se esperaba un entero >= 1 (recibido: 0)',
-      'take profit: Contexto de mercado inválido: el indicador no está registrado (recibido: "malo")',
-    ])
-    expect(levels).toEqual([{ id: 'sl', label: 'Stop loss', price: 90, color: CHART_COLORS.down }])
-  })
-
-  it('expresión en calentamiento → issue de no evaluable y sin nivel', () => {
-    const spec = levelSpec({
-      indicators: [{ alias: 'lento', kind: 'sma', period: 30 }],
-      takeProfit: { price: series('lento'), execution: 'market' },
-    })
-
-    const { levels, issues } = buildPreviewLevels(candles(), spec)
-
-    expect(issues).toEqual(['take profit no evaluable en la última vela'])
-    expect(levels).toEqual([])
   })
 
   it('sin velas → niveles vacíos y sin issues', () => {
