@@ -11,7 +11,9 @@ import {
 } from 'lightweight-charts'
 import { Candle } from '@/domain/candles/candle'
 import { StrategySpec } from '@/domain/strategies/spec'
-import { CHART_COLORS, priceFormatFor, toCandlestickData } from '@/components/utils/chartData'
+import { CHART_COLORS } from '@/components/utils/chartColors'
+import { priceFormatFor } from '@/components/utils/chartFormat'
+import { toCandlestickData } from '@/components/utils/chartData'
 import { syncLineSeries } from '@/components/utils/lineSeries'
 import { buildStrategyPreview, PreviewLevel } from '@/components/utils/strategyPreview'
 

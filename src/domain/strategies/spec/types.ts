@@ -1,5 +1,6 @@
 import { PriceExpr } from '@/domain/strategies/priceExpr'
-import { OrderExecution, PriceLevel } from '@/domain/strategies/strategy'
+import { PriceLevel } from '@/domain/strategies/strategy'
+import type { OrderExecution } from '@/domain/strategies/specContract'
 
 /**
  * Tipos serializables de la spec de estrategia (§1.4) — solo formas, sin

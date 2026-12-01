@@ -1,5 +1,6 @@
 import { LineSeries, LineStyle, type IChartApi, type ISeriesApi } from 'lightweight-charts'
-import { type ChartLine, toLineData } from '@/components/utils/chartData'
+import { type ChartLine } from '@/components/utils/indicatorLines'
+import { toLineData } from '@/components/utils/chartData'
 
 /** Índice del panel inferior (RSI) en charts multi-panel. */
 export const LOWER_PANE_INDEX = 1

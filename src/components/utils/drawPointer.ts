@@ -5,12 +5,13 @@ import { toChartTime } from '@/components/utils/chartData'
 import type { TimeRange } from '@/api/marketDataProvider'
 import type { GapScale } from '@/components/utils/chartTimeScale'
 import type { DrawPointerProps } from '@/components/utils/drawings'
-import { boxHandleAt, resizeBox } from '@/components/utils/boxDrawing'
+import { boxHandleAt } from '@/components/utils/boxCoordinates'
 import {
   boxGeometry,
   createPositionBox,
   nextBoxDrawing,
   nextBoxId,
+  resizeBox,
   type BoxDrawingState,
   type ChartBox,
 } from '@/components/utils/boxDrawing'

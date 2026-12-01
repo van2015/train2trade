@@ -7,13 +7,13 @@ import {
   type StrategyLevel,
   type StrategyLevelKind,
 } from '@/domain/strategies/previewLevels'
+import { CHART_COLORS } from '@/components/utils/chartColors'
 import {
-  CHART_COLORS,
   ChartLine,
   ChartLinePane,
   INDICATOR_KIND_NAMES,
   indicatorKindLabel,
-} from '@/components/utils/chartData'
+} from '@/components/utils/indicatorLines'
 
 /**
  * Previsualización del editor de estrategias (plan `strategy-preview-plan.md`):

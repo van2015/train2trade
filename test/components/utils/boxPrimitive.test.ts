@@ -1,13 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { CHART_COLORS } from '@/components/utils/chartColors'
 import type { IPrimitivePaneRenderer } from 'lightweight-charts'
-import { CHART_COLORS } from '@/components/utils/chartData'
-import {
-  BOX_HANDLE_PX,
-  DEFAULT_BOX_STYLE,
-  createPositionBox,
-  type BoxCoordinates,
-  type ChartBox,
-} from '@/components/utils/boxDrawing'
+import { DEFAULT_BOX_STYLE, createPositionBox, type ChartBox } from '@/components/utils/boxDrawing'
+import { BOX_HANDLE_PX, type BoxCoordinates } from '@/components/utils/boxCoordinates'
 import {
   BoxDrawingPrimitive,
   layoutHandles,

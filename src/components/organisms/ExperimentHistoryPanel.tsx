@@ -3,7 +3,7 @@ import { compareExperiments, ComparisonField, rankBy } from '@/domain/backtest/c
 import { ExperimentSnapshot } from '@/domain/backtest/experiment'
 import { Metrics } from '@/domain/backtest/metrics'
 import { formatMetric, METRIC_ROWS } from '@/components/utils/backtestForm'
-import { formatChartTime } from '@/components/utils/chartData'
+import { formatChartTime } from '@/components/utils/chartFormat'
 import { Field } from '@/components/atoms/Field'
 import { Button } from '@/components/atoms/Button'
 import { Hint } from '@/components/atoms/Hint'

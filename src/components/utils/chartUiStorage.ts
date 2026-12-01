@@ -5,7 +5,7 @@ import {
   DEFAULT_INDICATOR_SETTINGS,
   type IndicatorSettings,
   type IndicatorToggle,
-} from '@/components/utils/chartData'
+} from '@/components/utils/indicatorLines'
 import {
   DEFAULT_BOX_STYLE,
   type BoxKind,

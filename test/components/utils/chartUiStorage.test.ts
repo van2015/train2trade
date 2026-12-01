@@ -5,7 +5,7 @@ import {
   saveChartUi,
   type StoredChartUi,
 } from '@/components/utils/chartUiStorage'
-import { DEFAULT_INDICATOR_SETTINGS } from '@/components/utils/chartData'
+import { DEFAULT_INDICATOR_SETTINGS } from '@/components/utils/indicatorLines'
 import { DEFAULT_VOLUME_PROFILE_SETTINGS } from '@/components/utils/volumeProfileData'
 import { DEFAULT_BOX_STYLE, type BoxKind, type ChartBox } from '@/components/utils/boxDrawing'
 import { MemoryStorage } from '../../support/memoryStorage'

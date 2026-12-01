@@ -3,7 +3,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { ExperimentHistoryPanel } from '@/components/organisms/ExperimentHistoryPanel'
 import { ExperimentSnapshot } from '@/domain/backtest/experiment'
 import { Metrics } from '@/domain/backtest/metrics'
-import { formatChartTime } from '@/components/utils/chartData'
+import { formatChartTime } from '@/components/utils/chartFormat'
 import { snapshot as baseSnapshot } from '../../support/snapshots'
 import { t0 } from '../../support/candles'
 

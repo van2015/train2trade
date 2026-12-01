@@ -1,7 +1,7 @@
 import { ReactNode } from 'react'
 import type { Position } from '@/domain/execution/position'
 import { StrategyState } from '@/domain/strategies/strategyInstance'
-import { formatChartPrice } from '@/components/utils/chartData'
+import { formatChartPrice } from '@/components/utils/chartFormat'
 
 const STRATEGY_LABELS: Record<StrategyState, string> = {
   [StrategyState.WaitingForSignal]: 'Esperando señal',

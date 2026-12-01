@@ -1,5 +1,6 @@
 import { ExperimentSnapshot } from '@/domain/backtest/experiment'
-import { Metrics, sortByMetricDesc } from '@/domain/backtest/metrics'
+import { Metrics } from '@/domain/backtest/metrics'
+import { sortByMetricDesc } from '@/domain/backtest/ranking'
 import { canonicalJson } from '@/domain/strategies/fingerprint'
 
 /**

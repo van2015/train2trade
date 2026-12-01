@@ -6,7 +6,10 @@ import {
   describeFetchError,
   fetchMissing,
 } from '@/components/hooks/fetchMissing'
-import { DEFAULT_INDICATOR_SETTINGS, type IndicatorSettings } from '@/components/utils/chartData'
+import {
+  DEFAULT_INDICATOR_SETTINGS,
+  type IndicatorSettings,
+} from '@/components/utils/indicatorLines'
 import {
   DEFAULT_VOLUME_PROFILE_SETTINGS,
   type VolumeProfileSettings,

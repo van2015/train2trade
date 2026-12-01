@@ -4,7 +4,7 @@ import {
   type VolumeProfileSpec,
 } from '@/components/utils/volumeProfileData'
 import { DEFAULT_BOX_STYLE, type BoxStyle, type ChartBox } from '@/components/utils/boxDrawing'
-import { type IndicatorSettings, type IndicatorToggle } from '@/components/utils/chartData'
+import { type IndicatorSettings, type IndicatorToggle } from '@/components/utils/indicatorLines'
 import { clampInt } from '@/components/utils/numberInput'
 import { BoxPanel } from '@/components/molecules/BoxPanel'
 import { ProfileSettingsPanel } from '@/components/molecules/ProfileSettingsPanel'

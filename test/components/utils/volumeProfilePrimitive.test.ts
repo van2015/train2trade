@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { IPrimitivePaneRenderer } from 'lightweight-charts'
-import { CHART_COLORS } from '@/components/utils/chartData'
+import { CHART_COLORS } from '@/components/utils/chartColors'
 import {
   buildProfileRender,
   DEFAULT_VOLUME_PROFILE_SETTINGS,

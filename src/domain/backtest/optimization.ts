@@ -1,5 +1,6 @@
 import { BacktestConfig, runBacktest } from '@/domain/backtest/backtest'
-import { Metrics, sortByMetricDesc } from '@/domain/backtest/metrics'
+import { Metrics } from '@/domain/backtest/metrics'
+import { sortByMetricDesc } from '@/domain/backtest/ranking'
 import { describeError, DomainError, invalidMessage } from '@/domain/errors'
 import { Strategy } from '@/domain/strategies/strategy'
 import { canonicalJson } from '@/domain/strategies/fingerprint'

@@ -1,7 +1,11 @@
 import { isRecord } from '@/domain/guards'
-import { isUnitFraction } from '@/domain/numbers'
 import { assertPriceExpr } from '@/domain/strategies/priceExpr'
-import { InvalidStrategyDefinitionError, OrderExecution } from '@/domain/strategies/strategy'
+import { InvalidStrategyDefinitionError } from '@/domain/strategies/strategy'
+import {
+  fractionProblem,
+  isOrderExecution,
+  type OrderExecution,
+} from '@/domain/strategies/specContract'
 import { RESERVED_ALIASES, TRIGGER_ACTIONS } from '@/domain/strategies/spec/aliases'
 import { RuleSpec, StrategySpec } from '@/domain/strategies/spec/types'
 
@@ -227,14 +231,14 @@ function assertTriggerSpec(value: unknown): void {
   }
   assertExecution(value.execution, 'trigger.execution')
 
-  const needsFraction = action === 'request_add' || action === 'request_reduce'
-  if (needsFraction && !isUnitFraction(value.fraction)) {
+  const problem = fractionProblem(action, value.fraction)
+  if (problem === 'missing') {
     throw new InvalidStrategyDefinitionError(
       `el trigger "${action}" requiere una fraction en (0, 1]`,
       value.fraction,
     )
   }
-  if (!needsFraction && value.fraction !== undefined) {
+  if (problem === 'forbidden') {
     throw new InvalidStrategyDefinitionError(
       `el trigger "${action}" no admite fraction`,
       value.fraction,
@@ -243,7 +247,7 @@ function assertTriggerSpec(value: unknown): void {
 }
 
 function assertExecution(value: unknown, where: string): asserts value is OrderExecution {
-  if (value !== 'limit' && value !== 'market') {
+  if (!isOrderExecution(value)) {
     throw new InvalidStrategyDefinitionError(`${where} debe ser "limit" o "market"`, value)
   }
 }

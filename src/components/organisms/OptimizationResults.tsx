@@ -1,6 +1,6 @@
 import { OptimizationResult } from '@/domain/backtest/optimization'
 import { RobustnessReport } from '@/domain/backtest/robustness'
-import { sortByMetricDesc } from '@/domain/backtest/metrics'
+import { sortByMetricDesc } from '@/domain/backtest/ranking'
 import { formatMetric, METRIC_ROWS } from '@/components/utils/backtestForm'
 
 /** Estado mostrado por la pestaña Optimización (lo construye el formulario). */

@@ -9,8 +9,13 @@ import type {
   SeriesType,
   Time,
 } from 'lightweight-charts'
-import { CHART_COLORS, toChartTime } from '@/components/utils/chartData'
-import { BOX_HANDLE_PX, BOX_HIT_TOLERANCE_PX, type BoxRect } from '@/components/utils/boxDrawing'
+import { CHART_COLORS } from '@/components/utils/chartColors'
+import { toChartTime } from '@/components/utils/chartData'
+import {
+  BOX_HANDLE_PX,
+  BOX_HIT_TOLERANCE_PX,
+  type BoxRect,
+} from '@/components/utils/boxCoordinates'
 import type { GapScale } from '@/components/utils/chartTimeScale'
 import {
   ProfileLineKind,

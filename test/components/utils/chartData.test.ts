@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Candle } from '@/domain/candles/candle'
+import { CHART_COLORS } from '@/components/utils/chartColors'
 import {
-  buildLines,
-  CHART_COLORS,
-  priceFormatFor,
   toCandlestickData,
   toChartTime,
   toEquityAreaData,
@@ -101,54 +99,6 @@ describe('toLineData', () => {
 
   it('devuelve una lista vacía sin valores', () => {
     expect(toLineData([])).toEqual([])
-  })
-})
-
-describe('priceFormatFor', () => {
-  it('usa dos decimales para precios grandes', () => {
-    expect(priceFormatFor(75_894.45)).toEqual({ precision: 2, minMove: 0.01 })
-    expect(priceFormatFor(1_000)).toEqual({ precision: 2, minMove: 0.01 })
-  })
-
-  it('aumenta la precisión a medida que el precio baja', () => {
-    expect(priceFormatFor(250.5)).toEqual({ precision: 4, minMove: 0.0001 })
-    expect(priceFormatFor(0.5)).toEqual({ precision: 6, minMove: 0.000001 })
-    expect(priceFormatFor(0.0000123)).toEqual({ precision: 8, minMove: 0.00000001 })
-  })
-
-  it('usa el valor absoluto (también funciona con precios negativos)', () => {
-    expect(priceFormatFor(-5_000)).toEqual({ precision: 2, minMove: 0.01 })
-  })
-})
-
-describe('buildLines', () => {
-  const candles = [
-    Candle.from({ time: 1000, open: 100, high: 110, low: 90, close: 105, volume: 1 }),
-    Candle.from({ time: 61_000, open: 100, high: 120, low: 80, close: 110, volume: 1 }),
-    Candle.from({ time: 121_000, open: 100, high: 130, low: 70, close: 120, volume: 1 }),
-  ]
-  const off = { enabled: false, period: 20 }
-
-  it('incluye el mínimo con su periodo, color y panel cuando está activo', () => {
-    const lines = buildLines(candles, {
-      sma: off,
-      ema: off,
-      rsi: off,
-      lowestLow: { enabled: true, period: 2 },
-    })
-
-    expect(lines).toHaveLength(1)
-    expect(lines[0]).toMatchObject({
-      id: 'lowestLow',
-      label: 'Mínimo 2',
-      color: CHART_COLORS.lowestLow,
-      pane: 'price',
-    })
-    expect(lines[0]?.values.map((entry) => entry.value)).toEqual([null, 80, 70])
-  })
-
-  it('sin indicadores activos → []', () => {
-    expect(buildLines(candles, { sma: off, ema: off, rsi: off, lowestLow: off })).toEqual([])
   })
 })
 

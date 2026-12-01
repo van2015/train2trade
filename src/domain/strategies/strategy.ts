@@ -1,7 +1,6 @@
 import { DomainError, invalidMessage } from '@/domain/errors'
 import { Candle } from '@/domain/candles/candle'
 import { Indicator, IndicatorValue } from '@/domain/indicators/indicator'
-import { isUnitFraction } from '@/domain/numbers'
 import { MarketContext, OperationLevels } from '@/domain/strategies/marketContext'
 import {
   assertPriceExpr,
@@ -10,6 +9,10 @@ import {
   PriceExpr,
 } from '@/domain/strategies/priceExpr'
 import { Rule } from '@/domain/strategies/rules'
+import { fractionProblem, isOrderExecution, OrderExecution } from '@/domain/strategies/specContract'
+
+/** `true` si `fraction` es un número finito en (0, 1] (re-export desde la hoja `numbers`). */
+export { isUnitFraction } from '@/domain/numbers'
 
 export enum StrategyAction {
   /** Sin señal: no hacer nada (solo resultado de evaluate). */
@@ -27,9 +30,6 @@ export enum StrategyAction {
 }
 
 export type SignalAction = Exclude<StrategyAction, StrategyAction.None | StrategyAction.Invalidate>
-
-/** Tipo de ejecución de una acción (decisión 6): la define la estrategia. */
-export type OrderExecution = 'limit' | 'market'
 
 export interface SignalConfig {
   /** Obligatoria en RequestAdd/RequestReduce (0 < f <= 1), prohibida en el resto. */
@@ -79,7 +79,7 @@ export class Trigger {
         data.action,
       )
     }
-    if (data.execution !== 'limit' && data.execution !== 'market') {
+    if (!isOrderExecution(data.execution)) {
       throw new InvalidStrategyDefinitionError(
         'execution debe ser "limit" o "market"',
         data.execution,
@@ -160,16 +160,14 @@ export class Signal {
 
 /** Fracción obligatoria en add/reduce (0 < f <= 1), prohibida en el resto. */
 function assertFraction(action: SignalAction, fraction: number | undefined): void {
-  const needsFraction =
-    action === StrategyAction.RequestAdd || action === StrategyAction.RequestReduce
-
-  if (needsFraction && !isUnitFraction(fraction)) {
+  const problem = fractionProblem(action, fraction)
+  if (problem === 'missing') {
     throw new InvalidStrategyDefinitionError(
       `la señal "${action}" requiere una fraction en (0, 1]`,
       fraction,
     )
   }
-  if (!needsFraction && fraction !== undefined) {
+  if (problem === 'forbidden') {
     throw new InvalidStrategyDefinitionError(`la señal "${action}" no admite fraction`, fraction)
   }
 }
@@ -183,9 +181,6 @@ function isSignalAction(action: unknown): action is SignalAction {
     action === StrategyAction.RequestExit
   )
 }
-
-/** `true` si `fraction` es un número finito en (0, 1] (re-export desde la hoja `numbers`). */
-export { isUnitFraction }
 
 /** Definición sin estado ni ejecución: no conoce órdenes ni brokers (§14). */
 export class Strategy {
@@ -409,7 +404,7 @@ export class Strategy {
   /** Validación de un nivel TP/SL: expresión válida + ejecución conocida. */
   private assertPriceLevel(level: PriceLevel, field: string): void {
     assertPriceExpr(level.price)
-    if (level.execution !== 'limit' && level.execution !== 'market') {
+    if (!isOrderExecution(level.execution)) {
       throw new InvalidStrategyDefinitionError(
         `${field}.execution debe ser "limit" o "market"`,
         level.execution,

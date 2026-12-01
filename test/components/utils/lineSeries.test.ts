@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { lineOptions, LOWER_PANE_INDEX, syncLineSeries } from '@/components/utils/lineSeries'
-import type { ChartLine } from '@/components/utils/chartData'
+import type { ChartLine } from '@/components/utils/indicatorLines'
 import type { IChartApi, ISeriesApi } from 'lightweight-charts'
 import { chartMock, seriesMock } from '../../support/lightweightChartsMock'
 

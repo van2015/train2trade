@@ -1,5 +1,5 @@
 import { Candle } from '@/domain/candles/candle'
-import { BOX_HANDLE_PX, type BoxRect } from '@/components/utils/boxDrawing'
+import { BOX_HANDLE_PX, type BoxRect } from '@/components/utils/boxCoordinates'
 import type { VolumeProfileSpec } from '@/components/utils/volumeProfileData'
 
 /** Estado del modo dibujo: sin ancla, o con el primer punto fijado. */

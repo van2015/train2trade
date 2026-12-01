@@ -1,5 +1,5 @@
 import { SessionLogEntry } from '@/domain/trading/sessionLog'
-import { formatChartTime } from '@/components/utils/chartData'
+import { formatChartTime } from '@/components/utils/chartFormat'
 
 /** Entradas que se pintan: el dominio guarda todas. */
 const VISIBLE_LOG_ENTRIES = 100

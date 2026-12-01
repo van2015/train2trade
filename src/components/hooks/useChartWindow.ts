@@ -3,7 +3,7 @@ import type { TimeRange } from '@/api/marketDataProvider'
 import { clampRangeWidth } from '@/api/windowFetch'
 import { type MarketDataSource, type Status } from '@/components/hooks/useMarketData'
 import type { StoredChartUi } from '@/components/utils/chartUiStorage'
-import { type ChartLine, buildLines } from '@/components/utils/chartData'
+import { type ChartLine, buildLines } from '@/components/utils/indicatorLines'
 import { describeFetchError, fetchMissing } from '@/components/hooks/fetchMissing'
 import { Candle } from '@/domain/candles/candle'
 

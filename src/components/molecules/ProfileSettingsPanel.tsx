@@ -1,7 +1,7 @@
 import { Button } from '@/components/atoms/Button'
 import { Field } from '@/components/atoms/Field'
 import { Hint } from '@/components/atoms/Hint'
-import { formatChartTime } from '@/components/utils/chartData'
+import { formatChartTime } from '@/components/utils/chartFormat'
 import { clampInt } from '@/components/utils/numberInput'
 import {
   type VolumeProfileMode,

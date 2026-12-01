@@ -1,7 +1,7 @@
 import type { TimeRange } from '@/api/marketDataProvider'
 import type { ChartWindow, WindowKind } from '@/components/hooks/useChartWindow'
 import type { Status } from '@/components/hooks/useMarketData'
-import type { ChartLine } from '@/components/utils/chartData'
+import type { ChartLine } from '@/components/utils/indicatorLines'
 import type { Candle } from '@/domain/candles/candle'
 
 export interface WindowStubOptions {

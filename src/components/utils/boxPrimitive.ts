@@ -9,8 +9,10 @@ import type {
   SeriesType,
   Time,
 } from 'lightweight-charts'
-import { CHART_COLORS, toChartTime } from '@/components/utils/chartData'
+import { CHART_COLORS } from '@/components/utils/chartColors'
+import { toChartTime } from '@/components/utils/chartData'
 import type { GapScale } from '@/components/utils/chartTimeScale'
+import { type BoxGeometry, type BoxStyle, type ChartBox } from '@/components/utils/boxDrawing'
 import {
   BOX_HANDLE_PX,
   BOX_LEVEL_HANDLE_PX,
@@ -20,12 +22,9 @@ import {
   levelAtY,
   levelCenters,
   type BoxCoordinates,
-  type BoxGeometry,
   type BoxRect,
-  type BoxStyle,
   type BoxTarget,
-  type ChartBox,
-} from '@/components/utils/boxDrawing'
+} from '@/components/utils/boxCoordinates'
 import {
   positionLevels,
   type BoxLevelHandle,

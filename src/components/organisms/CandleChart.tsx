@@ -3,14 +3,8 @@ import type { IChartApi, ISeriesApi } from 'lightweight-charts'
 import type { TimeRange } from '@/api/marketDataProvider'
 import { equivalentRanges, type ChartWindow } from '@/components/hooks/useChartWindow'
 import { Candle } from '@/domain/candles/candle'
-import {
-  formatChartPrice,
-  formatChartTime,
-  priceFormatFor,
-  toChartTime,
-  toCandlestickData,
-  toVolumeData,
-} from '@/components/utils/chartData'
+import { formatChartPrice, formatChartTime, priceFormatFor } from '@/components/utils/chartFormat'
+import { toChartTime, toCandlestickData, toVolumeData } from '@/components/utils/chartData'
 import { syncLineSeries } from '@/components/utils/lineSeries'
 import { bindChartPointer } from '@/components/utils/chartPointer'
 import {

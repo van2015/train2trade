@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { IndicatorPanel } from '@/components/molecules/IndicatorPanel'
-import { DEFAULT_INDICATOR_SETTINGS, type IndicatorSettings } from '@/components/utils/chartData'
+import {
+  DEFAULT_INDICATOR_SETTINGS,
+  type IndicatorSettings,
+} from '@/components/utils/indicatorLines'
 import {
   DEFAULT_VOLUME_PROFILE_SETTINGS,
   type VolumeProfileSettings,

@@ -74,11 +74,32 @@ export class InvalidProfileRangeError extends DomainError {
  * Es una función **pura del prefijo de velas**: no tiene memoria ni estado, el
  * orden de entrada es irrelevante y no se puede usar en reglas de estrategia
  * (no es una serie alineada con las velas; el contrato `Indicator` no aplica).
+ *
+ * Las cinco fases viven en helpers: validar → filtrar → medir → repartir →
+ * agregar.
  */
 export function buildVolumeProfile(
   candles: readonly Candle[],
   params: VolumeProfileParams,
 ): VolumeProfile {
+  const { rowCount, valueAreaPct } = assertParams(params)
+  const inRange = candlesInRange(candles, params)
+  const { minPrice, maxPrice } = priceBounds(inRange)
+  // Rango de precios nulo (todo a un precio) → banda única degenerada.
+  const rows = emptyRows(minPrice === maxPrice ? 1 : rowCount, minPrice, maxPrice)
+  accumulateVolume(rows, inRange, {
+    minPrice,
+    rowHeight: (maxPrice - minPrice) / rowCount,
+    rowCount,
+  })
+  return buildResult(rows, inRange, { minPrice, maxPrice, valueAreaPct })
+}
+
+/** Fase 1: nº de filas, % de value area y rango temporal válidos. */
+function assertParams(params: VolumeProfileParams): {
+  rowCount: number
+  valueAreaPct: number
+} {
   const rowCount = assertRows(params.rows)
   const valueAreaPct = params.valueAreaPct ?? DEFAULT_VALUE_AREA_PCT
   assertValueAreaPct(valueAreaPct)
@@ -89,22 +110,39 @@ export function buildVolumeProfile(
       params.to,
     )
   }
+  return { rowCount, valueAreaPct }
+}
 
+/** Fase 2: velas cuyo tiempo cae en el rango (límites inclusivos); vacío → error. */
+function candlesInRange(
+  candles: readonly Candle[],
+  params: VolumeProfileParams,
+): readonly Candle[] {
   const inRange = candles.filter((candle) => candle.time >= params.from && candle.time <= params.to)
   if (inRange.length === 0) {
     throw new InvalidProfileRangeError('no hay velas en el rango', params.from, params.to)
   }
+  return inRange
+}
 
+/** `min(low)` y `max(high)` de las velas del rango (los límites de las bandas). */
+function priceBounds(inRange: readonly Candle[]): { minPrice: number; maxPrice: number } {
   let minPrice = Infinity
   let maxPrice = -Infinity
   for (const candle of inRange) {
     if (candle.low < minPrice) minPrice = candle.low
     if (candle.high > maxPrice) maxPrice = candle.high
   }
+  return { minPrice, maxPrice }
+}
 
-  // Rango de precios nulo (todo a un precio) → banda única degenerada.
-  const rows = emptyRows(minPrice === maxPrice ? 1 : rowCount, minPrice, maxPrice)
-  const rowHeight = (maxPrice - minPrice) / rowCount
+/** Fase 3: reparte el volumen de cada vela en las bandas que solapa. */
+function accumulateVolume(
+  rows: ProfileRow[],
+  inRange: readonly Candle[],
+  bounds: { minPrice: number; rowHeight: number; rowCount: number },
+): void {
+  const { minPrice, rowHeight, rowCount } = bounds
 
   /** Índice de fila de un precio, clampado al rango (defensivo ante redondeos). */
   const rowIndex = (price: number): number => {
@@ -126,7 +164,15 @@ export function buildVolumeProfile(
       if (overlap > 0) addVolume(row, (overlap / priceRange) * candle.volume, candle.isBullish)
     }
   }
+}
 
+/** Fase 4: agrega POC/value area/total sobre las bandas ya repartidas. */
+function buildResult(
+  rows: ProfileRow[],
+  inRange: readonly Candle[],
+  bounds: { minPrice: number; maxPrice: number; valueAreaPct: number },
+): VolumeProfile {
+  const { minPrice, maxPrice, valueAreaPct } = bounds
   const volumes = rows.map((row) => row.volume)
   const pocIndex = indexOfMax(volumes)
   const { top, bottom } = computeValueArea(volumes, valueAreaPct)

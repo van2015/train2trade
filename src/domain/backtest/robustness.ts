@@ -1,4 +1,5 @@
-import { Metrics, sortByMetricDesc } from '@/domain/backtest/metrics'
+import { Metrics } from '@/domain/backtest/metrics'
+import { sortByMetricDesc } from '@/domain/backtest/ranking'
 import { OptimizationResult, OptimizationRun } from '@/domain/backtest/optimization'
 import { DomainError, invalidMessage } from '@/domain/errors'
 import { canonicalJson } from '@/domain/strategies/fingerprint'

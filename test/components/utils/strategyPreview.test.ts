@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CHART_COLORS } from '@/components/utils/chartData'
+import { CHART_COLORS } from '@/components/utils/chartColors'
 import {
   buildPreviewLevels,
   buildPreviewLines,

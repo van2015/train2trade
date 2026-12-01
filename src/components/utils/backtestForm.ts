@@ -1,5 +1,5 @@
 import { Metrics } from '@/domain/backtest/metrics'
-import { formatChartPrice } from '@/components/utils/chartData'
+import { formatChartPrice } from '@/components/utils/chartFormat'
 
 /**
  * Formulario y controles compartidos de los paneles (Fase 6): parámetros del

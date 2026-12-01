@@ -7,7 +7,8 @@ import {
   type ISeriesApi,
 } from 'lightweight-charts'
 import { EquityPoint } from '@/domain/backtest/metrics'
-import { CHART_COLORS, toEquityAreaData } from '@/components/utils/chartData'
+import { CHART_COLORS } from '@/components/utils/chartColors'
+import { toEquityAreaData } from '@/components/utils/chartData'
 
 export interface EquityChartProps {
   /** Curva de equity del backtest (un punto por cierre de vela). */

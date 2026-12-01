@@ -5,7 +5,10 @@ import type { MarketDataProvider, TimeRange } from '@/api/marketDataProvider'
 import { MAX_WINDOW_CANDLES } from '@/api/windowFetch'
 import { type WindowKind, useChartWindow } from '@/components/hooks/useChartWindow'
 import { type MarketDataSource, type Status } from '@/components/hooks/useMarketData'
-import { DEFAULT_INDICATOR_SETTINGS, type IndicatorSettings } from '@/components/utils/chartData'
+import {
+  DEFAULT_INDICATOR_SETTINGS,
+  type IndicatorSettings,
+} from '@/components/utils/indicatorLines'
 import { DEFAULT_VOLUME_PROFILE_SETTINGS } from '@/components/utils/volumeProfileData'
 import { DEFAULT_BOX_STYLE } from '@/components/utils/boxDrawing'
 import type { StoredChartUi } from '@/components/utils/chartUiStorage'

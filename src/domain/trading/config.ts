@@ -3,6 +3,7 @@ import { Timeframe } from '@/domain/candles/timeframe'
 import { Account } from '@/domain/execution/account'
 import { Broker } from '@/domain/execution/broker'
 import { ExecutionModelConfig } from '@/domain/execution/executionModel'
+import { isPositiveNumber } from '@/domain/guards'
 import { RiskConfig } from '@/domain/portfolio/riskManager'
 import { Strategy } from '@/domain/strategies/strategy'
 
@@ -44,11 +45,7 @@ export function findConfigProblem(config: TradingSessionConfig): ConfigProblem |
   if (!(config.timeframe instanceof Timeframe)) {
     return { reason: 'timeframe debe ser un Timeframe', raw: config.timeframe }
   }
-  if (
-    typeof config.initialCapital !== 'number' ||
-    !Number.isFinite(config.initialCapital) ||
-    config.initialCapital <= 0
-  ) {
+  if (!isPositiveNumber(config.initialCapital)) {
     return { reason: 'initialCapital debe ser un número finito > 0', raw: config.initialCapital }
   }
   return null

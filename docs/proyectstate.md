@@ -4,7 +4,7 @@
 > (arquitectura y fases) y [`refactors-no-realizados.md`](./refactors-no-realizados.md) (refactors aplazados).
 >
 > Última actualización: 2026-12-01 — `pnpm test && pnpm typecheck && pnpm format:check &&
-pnpm imports:check && pnpm docs:check` en verde (**1536 tests**, 105 archivos) y `pnpm build`
+pnpm imports:check && pnpm docs:check` en verde (**1536 tests**, 109 archivos) y `pnpm build`
 > compila sin errores: **revisión de código** (métodos largos, acoplamiento, cohesión) → los dos
 > ciclos de imports del dominio se rompieron con `trading/config.ts` (config, `findConfigProblem` y
 > `BrokerDecorator`, antes en el motor) y `testforward/types.ts` (confirmaciones y log, antes en el
@@ -13,7 +13,10 @@ pnpm imports:check && pnpm docs:check` en verde (**1536 tests**, 105 archivos) y
 > evaluados en la última vela; la UI solo pinta id/label/color); el cierre opcional del backtest
 > rellena con `ExecutionModel.fillMarketAt` (costes en una sola fuente); los dibujos viajan como un
 > solo objeto `DrawingsState` por `MainArea → ChartView → CandleChart` (4 props por nivel en vez
-> de 13) y `StrategyEditor`/`CandleChart` delegan en subcomponentes y en `chartSetup`.
+> de 13) y `StrategyEditor`/`CandleChart` delegan en subcomponentes y en `chartSetup`; los cajones
+> de sastre se dividieron por tema (`boxCoordinates`, `chartColors`/`chartFormat`/`indicatorLines`,
+> `ranking` y `volumeProfile` por fases) y las reglas de validación duplicadas tienen fuente única
+> (`strategies/specContract.ts` + `guards.isPositiveNumber`).
 
 ## Qué hay
 

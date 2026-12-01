@@ -2,7 +2,7 @@ import { Experiment } from '@/domain/backtest/experiment'
 import { Trade } from '@/domain/execution/trade'
 import { EquityChart } from '@/components/organisms/EquityChart'
 import { formatMetric, METRIC_ROWS } from '@/components/utils/backtestForm'
-import { formatChartPrice, formatChartTime } from '@/components/utils/chartData'
+import { formatChartPrice, formatChartTime } from '@/components/utils/chartFormat'
 
 export interface BacktestResultsProps {
   experiment: Experiment | null

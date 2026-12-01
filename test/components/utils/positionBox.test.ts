@@ -1,13 +1,11 @@
 import { describe, expect, it } from 'vitest'
+import { createPositionBox, DEFAULT_BOX_STYLE, type ChartBox } from '@/components/utils/boxDrawing'
 import {
   BOX_LEVEL_HANDLE_PX,
-  createPositionBox,
-  DEFAULT_BOX_STYLE,
   levelAtY,
   levelCenters,
   type BoxCoordinates,
-  type ChartBox,
-} from '@/components/utils/boxDrawing'
+} from '@/components/utils/boxCoordinates'
 import {
   positionLevels,
   positionWithLevels,

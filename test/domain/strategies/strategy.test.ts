@@ -6,9 +6,9 @@ import { Sma } from '@/domain/indicators/sma'
 import { MarketContext, MarketContextError } from '@/domain/strategies/marketContext'
 import { InvalidPriceExprError, series } from '@/domain/strategies/priceExpr'
 import { Greater, Rule } from '@/domain/strategies/rules'
+import type { OrderExecution } from '@/domain/strategies/specContract'
 import {
   InvalidStrategyDefinitionError,
-  OrderExecution,
   Signal,
   SignalAction,
   Strategy,

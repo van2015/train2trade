@@ -7,7 +7,7 @@ import { VolumeProfilePrimitive } from '@/components/utils/volumeProfilePrimitiv
 import { BoxDrawingPrimitive } from '@/components/utils/boxPrimitive'
 import { DEFAULT_BOX_STYLE, createPositionBox, type ChartBox } from '@/components/utils/boxDrawing'
 import { createChart } from 'lightweight-charts'
-import type { ChartLine } from '@/components/utils/chartData'
+import type { ChartLine } from '@/components/utils/indicatorLines'
 import type { DrawingsState } from '@/components/utils/drawings'
 import { chartWindowStub } from '../../support/windows'
 import { chartMock, seriesMock, timeScaleMock } from '../../support/lightweightChartsMock'

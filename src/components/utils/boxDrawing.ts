@@ -1,18 +1,17 @@
 /**
  * Modelo y máquina de las cajas dibujadas sobre el gráfico (estilo
- * herramienta de rectángulo de TradingView): geometría de dos esquinas,
- * estilo por caja, máquina de dos clics e hit test para seleccionar.
+ * herramienta de rectángulo de TradingView): geometría de dos esquinas, estilo
+ * por caja, máquina de dos clics e ids.
  *
- * Todo es puro (sin React, sin lightweight-charts): la conversión datos → px
- * la aporta el llamador vía `BoxCoordinates`, la misma que usa para pintar.
- * Las **reglas de precio** de las posiciones (entrada/stop/target) viven en
- * `domain/drawings/positionBox`; aquí queda el envoltorio de dibujo.
+ * Todo es puro (sin React, sin lightweight-charts) y en tiempo/precio: la
+ * conversión datos → px (rectángulos, tiradores e hit test) vive en
+ * `boxCoordinates.ts`. Las **reglas de precio** de las posiciones
+ * (entrada/stop/target) viven en `domain/drawings/positionBox`; aquí queda el
+ * envoltorio de dibujo (`createPositionBox`).
  */
 
 import {
   positionFromClick,
-  positionLevels,
-  type BoxLevelHandle,
   type PositionClick,
   type PositionSide,
 } from '@/domain/drawings/positionBox'
@@ -66,25 +65,6 @@ export const DEFAULT_BOX_STYLE: BoxStyle = {
   stroke: '#2962ff',
   strokeOpacity: 1,
 }
-
-/** Conversión datos → px; la misma que usa el primitive para pintar. */
-export interface BoxCoordinates {
-  /** px horizontal de un timestamp (ms); `null` si el chart aún no lo conoce. */
-  timeToX(ms: number): number | null
-  /** px vertical de un precio; `null` si la escala de precios no está lista. */
-  priceToY(price: number): number | null
-}
-
-/** Rectángulo en px del panel. */
-export interface BoxRect {
-  x: number
-  y: number
-  width: number
-  height: number
-}
-
-/** Tolerancia (px) alrededor de la caja para elegirla con el puntero. */
-export const BOX_HIT_TOLERANCE_PX = 6
 
 /**
  * Geometría normalizada entre dos esquinas (el cierre acepta las esquinas en
@@ -146,95 +126,9 @@ function boxNumber(id: string): number {
   return /^\d+$/.test(suffix) ? Number(suffix) : 0
 }
 
-/** Rectángulo en px de una caja; `null` si el chart no conoce sus esquinas. */
-export function boxRect(geometry: BoxGeometry, coords: BoxCoordinates): BoxRect | null {
-  const x0 = coords.timeToX(geometry.from)
-  const x1 = coords.timeToX(geometry.to)
-  const y0 = coords.priceToY(geometry.top)
-  const y1 = coords.priceToY(geometry.bottom)
-  if (x0 === null || x1 === null || y0 === null || y1 === null) return null
-
-  return {
-    x: Math.min(x0, x1),
-    y: Math.min(y0, y1),
-    width: Math.abs(x1 - x0),
-    height: Math.abs(y1 - y0),
-  }
-}
-
-export interface BoxTarget {
-  id: string
-  rect: BoxRect
-}
-
-/**
- * Id de la caja bajo `(x, y)` con tolerancia (interior incluido); `null` si no
- * hay ninguna. Se recorre **al revés**: lo último pintado es lo que está
- * encima, como en cualquier capa de dibujo.
- */
-export function boxAt(
-  targets: readonly BoxTarget[],
-  x: number,
-  y: number,
-  tolerance: number = BOX_HIT_TOLERANCE_PX,
-): string | null {
-  for (let index = targets.length - 1; index >= 0; index -= 1) {
-    const target = targets[index]
-    if (target === undefined) continue
-    const { rect } = target
-    const inside =
-      x >= rect.x - tolerance &&
-      x <= rect.x + rect.width + tolerance &&
-      y >= rect.y - tolerance &&
-      y <= rect.y + rect.height + tolerance
-    if (inside) return target.id
-  }
-  return null
-}
-
 /** Borde de una caja sobre el que se puede tirar para redimensionarla. */
 export type BoxHandle =
   'left' | 'right' | 'top' | 'bottom' | 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'
-
-/** Lado (px) de un tirador: tamaño fijo, no depende de la escala (D5). */
-export const BOX_HANDLE_PX = 8
-
-/** Centro (px) de los ocho tiradores: primero las esquinas, luego los bordes. */
-export function handleCenters(rect: BoxRect): { handle: BoxHandle; x: number; y: number }[] {
-  const right = rect.x + rect.width
-  const bottom = rect.y + rect.height
-  const midX = rect.x + rect.width / 2
-  const midY = rect.y + rect.height / 2
-
-  return [
-    { handle: 'top-left', x: rect.x, y: rect.y },
-    { handle: 'top-right', x: right, y: rect.y },
-    { handle: 'bottom-right', x: right, y: bottom },
-    { handle: 'bottom-left', x: rect.x, y: bottom },
-    { handle: 'top', x: midX, y: rect.y },
-    { handle: 'right', x: right, y: midY },
-    { handle: 'bottom', x: midX, y: bottom },
-    { handle: 'left', x: rect.x, y: midY },
-  ]
-}
-
-/**
- * Tirador bajo el punto (`null` si no hay ninguno): cuadrado de
- * `BOX_HANDLE_PX` centrado en cada tirador; con cajas pequeñas ganan las
- * esquinas, que son la acción más específica.
- */
-export function boxHandleAt(
-  rect: BoxRect,
-  x: number,
-  y: number,
-  size: number = BOX_HANDLE_PX,
-): BoxHandle | null {
-  const half = size / 2
-  for (const { handle, x: handleX, y: handleY } of handleCenters(rect)) {
-    if (Math.abs(x - handleX) <= half && Math.abs(y - handleY) <= half) return handle
-  }
-  return null
-}
 
 /**
  * Mueve solo los bordes que toca el tirador y re-normaliza la geometría
@@ -260,43 +154,4 @@ export type BoxKind = 'box' | PositionSide
 export function createPositionBox(click: PositionClick & { style: BoxStyle }): ChartBox {
   const { style, ...draft } = click
   return { ...positionFromClick(draft), id: nextBoxId(), style }
-}
-
-/** Lado (px) del tirador de un nivel. */
-export const BOX_LEVEL_HANDLE_PX = 10
-
-/** Centro (px) de cada tirador de precio de una posición. */
-export interface LevelCenter {
-  level: BoxLevelHandle
-  price: number
-  y: number
-}
-
-export function levelCenters(box: ChartBox, coords: BoxCoordinates): LevelCenter[] {
-  const levels = positionLevels(box)
-  if (levels === null) return []
-
-  const centers: LevelCenter[] = []
-  for (const level of ['entry', 'stop', 'target'] as const) {
-    const y = coords.priceToY(levels[level])
-    if (y !== null) centers.push({ level, price: levels[level], y })
-  }
-  return centers
-}
-
-/** Nivel bajo el punto (solo el eje y: la línea es horizontal); gana el más cercano. */
-export function levelAtY(
-  box: ChartBox,
-  coords: BoxCoordinates,
-  y: number,
-  tolerance: number = BOX_LEVEL_HANDLE_PX / 2,
-): BoxLevelHandle | null {
-  let best: { level: BoxLevelHandle; distance: number } | null = null
-  for (const center of levelCenters(box, coords)) {
-    const distance = Math.abs(y - center.y)
-    if (distance <= tolerance && (best === null || distance < best.distance)) {
-      best = { level: center.level, distance }
-    }
-  }
-  return best?.level ?? null
 }
