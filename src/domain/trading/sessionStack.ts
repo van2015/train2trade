@@ -1,7 +1,11 @@
 import { Candle } from '@/domain/candles/candle'
 import { Timeframe } from '@/domain/candles/timeframe'
 import { Broker } from '@/domain/execution/broker'
-import { ExecutionModelConfig, NextOpenExecutionModel } from '@/domain/execution/executionModel'
+import {
+  ExecutionModel,
+  ExecutionModelConfig,
+  NextOpenExecutionModel,
+} from '@/domain/execution/executionModel'
 import { HistoricalBroker } from '@/domain/execution/historicalBroker'
 import { Portfolio } from '@/domain/portfolio/portfolio'
 import { RiskConfig, RiskManager } from '@/domain/portfolio/riskManager'
@@ -16,6 +20,7 @@ export interface SessionStack<B extends Broker> {
   readonly timeframe: Timeframe
   readonly portfolio: Portfolio
   readonly riskManager: RiskManager
+  readonly executionModel: ExecutionModel
   readonly executionConfig: Required<ExecutionModelConfig>
   readonly riskConfig: Required<RiskConfig>
   readonly broker: B
@@ -54,6 +59,7 @@ export function buildSessionStack<B extends Broker>(
     timeframe,
     portfolio,
     riskManager,
+    executionModel,
     executionConfig: executionModel.config,
     riskConfig: riskManager.config,
     broker,

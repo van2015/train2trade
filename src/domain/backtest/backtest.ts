@@ -3,9 +3,7 @@ import { RecordingBroker } from '@/domain/execution/recordingBroker'
 import { Trade } from '@/domain/execution/trade'
 import { Candle } from '@/domain/candles/candle'
 import { DomainError, invalidMessage } from '@/domain/errors'
-import { feeFor, withSlippage } from '@/domain/execution/costs'
 import { ExecutionModelConfig } from '@/domain/execution/executionModel'
-import { Fill } from '@/domain/execution/fill'
 import { Instrument } from '@/domain/instruments/instrument'
 import { Order, OrderSide, OrderType } from '@/domain/execution/order'
 import { RiskConfig } from '@/domain/portfolio/riskManager'
@@ -97,20 +95,15 @@ function collectEquityCurve(
 /**
  * Cierre opcional (Fase 6, `closePositionAtEnd`): si queda posición abierta
  * al terminar el bucle, se vende al **cierre de la última vela** con los
- * mismos costes (slippage/fee) que el `ExecutionModel`. Es una excepción
- * deliberada al relleno "al siguiente open": no hay vela siguiente y la
- * decisión se toma después de ese cierre (sin look-ahead). No pasa por el
- * runner (sin `ExecutionEvent`), pero registra orden, fill y trade. Devuelve
- * `false` si no había posición abierta.
+ * costes del `ExecutionModel` (`fillMarketAt`: misma fuente de slippage/fee que
+ * cualquier relleno). Es una excepción deliberada al relleno "al siguiente
+ * open": no hay vela siguiente y la decisión se toma después de ese cierre
+ * (sin look-ahead). No pasa por el runner (sin `ExecutionEvent`), pero registra
+ * orden, fill y trade. Devuelve `false` si no había posición abierta.
  */
 function closeOpenPosition(session: TradingSession<RecordingBroker>, candle: Candle): boolean {
   const position = session.portfolio.position
   if (position === null || !position.isOpen) return false
-
-  const { slippageBps, feeBps } = session.executionConfig
-  // Misma fórmula que NextOpenExecutionModel: venta con sesgo contra el usuario.
-  const price = withSlippage(candle.close, -slippageBps)
-  const fee = feeFor(price * position.qty, feeBps)
 
   const order = new Order({
     id: 'close',
@@ -119,12 +112,11 @@ function closeOpenPosition(session: TradingSession<RecordingBroker>, candle: Can
     qty: position.qty,
     createdAt: candle.time,
   })
-  const fill = new Fill({
+  const fill = session.executionModel.fillMarketAt({
     orderId: order.id,
     side: OrderSide.Sell,
-    price,
     qty: position.qty,
-    fee,
+    price: candle.close,
     time: candle.time,
   })
 

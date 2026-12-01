@@ -13,55 +13,33 @@ import {
 } from '@/components/utils/chartData'
 import { syncLineSeries } from '@/components/utils/lineSeries'
 import { bindChartPointer } from '@/components/utils/chartPointer'
-import { bindViewportGate } from '@/components/utils/viewportGate'
-import { createCandleChart } from '@/components/utils/chartSetup'
-import { createDrawPointerHandlers, type DrawPointerProps } from '@/components/utils/drawPointer'
-import { createGapScale } from '@/components/utils/chartTimeScale'
+import {
+  bindChartViewport,
+  createCandleChart,
+  createChartScale,
+} from '@/components/utils/chartSetup'
+import { createDrawPointerHandlers } from '@/components/utils/drawPointer'
+import { type DrawingsState, type DrawPointerProps } from '@/components/utils/drawings'
 import { DrawingToolbar } from '@/components/molecules/DrawingToolbar'
-import type { DrawingTool } from '@/components/utils/drawingTool'
 import {
   buildProfileRender,
   DEFAULT_VOLUME_PROFILE_SETTINGS,
   type ProfileRender,
-  type VolumeProfileSettings,
-  type VolumeProfileSpec,
 } from '@/components/utils/volumeProfileData'
 import { VolumeProfilePrimitive } from '@/components/utils/volumeProfilePrimitive'
-import {
-  DEFAULT_BOX_STYLE,
-  type BoxDrawingState,
-  type BoxStyle,
-  type ChartBox,
-} from '@/components/utils/boxDrawing'
+import { DEFAULT_BOX_STYLE, type BoxDrawingState } from '@/components/utils/boxDrawing'
 import { BoxDrawingPrimitive } from '@/components/utils/boxPrimitive'
 import { type DrawingState } from '@/components/utils/profileDrawing'
 
 export interface CandleChartProps {
   /** Ventana de su vista: de ella lee velas/líneas/rango y hacia ella escribe el viewport. */
   window: ChartWindow
-  /** Perfiles Fixed Range dibujados (rangos temporales; se calculan sobre las velas expuestas). */
-  profiles?: readonly VolumeProfileSpec[]
-  /** Ajustes globales del perfil (filas, modo, value area, estilo). */
-  profileSettings?: VolumeProfileSettings
-  /** Herramienta de dibujo armada en la toolbar (D6) + su callback. */
-  tool?: DrawingTool | null
-  onToolChange?: (tool: DrawingTool | null) => void
-  /** Al cerrar un rango (o cancelar) devuelve la lista completa de perfiles. */
-  onProfilesChange?: (profiles: VolumeProfileSpec[]) => void
-  /** Cajas dibujadas sobre el chart (se pintan en la capa superior). */
-  boxes?: readonly ChartBox[]
-  /** Estilo de las cajas nuevas (el de cada caja ya colocada lo lleva ella). */
-  boxStyle?: BoxStyle
-  /** Caja seleccionada: se marca con un marco de acento. */
-  selectedBoxId?: string | null
-  /** Perfil seleccionado: muestra sus tiradores de extremo. */
-  selectedProfileId?: string | null
-  /** Al cerrar una caja (o borrarla desde el panel o con Supr) lista completa. */
-  onBoxesChange?: (boxes: ChartBox[]) => void
-  /** Clic sobre una caja (su id) o sobre el fondo (`null`). */
-  onSelectedBoxChange?: (id: string | null) => void
-  /** Clic sobre un perfil (su id) o sobre el fondo (`null`); exclusivo con cajas. */
-  onSelectedProfileChange?: (id: string | null) => void
+  /**
+   * Dibujos sobre el chart: perfiles FRVP, cajas, herramienta armada y
+   * selección + sus callbacks. Cada campo es opcional y aquí se resuelve con
+   * su default (los handlers del puntero leen la forma ya resuelta).
+   */
+  drawings?: Partial<DrawingsState>
 }
 
 interface DisarmToolConfig {
@@ -101,21 +79,22 @@ function useDisarmTool({ armed, disarm, notifyOff }: DisarmToolConfig) {
  * datos nuevos no lo tocan, y el rango que reporta el propio chart ya está
  * aplicado (se conservan la escala y el hueco al panear hacia el futuro).
  */
-export function CandleChart({
-  window: store,
-  profiles = [],
-  profileSettings = DEFAULT_VOLUME_PROFILE_SETTINGS,
-  tool = null,
-  boxes = [],
-  boxStyle = DEFAULT_BOX_STYLE,
-  selectedBoxId = null,
-  selectedProfileId = null,
-  onProfilesChange,
-  onToolChange,
-  onBoxesChange,
-  onSelectedBoxChange,
-  onSelectedProfileChange,
-}: CandleChartProps) {
+export function CandleChart({ window: store, drawings }: CandleChartProps) {
+  const {
+    profiles = [],
+    profileSettings = DEFAULT_VOLUME_PROFILE_SETTINGS,
+    tool = null,
+    boxes = [],
+    boxStyle = DEFAULT_BOX_STYLE,
+    selectedBoxId = null,
+    selectedProfileId = null,
+    onProfilesChange,
+    onToolChange,
+    onBoxesChange,
+    onSelectedBoxChange,
+    onSelectedProfileChange,
+  } = drawings ?? {}
+
   const win = useSyncExternalStore(store.subscribe, store.getSnapshot)
   const candles = win.candles
   const lines = win.lines
@@ -272,23 +251,9 @@ export function CandleChart({
     profilePrimitiveRef.current = profilePrimitive
     boxPrimitiveRef.current = boxPrimitive
 
-    // Escala con hueco (D4): el puntero y los primitives comparten la misma
-    // conversión tiempo/precio ↔ px, también fuera de los datos.
-    const scale = createGapScale(
-      {
-        timeToX: (time) => chart.timeScale().timeToCoordinate(toChartTime(time)),
-        xToTime: (x) => {
-          const time = chart.timeScale().coordinateToTime(x)
-          return typeof time === 'number' ? time * 1000 : null
-        },
-        priceToY: (price) => candleSeries.priceToCoordinate(price),
-        yToPrice: (y) => {
-          const price = candleSeries.coordinateToPrice(y)
-          return typeof price === 'number' ? price : null
-        },
-      },
-      () => candlesRef.current,
-    )
+    // Escala con hueco (D4): la misma conversión tiempo/precio ↔ px para
+    // pintar, hit test y puntero, también fuera de los datos.
+    const scale = createChartScale(chart, candleSeries, () => candlesRef.current)
 
     // La misma escala para pintar y para seleccionar (D4).
     profilePrimitive.setScale(scale)
@@ -312,31 +277,16 @@ export function CandleChart({
     )
 
     // El viewport del chart escribe la ventana (zoom persistente por pestaña),
-    // gateado por gesto: un arrastre o un zoom emiten un rango por frame y la
-    // ventana solo necesita el último de cada gesto (una petición por gesto).
-    const gate = bindViewportGate(container, (range) => store.setVisibleRange(range))
-    chart.timeScale().subscribeVisibleTimeRangeChange((visible) => {
-      if (visible === null) return
-      // lightweight-charts recorta el rango visible a [primera, última] vela:
-      // el hueco que se ve (más allá de los datos) no llega a la ventana, que
-      // así nunca pide lo que falta fuera de los extremos. El rango LÓGICO sí
-      // llega sin recortar (fraccional) y la GapScale lo traduce — la misma
-      // conversión de pintado, hit test y puntero (D4); el valor de la librería
-      // queda de respaldo (p. ej. sin velas).
-      const logical = chart.timeScale().getVisibleLogicalRange()
-      const scaleFrom = logical === null ? null : scale.timeAtIndex(logical.from)
-      const scaleTo = logical === null ? null : scale.timeAtIndex(logical.to)
-      const from = scaleFrom ?? (typeof visible.from === 'number' ? visible.from * 1000 : null)
-      const to = scaleTo ?? (typeof visible.to === 'number' ? visible.to * 1000 : null)
-      if (from === null || to === null) return
-      // El rango emitido queda marcado como «aplicado» para no reafirmarlo:
-      // re-aplicar un equivalente cerraría el hueco y recalcularía la escala.
-      viewportRef.current = { from, to }
-      gate.push({ from, to })
+    // gateado por gesto: una petición por arrastre/zoom, no por frame.
+    const unbindViewport = bindChartViewport(container, chart, scale, {
+      markApplied: (range) => {
+        viewportRef.current = range
+      },
+      emit: (range) => store.setVisibleRange(range),
     })
 
     return () => {
-      gate.unbind()
+      unbindViewport()
       unbindPointer()
       chart.remove()
       chartRef.current = null

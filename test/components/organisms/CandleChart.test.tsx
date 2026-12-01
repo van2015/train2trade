@@ -8,6 +8,7 @@ import { BoxDrawingPrimitive } from '@/components/utils/boxPrimitive'
 import { DEFAULT_BOX_STYLE, createPositionBox, type ChartBox } from '@/components/utils/boxDrawing'
 import { createChart } from 'lightweight-charts'
 import type { ChartLine } from '@/components/utils/chartData'
+import type { DrawingsState } from '@/components/utils/drawings'
 import { chartWindowStub } from '../../support/windows'
 import { chartMock, seriesMock, timeScaleMock } from '../../support/lightweightChartsMock'
 
@@ -421,7 +422,7 @@ describe('CandleChart', () => {
       const { rerender } = render(
         <CandleChart
           window={chartWindowStub({ candles })}
-          profiles={[{ id: 'vp1', from: 50_000, to: 60_000 }]}
+          drawings={{ profiles: [{ id: 'vp1', from: 50_000, to: 60_000 }] }}
         />,
       )
       expect(attachedPrimitive().paneViews()[0]?.renderer()).toBeNull()
@@ -429,7 +430,7 @@ describe('CandleChart', () => {
       rerender(
         <CandleChart
           window={chartWindowStub({ candles })}
-          profiles={[{ id: 'vp1', from: 1_000, to: 3_000 }]}
+          drawings={{ profiles: [{ id: 'vp1', from: 1_000, to: 3_000 }] }}
         />,
       )
       expect(attachedPrimitive().paneViews()[0]?.renderer()).not.toBeNull()
@@ -441,9 +442,7 @@ describe('CandleChart', () => {
       render(
         <CandleChart
           window={chartWindowStub({ candles })}
-          tool="profile"
-          onProfilesChange={onProfilesChange}
-          onToolChange={onToolChange}
+          drawings={{ tool: 'profile', onProfilesChange, onToolChange }}
         />,
       )
 
@@ -472,9 +471,7 @@ describe('CandleChart', () => {
       render(
         <CandleChart
           window={chartWindowStub({ candles })}
-          tool="profile"
-          onProfilesChange={onProfilesChange}
-          onToolChange={vi.fn()}
+          drawings={{ tool: 'profile', onProfilesChange, onToolChange: vi.fn() }}
         />,
       )
 
@@ -488,9 +485,7 @@ describe('CandleChart', () => {
 
     it('sin modo dibujo los clics no crean perfiles', () => {
       const onProfilesChange = vi.fn()
-      render(
-        <CandleChart window={chartWindowStub({ candles })} onProfilesChange={onProfilesChange} />,
-      )
+      render(<CandleChart window={chartWindowStub({ candles })} drawings={{ onProfilesChange }} />)
 
       clickChart(1)
       clickChart(3)
@@ -502,8 +497,7 @@ describe('CandleChart', () => {
       render(
         <CandleChart
           window={chartWindowStub({ candles })}
-          tool="profile"
-          onProfilesChange={vi.fn()}
+          drawings={{ tool: 'profile', onProfilesChange: vi.fn() }}
         />,
       )
       const primitive = attachedPrimitive()
@@ -524,13 +518,15 @@ describe('CandleChart', () => {
       render(
         <CandleChart
           window={chartWindowStub({ candles })}
-          profiles={[{ id: 'vp1', from: 1_000, to: 3_000 }]}
-          boxes={[
-            { id: 'box1', from: 1_000, to: 3_000, top: 90, bottom: 60, style: DEFAULT_BOX_STYLE },
-          ]}
-          selectedBoxId="box1"
-          onSelectedProfileChange={onSelectedProfileChange}
-          onSelectedBoxChange={onSelectedBoxChange}
+          drawings={{
+            profiles: [{ id: 'vp1', from: 1_000, to: 3_000 }],
+            boxes: [
+              { id: 'box1', from: 1_000, to: 3_000, top: 90, bottom: 60, style: DEFAULT_BOX_STYLE },
+            ],
+            selectedBoxId: 'box1',
+            onSelectedProfileChange,
+            onSelectedBoxChange,
+          }}
         />,
       )
       seriesMock.created[0]?.priceToCoordinate.mockImplementation((price) => 300 - price)
@@ -551,9 +547,11 @@ describe('CandleChart', () => {
       render(
         <CandleChart
           window={chartWindowStub({ candles })}
-          profiles={[{ id: 'vp1', from: 1_000, to: 3_000 }]}
-          selectedProfileId="vp1"
-          onProfilesChange={onProfilesChange}
+          drawings={{
+            profiles: [{ id: 'vp1', from: 1_000, to: 3_000 }],
+            selectedProfileId: 'vp1',
+            onProfilesChange,
+          }}
         />,
       )
       seriesMock.created[0]?.priceToCoordinate.mockImplementation((price) => 300 - price)
@@ -571,10 +569,12 @@ describe('CandleChart', () => {
       render(
         <CandleChart
           window={chartWindowStub({ candles })}
-          profiles={[{ id: 'vp1', from: 1_000, to: 3_000 }]}
-          selectedProfileId="vp1"
-          onSelectedProfileChange={onSelectedProfileChange}
-          onProfilesChange={onProfilesChange}
+          drawings={{
+            profiles: [{ id: 'vp1', from: 1_000, to: 3_000 }],
+            selectedProfileId: 'vp1',
+            onSelectedProfileChange,
+            onProfilesChange,
+          }}
         />,
       )
 
@@ -595,9 +595,7 @@ describe('CandleChart', () => {
       render(
         <CandleChart
           window={chartWindowStub({ candles })}
-          tool="profile"
-          onProfilesChange={vi.fn()}
-          onToolChange={onToolChange}
+          drawings={{ tool: 'profile', onProfilesChange: vi.fn(), onToolChange }}
         />,
       )
 
@@ -613,20 +611,18 @@ describe('CandleChart', () => {
       const { rerender } = render(
         <CandleChart
           window={chartWindowStub({ candles })}
-          tool="profile"
-          onProfilesChange={onProfilesChange}
+          drawings={{ tool: 'profile', onProfilesChange }}
         />,
       )
       clickChart(1) // ancla sin cerrar
 
       rerender(
-        <CandleChart window={chartWindowStub({ candles })} onProfilesChange={onProfilesChange} />,
+        <CandleChart window={chartWindowStub({ candles })} drawings={{ onProfilesChange }} />,
       )
       rerender(
         <CandleChart
           window={chartWindowStub({ candles })}
-          tool="profile"
-          onProfilesChange={onProfilesChange}
+          drawings={{ tool: 'profile', onProfilesChange }}
         />,
       )
       clickChart(3)
@@ -663,10 +659,14 @@ describe('CandleChart', () => {
 
     /**
      * Render con precio bajo el puntero (`300 − y`, lineal): el precio sale de
-     * `series.coordinateToPrice`, que el mock devuelve `null` por defecto.
+     * `series.coordinateToPrice`, que el mock devuelve `null` por defecto. Los
+     * campos de dibujo van sueltos y aquí se anidan en `drawings` (el chart los
+     * agrupa en una sola prop).
      */
-    function renderChart(props: Partial<Parameters<typeof CandleChart>[0]> = {}) {
-      const result = render(<CandleChart window={chartWindowStub({ candles })} {...props} />)
+    function renderChart(drawings: Partial<DrawingsState> = {}) {
+      const result = render(
+        <CandleChart window={chartWindowStub({ candles })} drawings={drawings} />,
+      )
       seriesMock.created[0]?.coordinateToPrice.mockImplementation((y) => 300 - y)
       return result
     }
@@ -861,7 +861,10 @@ describe('CandleChart', () => {
       const setSelected = vi.spyOn(boxPrimitive(), 'setSelected')
 
       rerender(
-        <CandleChart window={chartWindowStub({ candles })} boxes={[]} selectedBoxId={null} />,
+        <CandleChart
+          window={chartWindowStub({ candles })}
+          drawings={{ boxes: [], selectedBoxId: null }}
+        />,
       )
 
       expect(setBoxes).toHaveBeenCalledWith([])

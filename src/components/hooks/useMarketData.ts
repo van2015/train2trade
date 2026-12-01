@@ -19,6 +19,7 @@ import {
   type ChartBox,
 } from '@/components/utils/boxDrawing'
 import type { DrawingTool } from '@/components/utils/drawingTool'
+import type { DrawingsState } from '@/components/utils/drawings'
 import { syncProfileSequence } from '@/components/utils/profileDrawing'
 import type { StoredChartUi } from '@/components/utils/chartUiStorage'
 import { describeError } from '@/domain/errors'
@@ -58,20 +59,8 @@ export interface MarketDataSlice {
   instruments: readonly Instrument[]
   /** Indicadores del gráfico: los ajusta el sidebar, los dibuja el chart. */
   settings: IndicatorSettings
-  /** Perfiles FRVP dibujados en la pestaña Gráfico (rangos temporales). */
-  profiles: readonly VolumeProfileSpec[]
-  /** Ajustes globales del FRVP (filas, modo, value area, estilo). */
-  profileSettings: VolumeProfileSettings
-  /** Herramienta de dibujo armada en la toolbar (D6). */
-  tool: DrawingTool | null
-  /** Cajas dibujadas sobre el chart (estilo TV; en memoria, pestaña Gráfico). */
-  boxes: readonly ChartBox[]
-  /** Estilo por defecto de las cajas nuevas (cada caja ya colocada lleva el suyo). */
-  boxStyle: BoxStyle
-  /** Caja seleccionada: para mostrar su estilo y poder borrarla. */
-  selectedBoxId: string | null
-  /** Perfil seleccionado: para resaltarlo y poder borrarlo desde el gráfico. */
-  selectedProfileId: string | null
+  /** Dibujos sobre el chart (perfiles, cajas, herramienta y selección). */
+  drawings: DrawingsState
   busy: boolean
   status: Status
   /** Lo que necesitan las ventanas para exponer datos y rellenar huecos. */
@@ -79,13 +68,6 @@ export interface MarketDataSlice {
   onInstrumentChange: (instrument: Instrument) => void
   onTimeframeChange: (timeframe: Timeframe) => void
   onSettingsChange: (settings: IndicatorSettings) => void
-  onProfilesChange: (profiles: VolumeProfileSpec[]) => void
-  onProfileSettingsChange: (settings: VolumeProfileSettings) => void
-  onToolChange: (tool: DrawingTool | null) => void
-  onBoxesChange: (boxes: ChartBox[]) => void
-  onBoxStyleChange: (style: BoxStyle) => void
-  onSelectedBoxChange: (id: string | null) => void
-  onSelectedProfileChange: (id: string | null) => void
   onFetch: (range: TimeRange | undefined) => Promise<void>
   onImport: (candles: readonly Candle[]) => void
   /** Error de un panel (p. ej. el importador CSV) → mensaje en el sidebar. */
@@ -251,12 +233,7 @@ export function useMarketData({
     if (id !== null) setSelectedBoxId(null)
   }
 
-  return {
-    instrument,
-    timeframe,
-    candles,
-    instruments,
-    settings,
+  const drawings: DrawingsState = {
     profiles,
     profileSettings,
     tool,
@@ -264,12 +241,6 @@ export function useMarketData({
     boxStyle,
     selectedBoxId,
     selectedProfileId,
-    busy,
-    status,
-    source,
-    onInstrumentChange: setInstrument,
-    onTimeframeChange: setTimeframe,
-    onSettingsChange: setSettings,
     onProfilesChange,
     onProfileSettingsChange: setProfileSettings,
     onToolChange,
@@ -277,6 +248,21 @@ export function useMarketData({
     onBoxStyleChange: setBoxStyle,
     onSelectedBoxChange,
     onSelectedProfileChange,
+  }
+
+  return {
+    instrument,
+    timeframe,
+    candles,
+    instruments,
+    settings,
+    drawings,
+    busy,
+    status,
+    source,
+    onInstrumentChange: setInstrument,
+    onTimeframeChange: setTimeframe,
+    onSettingsChange: setSettings,
     onFetch,
     onImport,
     onError,

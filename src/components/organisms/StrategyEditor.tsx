@@ -11,12 +11,14 @@ import {
   SeriesClasses,
   seriesClasses,
   StrategySpec,
-  TriggerAction,
   TriggerSpec,
 } from '@/domain/strategies/spec'
 import { levelWarning } from '@/domain/strategies/levelWarning'
 import { PriceExprEditor } from '@/components/molecules/PriceExprEditor'
 import { RuleEditor, defaultCondition } from '@/components/molecules/RuleEditor'
+import { IndicatorRow } from '@/components/molecules/IndicatorRow'
+import { TriggerRow } from '@/components/molecules/TriggerRow'
+import { LevelBlock, type LevelKey } from '@/components/molecules/LevelBlock'
 import { Field } from '@/components/atoms/Field'
 import { Button } from '@/components/atoms/Button'
 import { ErrorText } from '@/components/atoms/ErrorText'
@@ -35,8 +37,6 @@ export interface StrategyEditorProps {
   /** Draft en vivo hacia el padre: alimenta el preview de la pestaña Gráfico. */
   onDraftChange?: (spec: StrategySpec) => void
 }
-
-type LevelKey = 'takeProfit' | 'stopLoss'
 
 /** Secciones de regla opcional del editor: checkbox + `RuleEditor` condicional. */
 const RULE_SECTIONS = {
@@ -122,77 +122,6 @@ export function StrategyEditor({
   const addIndicator = (next: IndicatorSpec) =>
     update((d) => ({ ...d, indicators: [...d.indicators, next] }))
 
-  const changeIndicatorKind = (index: number, kind: IndicatorSpec['kind']) => {
-    const current = draft.indicators[index]
-    if (current === undefined || current.kind === kind) return
-    const next: IndicatorSpec =
-      kind === 'const'
-        ? { alias: current.alias, kind: 'const', value: 30 }
-        : { alias: current.alias, kind, period: current.kind === 'const' ? 14 : current.period }
-    setIndicator(index, next)
-  }
-
-  const indicatorRow = (indicator: IndicatorSpec, index: number) => (
-    <div className="rule-node__row" key={index} data-testid={`indicator-${index}`}>
-      <Field label="Alias">
-        <input
-          type="text"
-          aria-label={`Indicador ${index + 1} alias`}
-          value={indicator.alias}
-          onChange={(event) => setIndicator(index, { ...indicator, alias: event.target.value })}
-        />
-      </Field>
-      <Field label="Tipo">
-        <select
-          aria-label={`Indicador ${index + 1} tipo`}
-          value={indicator.kind}
-          onChange={(event) =>
-            changeIndicatorKind(index, event.target.value as IndicatorSpec['kind'])
-          }
-        >
-          <option value="sma">SMA</option>
-          <option value="ema">EMA</option>
-          <option value="rsi">RSI</option>
-          <option value="lowestLow">Mínimo (lowest low)</option>
-          <option value="const">Constante</option>
-        </select>
-      </Field>
-      {indicator.kind === 'const' ? (
-        <Field label="Valor">
-          <input
-            type="number"
-            step="any"
-            aria-label={`Indicador ${index + 1} valor`}
-            value={indicator.value}
-            onChange={(event) =>
-              setIndicator(index, { ...indicator, value: Number(event.target.value) })
-            }
-          />
-        </Field>
-      ) : (
-        <Field label="Periodo">
-          <input
-            type="number"
-            min={1}
-            step={1}
-            aria-label={`Indicador ${index + 1} periodo`}
-            value={indicator.period}
-            onChange={(event) =>
-              setIndicator(index, { ...indicator, period: Number(event.target.value) })
-            }
-          />
-        </Field>
-      )}
-      <Button
-        variant="ghost"
-        aria-label={`Quitar indicador ${index + 1}`}
-        onClick={() => removeIndicator(index)}
-      >
-        ✕
-      </Button>
-    </div>
-  )
-
   const indicatorGroup = (
     groupClass: SeriesClass,
     heading: string,
@@ -205,7 +134,15 @@ export function StrategyEditor({
     return (
       <div data-testid={`indicators-${groupClass}`}>
         <h4 className="strategy-editor__block">{heading}</h4>
-        {rows.map(({ indicator, index }) => indicatorRow(indicator, index))}
+        {rows.map(({ indicator, index }) => (
+          <IndicatorRow
+            key={index}
+            index={index}
+            indicator={indicator}
+            onChange={(next) => setIndicator(index, next)}
+            onRemove={() => removeIndicator(index)}
+          />
+        ))}
         <Button variant="ghost" aria-label={addLabel} onClick={() => addIndicator(make())}>
           {addLabel}
         </Button>
@@ -249,47 +186,6 @@ export function StrategyEditor({
       return { ...d, [key]: { price: series('close'), execution: 'market' as const } }
     })
 
-  const levelBlock = (key: LevelKey, label: string) => {
-    const level = draft[key]
-    return (
-      <div data-testid={key}>
-        <Field check label={label}>
-          <input
-            type="checkbox"
-            checked={level !== undefined}
-            onChange={(event) => toggleLevel(key, event.target.checked)}
-          />
-        </Field>
-        {level !== undefined && (
-          <>
-            <PriceExprEditor
-              id={`${key}-price`}
-              label={`${label} precio`}
-              value={level.price}
-              options={priceOperandAliases(classes, operationAliases(key))}
-              onChange={(price) => setLevel(key, { ...level, price })}
-            />
-            <Field label={<>{label} ejecución</>}>
-              <select
-                aria-label={`${label} ejecución`}
-                value={level.execution}
-                onChange={(event) =>
-                  setLevel(key, {
-                    ...level,
-                    execution: event.target.value as 'limit' | 'market',
-                  })
-                }
-              >
-                <option value="market">A mercado</option>
-                <option value="limit">Límite</option>
-              </select>
-            </Field>
-          </>
-        )}
-      </div>
-    )
-  }
-
   /* -------------------------------- triggers -------------------------------- */
 
   const triggers = draft.triggers ?? []
@@ -317,79 +213,6 @@ export function StrategyEditor({
       else copy.triggers = rest
       return copy
     })
-
-  /** Fila de un trigger: precio, acción, ejecución, fracción y borrado. */
-  const triggerRow = (trigger: TriggerSpec, index: number) => {
-    const changeAction = (action: TriggerAction) => {
-      const needsFraction = action === 'request_add' || action === 'request_reduce'
-      setTrigger(index, {
-        ...trigger,
-        action,
-        fraction: needsFraction ? (trigger.fraction ?? 1) : undefined,
-      })
-    }
-
-    return (
-      <div className="rule-node__row" key={index} data-testid={`trigger-${index}`}>
-        <PriceExprEditor
-          id={`trigger-price-${index}`}
-          label={`Trigger ${index + 1} precio`}
-          value={trigger.price}
-          options={priceOperandAliases(classes, operationAliases('trigger'))}
-          onChange={(price) => setTrigger(index, { ...trigger, price })}
-        />
-        <Field label="Acción">
-          <select
-            aria-label={`Trigger ${index + 1} acción`}
-            value={trigger.action}
-            onChange={(event) => changeAction(event.target.value as TriggerAction)}
-          >
-            <option value="request_entry">Entrar</option>
-            <option value="request_add">Añadir posición</option>
-            <option value="request_reduce">Reducir posición</option>
-            <option value="request_exit">Salir</option>
-          </select>
-        </Field>
-        <Field label="Ejecución">
-          <select
-            aria-label={`Trigger ${index + 1} ejecución`}
-            value={trigger.execution}
-            onChange={(event) =>
-              setTrigger(index, {
-                ...trigger,
-                execution: event.target.value as 'limit' | 'market',
-              })
-            }
-          >
-            <option value="market">A mercado</option>
-            <option value="limit">Límite</option>
-          </select>
-        </Field>
-        {(trigger.action === 'request_add' || trigger.action === 'request_reduce') && (
-          <Field label="Fracción">
-            <input
-              type="number"
-              min={0}
-              max={1}
-              step={0.01}
-              aria-label={`Trigger ${index + 1} fracción`}
-              value={trigger.fraction ?? 1}
-              onChange={(event) =>
-                setTrigger(index, { ...trigger, fraction: Number(event.target.value) })
-              }
-            />
-          </Field>
-        )}
-        <Button
-          variant="ghost"
-          aria-label={`Quitar trigger ${index + 1}`}
-          onClick={() => removeTrigger(index)}
-        >
-          ✕
-        </Button>
-      </div>
-    )
-  }
 
   /* ------------------------------ salida y veto ----------------------------- */
 
@@ -510,8 +333,22 @@ export function StrategyEditor({
       />
 
       <h4 className="strategy-editor__block">Take profit / Stop loss</h4>
-      {levelBlock('takeProfit', 'Take profit')}
-      {levelBlock('stopLoss', 'Stop loss')}
+      <LevelBlock
+        levelKey="takeProfit"
+        label="Take profit"
+        level={draft.takeProfit}
+        options={priceOperandAliases(classes, operationAliases('takeProfit'))}
+        onToggle={(active) => toggleLevel('takeProfit', active)}
+        onChange={(level) => setLevel('takeProfit', level)}
+      />
+      <LevelBlock
+        levelKey="stopLoss"
+        label="Stop loss"
+        level={draft.stopLoss}
+        options={priceOperandAliases(classes, operationAliases('stopLoss'))}
+        onToggle={(active) => toggleLevel('stopLoss', active)}
+        onChange={(level) => setLevel('stopLoss', level)}
+      />
       {warning !== null && (
         <p className="panel-warning" data-testid="level-warning">
           {warning}
@@ -519,7 +356,16 @@ export function StrategyEditor({
       )}
 
       <h4 className="strategy-editor__block">Triggers</h4>
-      {triggers.map(triggerRow)}
+      {triggers.map((trigger, index) => (
+        <TriggerRow
+          key={index}
+          index={index}
+          trigger={trigger}
+          options={priceOperandAliases(classes, operationAliases('trigger'))}
+          onChange={(next) => setTrigger(index, next)}
+          onRemove={() => removeTrigger(index)}
+        />
+      ))}
       <Button variant="ghost" aria-label="Añadir trigger" onClick={addTrigger}>
         + trigger
       </Button>

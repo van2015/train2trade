@@ -58,18 +58,7 @@ export function MainArea({ data, windows, catalog, store, nav, sessions }: MainA
         active={nav.view === 'chart'}
         window={windows.chart}
         editingSpec={catalog.editingSpec}
-        profiles={data.profiles}
-        profileSettings={data.profileSettings}
-        tool={data.tool}
-        boxes={data.boxes}
-        boxStyle={data.boxStyle}
-        selectedBoxId={data.selectedBoxId}
-        selectedProfileId={data.selectedProfileId}
-        onProfilesChange={data.onProfilesChange}
-        onToolChange={data.onToolChange}
-        onBoxesChange={data.onBoxesChange}
-        onSelectedBoxChange={data.onSelectedBoxChange}
-        onSelectedProfileChange={data.onSelectedProfileChange}
+        drawings={data.drawings}
       />
 
       {nav.view === 'backtest' && (

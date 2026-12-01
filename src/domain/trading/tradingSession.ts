@@ -2,7 +2,7 @@ import { Candle } from '@/domain/candles/candle'
 import { Timeframe } from '@/domain/candles/timeframe'
 import { DomainError, invalidMessage } from '@/domain/errors'
 import { Broker } from '@/domain/execution/broker'
-import { ExecutionModelConfig } from '@/domain/execution/executionModel'
+import { ExecutionModel, ExecutionModelConfig } from '@/domain/execution/executionModel'
 import { createOrder, Order, OrderSide } from '@/domain/execution/order'
 import { Position } from '@/domain/execution/position'
 import { Portfolio } from '@/domain/portfolio/portfolio'
@@ -65,6 +65,8 @@ export class TradingSession<B extends Broker = Broker> {
   readonly clock: MarketClock
   readonly instance: StrategyInstance
   readonly broker: B
+  /** Modelo de ejecución de esta sesión: fuente única de costes (§6). */
+  readonly executionModel: ExecutionModel
   /** Config efectiva de ejecución (defaults resueltos) — §12C. */
   readonly executionConfig: Required<ExecutionModelConfig>
   /** Config efectiva de riesgo (defaults resueltos) — §12C. */
@@ -88,6 +90,7 @@ export class TradingSession<B extends Broker = Broker> {
     this.clock = stack.clock
     this.instance = stack.instance
     this.broker = stack.broker
+    this.executionModel = stack.executionModel
     this.executionConfig = stack.executionConfig
     this.riskConfig = stack.riskConfig
     this.runner = stack.runner

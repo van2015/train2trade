@@ -619,11 +619,21 @@ classDiagram
         class ExecutionModel {
             <<interface>>
             +evaluate(order: Order, candle: Candle) Fill
+            +fillMarketAt(spec: MarketFillSpec) Fill
+        }
+        class MarketFillSpec {
+            <<interface>>
+            +orderId: string
+            +side: OrderSide
+            +qty: number
+            +price: number
+            +time: number
         }
         class NextOpenExecutionModel {
             +slippageBps: number
             +feeBps: number
             +evaluate(order: Order, candle: Candle) Fill
+            +fillMarketAt(spec: MarketFillSpec) Fill
         }
         class Position {
             +openedAt: number
@@ -769,6 +779,7 @@ classDiagram
             +clock: MarketClock
             +instance: StrategyInstance
             +broker: Broker
+            +executionModel: ExecutionModel
             +executionConfig: object
             +riskConfig: object
             +cursor: number
@@ -797,6 +808,7 @@ classDiagram
             +timeframe: Timeframe
             +portfolio: Portfolio
             +riskManager: RiskManager
+            +executionModel: ExecutionModel
             +executionConfig: object
             +riskConfig: object
             +broker: Broker
@@ -1373,6 +1385,11 @@ sizing, transición de instancia, construcción (`createOrder`) y envío. La usa
 manuales del replay y las órdenes aceptadas por el usuario en test-forward: misma semántica de
 sizing/precio/orden en todos los caminos.
 
+**Costes únicos (refactor 2026-12-01):** el cierre opcional al final del backtest
+(`closePositionAtEnd`) rellena con `ExecutionModel.fillMarketAt`, no con una fórmula propia: el
+slippage y la fee los decide siempre el modelo (`TradingSession.executionModel`), dentro o fuera
+del ciclo de velas.
+
 ### Ciclo del replay interactivo (Fase 5, §7B)
 
 ```mermaid
@@ -1457,7 +1474,7 @@ Tipos (alias/DTO de construcción): `CandleFields`, `TimeframeCode`, `CsvDelimit
 `ConditionOp`, `SeriesClass`, `SeriesClasses`, `OperationContext`, `OperationLevels`,
 `BuiltinField`, `MarketContextData`, `StrategyDecision`, `StrategyEvent`, `StrategyTransition`,
 `Indicator`, `IndicatorValue`, `VolumeProfile`, `ProfileRow`, `VolumeProfileParams`,
-`ValueAreaBounds`, `Rule`, `OrderData`, `OrderSpec`, `FillData`, `ExecutionModel`,
+`ValueAreaBounds`, `Rule`, `OrderData`, `OrderSpec`, `FillData`, `ExecutionModel`, `MarketFillSpec`,
 `ExecutionModelConfig`, `Account`, `Broker`, `TradeData`, `RiskConfig`, `TradingSessionConfig`, `SessionRiskConfig`, `ConfigProblem`, `BrokerDecorator`,
 `SessionStack`, `SessionLogEntry`,
 `CandleStep`, `ExecutionEvent`, `DecisionOrderRequest`, `DecisionOrderSubmission`, `BacktestConfig`,

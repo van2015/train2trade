@@ -113,10 +113,10 @@ describe('useMarketData', () => {
     expect(result.current.instrument.toString()).toBe('BTC/USDT')
     expect(result.current.timeframe).toBe(Timeframe.HOUR)
     expect(result.current.settings).toEqual(DEFAULT_INDICATOR_SETTINGS)
-    expect(result.current.profileSettings).toEqual(DEFAULT_VOLUME_PROFILE_SETTINGS)
-    expect(result.current.boxes).toEqual([])
-    expect(result.current.profiles).toEqual([])
-    expect(result.current.boxStyle).toEqual(DEFAULT_BOX_STYLE)
+    expect(result.current.drawings.profileSettings).toEqual(DEFAULT_VOLUME_PROFILE_SETTINGS)
+    expect(result.current.drawings.boxes).toEqual([])
+    expect(result.current.drawings.profiles).toEqual([])
+    expect(result.current.drawings.boxStyle).toEqual(DEFAULT_BOX_STYLE)
   })
 
   it('con estado persistido restaura par, indicadores, cajas, perfiles y estilos', () => {
@@ -129,10 +129,10 @@ describe('useMarketData', () => {
     expect(result.current.instrument.toString()).toBe('ETH/USDT')
     expect(result.current.timeframe).toBe(Timeframe.from('15m'))
     expect(result.current.settings).toEqual(INITIAL.indicators)
-    expect(result.current.profileSettings).toEqual(INITIAL.profileSettings)
-    expect(result.current.boxStyle).toEqual(INITIAL.boxStyle)
-    expect(result.current.boxes).toEqual(INITIAL.boxes)
-    expect(result.current.profiles).toEqual(INITIAL.profiles)
+    expect(result.current.drawings.profileSettings).toEqual(INITIAL.profileSettings)
+    expect(result.current.drawings.boxStyle).toEqual(INITIAL.boxStyle)
+    expect(result.current.drawings.boxes).toEqual(INITIAL.boxes)
+    expect(result.current.drawings.profiles).toEqual(INITIAL.profiles)
   })
 
   it('las herramientas de dibujo no se restauran: son estado de sesión', () => {
@@ -142,16 +142,16 @@ describe('useMarketData', () => {
       useMarketData({ repository, provider: NO_PROVIDER, initial: INITIAL }),
     )
 
-    expect(result.current.tool).toBeNull()
-    expect(result.current.selectedBoxId).toBeNull()
+    expect(result.current.drawings.tool).toBeNull()
+    expect(result.current.drawings.selectedBoxId).toBeNull()
 
     // Armar desde la toolbar y deseleccionar: una sola herramienta a la vez (D6).
-    act(() => result.current.onToolChange('profile'))
-    expect(result.current.tool).toBe('profile')
-    expect(result.current.selectedBoxId).toBeNull()
+    act(() => result.current.drawings.onToolChange('profile'))
+    expect(result.current.drawings.tool).toBe('profile')
+    expect(result.current.drawings.selectedBoxId).toBeNull()
 
-    act(() => result.current.onToolChange(null))
-    expect(result.current.tool).toBeNull()
+    act(() => result.current.drawings.onToolChange(null))
+    expect(result.current.drawings.tool).toBeNull()
   })
 
   it('adelanta las secuencias de ids para que no colisionen con las nuevas', () => {
@@ -167,23 +167,23 @@ describe('useMarketData', () => {
     const repository = new CandleRepository(new MemoryStorage())
     const { result } = renderHook(() => useMarketData({ repository, provider: NO_PROVIDER }))
 
-    act(() => result.current.onSelectedProfileChange('vp1'))
-    expect(result.current.selectedProfileId).toBe('vp1')
-    expect(result.current.selectedBoxId).toBeNull()
+    act(() => result.current.drawings.onSelectedProfileChange('vp1'))
+    expect(result.current.drawings.selectedProfileId).toBe('vp1')
+    expect(result.current.drawings.selectedBoxId).toBeNull()
 
-    act(() => result.current.onSelectedBoxChange('box1'))
-    expect(result.current.selectedBoxId).toBe('box1')
-    expect(result.current.selectedProfileId).toBeNull()
+    act(() => result.current.drawings.onSelectedBoxChange('box1'))
+    expect(result.current.drawings.selectedBoxId).toBe('box1')
+    expect(result.current.drawings.selectedProfileId).toBeNull()
   })
 
   it('al borrar el perfil seleccionado queda deseleccionado', () => {
     const repository = new CandleRepository(new MemoryStorage())
     const { result } = renderHook(() => useMarketData({ repository, provider: NO_PROVIDER }))
 
-    act(() => result.current.onSelectedProfileChange('vp1'))
-    act(() => result.current.onProfilesChange([{ id: 'vp2', from: 1, to: 2 }]))
+    act(() => result.current.drawings.onSelectedProfileChange('vp1'))
+    act(() => result.current.drawings.onProfilesChange([{ id: 'vp2', from: 1, to: 2 }]))
 
-    expect(result.current.selectedProfileId).toBeNull()
+    expect(result.current.drawings.selectedProfileId).toBeNull()
   })
 
   it('un initial sin campos cae en defaults en lugar de romper', () => {
@@ -195,8 +195,8 @@ describe('useMarketData', () => {
     )
 
     expect(result.current.settings).toEqual(DEFAULT_INDICATOR_SETTINGS)
-    expect(result.current.boxes).toEqual([])
-    expect(result.current.profiles).toEqual([])
+    expect(result.current.drawings.boxes).toEqual([])
+    expect(result.current.drawings.profiles).toEqual([])
     expect(result.current.instrument.toString()).toBe('BTC/USDT')
     expect(result.current.timeframe).toBe(Timeframe.HOUR)
   })

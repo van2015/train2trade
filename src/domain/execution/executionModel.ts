@@ -2,13 +2,24 @@ import { Candle } from '@/domain/candles/candle'
 import { DomainError, invalidMessage } from '@/domain/errors'
 import { feeFor, withSlippage } from '@/domain/execution/costs'
 import { Fill } from '@/domain/execution/fill'
-import { InvalidOrderError, Order, OrderType } from '@/domain/execution/order'
+import { InvalidOrderError, Order, OrderSide, OrderType } from '@/domain/execution/order'
 
 export interface ExecutionModelConfig {
   /** Desviación del precio de mercado en puntos básicos (0.01%); >= 0. Por defecto 0. */
   slippageBps?: number
   /** Comisión sobre el valor del relleno en puntos básicos; >= 0. Por defecto 0. */
   feeBps?: number
+}
+
+/** Relleno market construido **fuera** del ciclo de velas (§6). */
+export interface MarketFillSpec {
+  orderId: string
+  side: OrderSide
+  qty: number
+  /** Precio de referencia **antes** del slippage (p. ej. el cierre de la última vela). */
+  price: number
+  /** Tiempo de simulación del relleno. */
+  time: number
 }
 
 export class InvalidExecutionModelError extends DomainError {
@@ -25,6 +36,13 @@ export class InvalidExecutionModelError extends DomainError {
 export interface ExecutionModel {
   /** Relleno de `order` con `candle`; `null` si la vela no alcanza la orden. */
   evaluate(order: Order, candle: Candle): Fill | null
+  /**
+   * Relleno **market** al precio indicado, con el mismo sesgo y fee que el
+   * relleno normal (compra cara, venta barata): fuente única de costes también
+   * fuera del ciclo de velas — cierre opcional al final del backtest (§7A),
+   * donde no hay vela siguiente.
+   */
+  fillMarketAt(spec: MarketFillSpec): Fill
 }
 
 /**
@@ -68,25 +86,35 @@ export class NextOpenExecutionModel implements ExecutionModel {
       throw new InvalidOrderError('evaluate solo admite órdenes pendientes', order.status)
     }
 
-    const price =
-      order.type === OrderType.Market
-        ? this.marketPrice(order, candle)
-        : this.limitPrice(order, candle)
-    if (price === null) return null
+    if (order.type === OrderType.Market) {
+      return this.fillMarketAt({
+        orderId: order.id,
+        side: order.side,
+        qty: order.qty,
+        price: candle.open,
+        time: candle.time,
+      })
+    }
 
-    return new Fill({
-      orderId: order.id,
-      side: order.side,
-      price,
-      qty: order.qty,
-      fee: feeFor(price * order.qty, this.feeBps),
-      time: candle.time,
-    })
+    const price = this.limitPrice(order, candle)
+    if (price === null) return null
+    return this.fillAt(order.id, order.side, order.qty, price, candle.time)
   }
 
-  private marketPrice(order: Order, candle: Candle): number {
-    const slippage = order.side === 'buy' ? this.slippageBps : -this.slippageBps
-    return withSlippage(candle.open, slippage)
+  fillMarketAt(spec: MarketFillSpec): Fill {
+    const slippage = spec.side === OrderSide.Buy ? this.slippageBps : -this.slippageBps
+    return this.fillAt(
+      spec.orderId,
+      spec.side,
+      spec.qty,
+      withSlippage(spec.price, slippage),
+      spec.time,
+    )
+  }
+
+  /** Relleno al precio ya resuelto: la fee es la única regla que queda. */
+  private fillAt(orderId: string, side: OrderSide, qty: number, price: number, time: number): Fill {
+    return new Fill({ orderId, side, price, qty, fee: feeFor(price * qty, this.feeBps), time })
   }
 
   private limitPrice(order: Order, candle: Candle): number | null {

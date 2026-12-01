@@ -7,7 +7,11 @@ import {
   type IChartApi,
   type ISeriesApi,
 } from 'lightweight-charts'
-import { CHART_COLORS } from '@/components/utils/chartData'
+import type { TimeRange } from '@/api/marketDataProvider'
+import type { Candle } from '@/domain/candles/candle'
+import { CHART_COLORS, toChartTime } from '@/components/utils/chartData'
+import { bindViewportGate } from '@/components/utils/viewportGate'
+import { createGapScale, type GapScale } from '@/components/utils/chartTimeScale'
 import { BoxDrawingPrimitive } from '@/components/utils/boxPrimitive'
 import type { ChartBox } from '@/components/utils/boxDrawing'
 import { VolumeProfilePrimitive } from '@/components/utils/volumeProfilePrimitive'
@@ -81,4 +85,76 @@ export function createCandleChart(container: HTMLElement, seed: ChartSeed): Cand
   boxPrimitive.setSelected(seed.selectedBoxId)
 
   return { chart, candleSeries, volumeSeries, profilePrimitive, boxPrimitive }
+}
+
+/**
+ * Escala con hueco (D4) cableada al chart real: el puntero y los primitives
+ * comparten la misma conversión tiempo/precio ↔ px, también fuera de los datos.
+ */
+export function createChartScale(
+  chart: IChartApi,
+  candleSeries: ISeriesApi<'Candlestick'>,
+  getCandles: () => readonly Candle[],
+): GapScale {
+  return createGapScale(
+    {
+      timeToX: (time) => chart.timeScale().timeToCoordinate(toChartTime(time)),
+      xToTime: (x) => {
+        const time = chart.timeScale().coordinateToTime(x)
+        return typeof time === 'number' ? time * 1000 : null
+      },
+      priceToY: (price) => candleSeries.priceToCoordinate(price),
+      yToPrice: (y) => {
+        const price = candleSeries.coordinateToPrice(y)
+        return typeof price === 'number' ? price : null
+      },
+    },
+    getCandles,
+  )
+}
+
+/** Cómo el chart comunica su viewport a la ventana. */
+export interface ChartViewportBinding {
+  /** Rango ya mostrado por el chart: `applyViewport` no debe volver a aplicarlo. */
+  markApplied(range: TimeRange): void
+  /** Rango final (coalescido por el gate de gesto) hacia la ventana. */
+  emit(range: TimeRange): void
+}
+
+/**
+ * Viewport del chart → ventana (zoom persistente por pestaña): el rango que
+ * emite la librería pasa por el gate de gesto —un arrastre o una ráfaga de zoom
+ * entrega una sola vez— y se emite el rango **lógico**, con los mismos extremos
+ * que pintan (D4); el valor de la librería queda de respaldo (p. ej. sin velas).
+ *
+ * Devuelve el `unbind` del gate; el desmontaje se completa con `chart.remove()`.
+ */
+export function bindChartViewport(
+  container: HTMLElement,
+  chart: IChartApi,
+  scale: GapScale,
+  binding: ChartViewportBinding,
+): () => void {
+  const gate = bindViewportGate(container, binding.emit)
+
+  chart.timeScale().subscribeVisibleTimeRangeChange((visible) => {
+    if (visible === null) return
+    // lightweight-charts recorta el rango visible a [primera, última] vela: el
+    // hueco que se ve (más allá de los datos) no llega a la ventana, que así
+    // nunca pide lo que falta fuera de los extremos. El rango LÓGICO sí llega
+    // sin recortar (fraccional) y la GapScale lo traduce.
+    const logical = chart.timeScale().getVisibleLogicalRange()
+    const scaleFrom = logical === null ? null : scale.timeAtIndex(logical.from)
+    const scaleTo = logical === null ? null : scale.timeAtIndex(logical.to)
+    const from = scaleFrom ?? (typeof visible.from === 'number' ? visible.from * 1000 : null)
+    const to = scaleTo ?? (typeof visible.to === 'number' ? visible.to * 1000 : null)
+    if (from === null || to === null) return
+    // Queda marcado como «aplicado» para no reafirmarlo: re-aplicar un equivalente
+    // cerraría el hueco y recalcularía la escala (barSpacing).
+    const range = { from, to }
+    binding.markApplied(range)
+    gate.push(range)
+  })
+
+  return () => gate.unbind()
 }

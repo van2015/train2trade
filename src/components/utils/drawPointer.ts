@@ -4,7 +4,7 @@ import type { ChartPointerHandlers } from '@/components/utils/chartPointer'
 import { toChartTime } from '@/components/utils/chartData'
 import type { TimeRange } from '@/api/marketDataProvider'
 import type { GapScale } from '@/components/utils/chartTimeScale'
-import type { DrawingTool } from '@/components/utils/drawingTool'
+import type { DrawPointerProps } from '@/components/utils/drawings'
 import { boxHandleAt, resizeBox } from '@/components/utils/boxDrawing'
 import {
   boxGeometry,
@@ -12,7 +12,6 @@ import {
   nextBoxDrawing,
   nextBoxId,
   type BoxDrawingState,
-  type BoxStyle,
   type ChartBox,
 } from '@/components/utils/boxDrawing'
 import { positionLevels, resizePositionLevel } from '@/domain/drawings/positionBox'
@@ -24,25 +23,8 @@ import {
   snapToCandle,
   type DrawingState,
 } from '@/components/utils/profileDrawing'
-import type { VolumeProfileSpec } from '@/components/utils/volumeProfileData'
 import { BoxDrawingPrimitive, type BoxDraft } from '@/components/utils/boxPrimitive'
 import { VolumeProfilePrimitive } from '@/components/utils/volumeProfilePrimitive'
-
-/** Props que los handlers leen en cada evento: se refrescan en cada render. */
-export interface DrawPointerProps {
-  profiles: readonly VolumeProfileSpec[]
-  /** Herramienta armada (D6): `null` ⇒ solo seleccionar/redimensionar. */
-  tool: DrawingTool | null
-  onToolChange?: (tool: DrawingTool | null) => void
-  onProfilesChange?: (profiles: VolumeProfileSpec[]) => void
-  boxes: readonly ChartBox[]
-  boxStyle: BoxStyle
-  selectedBoxId?: string | null
-  onBoxesChange?: (boxes: ChartBox[]) => void
-  onSelectedBoxChange?: (id: string | null) => void
-  selectedProfileId?: string | null
-  onSelectedProfileChange?: (id: string | null) => void
-}
 
 interface Ref<T> {
   current: T

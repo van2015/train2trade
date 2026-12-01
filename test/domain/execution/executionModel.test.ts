@@ -183,6 +183,53 @@ describe('NextOpenExecutionModel — órdenes limit', () => {
   })
 })
 
+describe('NextOpenExecutionModel — fillMarketAt (fuera del ciclo de velas)', () => {
+  const model = new NextOpenExecutionModel({ slippageBps: 10, feeBps: 25 }) // 0.1% / 0.25%
+
+  it('venta al precio dado: slippage en contra y fee sobre el precio de relleno', () => {
+    const fill = model.fillMarketAt({
+      orderId: 'c1',
+      side: OrderSide.Sell,
+      qty: 2,
+      price: 100,
+      time,
+    })
+
+    expect(fill.price).toBeCloseTo(99.9, 10) // 100 * 0.999
+    expect(fill.fee).toBeCloseTo(99.9 * 2 * 0.0025, 10)
+    expect(fill.orderId).toBe('c1')
+    expect(fill.qty).toBe(2)
+    expect(fill.time).toBe(time)
+  })
+
+  it('compra al precio dado: slippage a favor del mercado (contra el usuario)', () => {
+    const fill = model.fillMarketAt({
+      orderId: 'c2',
+      side: OrderSide.Buy,
+      qty: 1,
+      price: 100,
+      time,
+    })
+
+    expect(fill.price).toBeCloseTo(100.1, 10) // 100 * 1.001
+  })
+
+  it('es la misma regla que usaría un relleno normal en esa referencia', () => {
+    const fill = model.fillMarketAt({
+      orderId: 'c3',
+      side: OrderSide.Sell,
+      qty: 1,
+      price: candle({ open: 100 }).open,
+      time,
+    })
+
+    expect(fill.price).toBeCloseTo(
+      model.evaluate(order({ side: OrderSide.Sell }), candle({ open: 100 }))?.price ?? 0,
+      10,
+    )
+  })
+})
+
 describe('NextOpenExecutionModel — contrato', () => {
   const model = new NextOpenExecutionModel()
 
@@ -206,7 +253,12 @@ describe('NextOpenExecutionModel — contrato', () => {
   })
 
   it('es sustituible por cualquier ExecutionModel (contrato estructural)', () => {
-    const custom: ExecutionModel = { evaluate: () => null }
+    const custom: ExecutionModel = {
+      evaluate: () => null,
+      fillMarketAt: () => {
+        throw new Error('este stub no rellena')
+      },
+    }
     expect(custom.evaluate(order(), candle())).toBeNull()
   })
 })

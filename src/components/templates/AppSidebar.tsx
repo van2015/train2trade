@@ -65,17 +65,17 @@ function DataSection({
       <IndicatorPanel
         settings={data.settings}
         onChange={data.onSettingsChange}
-        profiles={data.profiles}
-        profileSettings={data.profileSettings}
-        boxes={data.boxes}
-        boxStyle={data.boxStyle}
-        selectedBoxId={data.selectedBoxId}
-        selectedProfileId={data.selectedProfileId}
-        onProfilesChange={data.onProfilesChange}
-        onProfileSettingsChange={data.onProfileSettingsChange}
-        onBoxesChange={data.onBoxesChange}
-        onBoxStyleChange={data.onBoxStyleChange}
-        onSelectedBoxChange={data.onSelectedBoxChange}
+        profiles={data.drawings.profiles}
+        profileSettings={data.drawings.profileSettings}
+        boxes={data.drawings.boxes}
+        boxStyle={data.drawings.boxStyle}
+        selectedBoxId={data.drawings.selectedBoxId}
+        selectedProfileId={data.drawings.selectedProfileId}
+        onProfilesChange={data.drawings.onProfilesChange}
+        onProfileSettingsChange={data.drawings.onProfileSettingsChange}
+        onBoxesChange={data.drawings.onBoxesChange}
+        onBoxStyleChange={data.drawings.onBoxStyleChange}
+        onSelectedBoxChange={data.drawings.onSelectedBoxChange}
       />
     </SidebarSection>
   )
