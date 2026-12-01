@@ -85,6 +85,16 @@ export const chartEvents = {
   candleTimes: [] as number[],
 }
 
+/** Escala de precios derecha (`chart.priceScale('right')`): ancho y rango visible. */
+export const priceScaleMock = {
+  width: vi.fn(() => 70),
+  getVisibleRange: vi.fn<() => { from: number; to: number } | null>(() => null),
+  setVisibleRange: vi.fn<(range: { from: number; to: number }) => void>(),
+  setAutoScale: vi.fn<(on: boolean) => void>(),
+  applyOptions: vi.fn<(options: unknown) => void>(),
+  options: vi.fn(() => ({})),
+}
+
 export const chartMock = {
   addSeries: vi.fn<(definition: unknown, options?: unknown, paneIndex?: number) => SeriesMock>(
     () => {
@@ -106,6 +116,8 @@ export const chartMock = {
   applyOptions: vi.fn<(options: unknown) => void>(),
   timeScale: vi.fn(() => timeScaleMock),
   timeScaleMock,
+  priceScale: vi.fn(() => priceScaleMock),
+  priceScaleMock,
   subscribeCrosshairMove: vi.fn<(handler: unknown) => void>(),
   unsubscribeCrosshairMove: vi.fn(),
   subscribeClick: vi.fn<(handler: unknown) => void>(),

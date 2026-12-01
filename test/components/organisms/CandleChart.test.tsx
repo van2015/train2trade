@@ -10,7 +10,12 @@ import { createChart } from 'lightweight-charts'
 import type { ChartLine } from '@/components/utils/indicatorLines'
 import type { DrawingsState } from '@/components/utils/drawings'
 import { chartWindowStub } from '../../support/windows'
-import { chartMock, seriesMock, timeScaleMock } from '../../support/lightweightChartsMock'
+import {
+  chartMock,
+  priceScaleMock,
+  seriesMock,
+  timeScaleMock,
+} from '../../support/lightweightChartsMock'
 
 vi.mock('lightweight-charts', () => import('../../support/lightweightChartsMock'))
 
@@ -42,6 +47,7 @@ beforeEach(() => {
   seriesMock.created.length = 0
   // El eje de tiempo del mock devuelve las coordenadas en segundos (identidad).
   timeScaleMock.coordinateToTime.mockImplementation((x) => x)
+  priceScaleMock.getVisibleRange.mockReturnValue(null)
 })
 
 describe('CandleChart', () => {
@@ -982,6 +988,96 @@ describe('CandleChart', () => {
           expect.objectContaining({ entry: 200, stop: 50, target: 320, top: 320, bottom: 50 }),
         ])
       })
+    })
+  })
+
+  describe('precio actual (línea punteada)', () => {
+    it('se crea en el cierre de la última vela con su etiqueta en el eje', () => {
+      render(
+        <CandleChart
+          window={chartWindowStub({ candles: [candle(1_000, 100), candle(2_000, 120)] })}
+        />,
+      )
+
+      const [candleSeries] = seriesMock.created
+      expect(candleSeries?.createPriceLine).toHaveBeenCalledTimes(1)
+      expect(candleSeries?.createPriceLine.mock.calls[0]?.[0]).toMatchObject({
+        price: 120,
+        lineStyle: 1, // LineStyle.Dotted
+        axisLabelVisible: true,
+        color: '#26a69a', // última vela alcista (cierra por encima de la apertura)
+      })
+    })
+
+    it('sigue al último cierre y se retira cuando no hay velas', () => {
+      const { rerender } = render(
+        <CandleChart
+          window={chartWindowStub({ candles: [candle(1_000, 100), candle(2_000, 120)] })}
+        />,
+      )
+      const [candleSeries] = seriesMock.created
+      const line = candleSeries?.createPriceLine.mock.results[0]?.value
+
+      rerender(
+        <CandleChart
+          window={chartWindowStub({ candles: [candle(1_000, 100), candle(2_000, 90)] })}
+        />,
+      )
+      expect(line?.applyOptions).toHaveBeenCalledWith(
+        expect.objectContaining({ price: 90, color: '#ef5350' }), // cierra a la baja
+      )
+
+      rerender(<CandleChart window={chartWindowStub()} />)
+      expect(candleSeries?.removePriceLine).toHaveBeenCalledWith(line)
+    })
+  })
+
+  describe('zoom vertical con la rueda en el eje de precios', () => {
+    /** Rect de500 px: la banda del eje (70 px) empieza en430. */
+    function renderWithRect(): HTMLElement {
+      render(<CandleChart window={chartWindowStub({ candles: [candle(1_000)] })} />)
+      const canvas = document.querySelector('.candle-chart__canvas')
+      expect(canvas).not.toBeNull()
+      vi.spyOn(canvas as HTMLElement, 'getBoundingClientRect').mockReturnValue({
+        left: 0,
+        top: 0,
+        right: 500,
+        bottom: 300,
+        width: 500,
+        height: 300,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      })
+      priceScaleMock.getVisibleRange.mockReturnValue({ from: 0, to: 100 })
+      return canvas as HTMLElement
+    }
+
+    function wheel(container: HTMLElement, init: WheelEventInit) {
+      const event = new WheelEvent('wheel', { cancelable: true, bubbles: true, ...init })
+      container.dispatchEvent(event)
+      return event
+    }
+
+    it('la rueda sobre la banda escala precios (zoom vertical) y corta la de la librería', () => {
+      const container = renderWithRect()
+
+      const event = wheel(container, { clientX: 460, deltaY: -100 })
+
+      // Rango 0–100 anclado al centro (coordinateToPrice del mock → null).
+      expect(priceScaleMock.setVisibleRange).toHaveBeenCalledWith({ from: 5, to: 95 })
+      expect(event.defaultPrevented).toBe(true)
+      // Sin paneles (mock): el destino es el eje del panel 0 (velas).
+      expect(chartMock.priceScale).toHaveBeenCalledWith('right', 0)
+    })
+
+    it('la rueda fuera de la banda no toca la escala de precios', () => {
+      const container = renderWithRect()
+
+      const event = wheel(container, { clientX: 100, deltaY: -100 })
+
+      expect(priceScaleMock.setVisibleRange).not.toHaveBeenCalled()
+      expect(event.defaultPrevented).toBe(false)
     })
   })
 })

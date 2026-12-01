@@ -4,8 +4,13 @@
 > (arquitectura y fases) y [`refactors-no-realizados.md`](./refactors-no-realizados.md) (refactors aplazados).
 >
 > Última actualización: 2026-12-01 — `pnpm test && pnpm typecheck && pnpm format:check &&
-pnpm imports:check && pnpm docs:check` en verde (**1562 tests**, 112 archivos) y `pnpm build`
-> compila sin errores: **almacenamiento de velas en IndexedDB** (revisión 3): contrato
+pnpm imports:check && pnpm docs:check` en verde (**1583 tests**, 115 archivos) y `pnpm build`
+> compila sin errores: **zoom vertical en el eje de precios y línea punteada del precio actual**
+> (revisión 1 y 2): la rueda sobre la banda derecha se intercepta y escala el rango visible de
+> precios **del panel bajo el cursor** —10 % por muesca, anclada al precio bajo el cursor,
+> `deltaMode` normalizado como la librería— (`priceScaleWheel.ts`) en lugar del zoom horizontal; `lastPriceLine.ts` mantiene la
+> línea del último cierre (punteada, etiqueta en el eje, color según el sentido de la vela)
+> sincronizada con las velas. La **almacenamiento de velas en IndexedDB** (revisión 3): contrato
 > `CandleRepository` (async) con dos proveedores intercambiables — `StorageCandleRepository`
 > (localStorage, el histórico) e `IndexedDbCandleRepository` (IndexedDB, una entrada por vela,
 > sin la cuota de 5 MB) — elegibles en la UI con el selector «Almacenamiento» de Datos
@@ -73,6 +78,21 @@ la clave compuesta `[instrumento, timeframe, time]`: `put` incremental y rangos 
 `Local (localStorage)`. Los consumidores (`fetchMissing`, `useMarketData`) leen y guardan en
 async, y la serie expuesta **nunca mezcla proveedor ni par** (hasta que cargue la del actual se
 expone `[]`, manteniendo el invariante anti «huecos fantasma» del render mezclado).
+
+Y el **zoom vertical con la rueda en el eje de precios y la línea del precio actual**
+(2026-12-01, revisión 1 y 2): la rueda sobre la banda derecha se intercepta en fase de capture
+antes de que la librería haga su zoom horizontal y escala el **rango visible de precios del
+panel bajo el cursor** —los paneles apilan su propio eje derecho (`priceScale(id, paneIndex)`):
+panel 0 = velas, panel 1 = RSI—, con el mismo paso que el zoom temporal (10 % por muesca),
+anclada al precio bajo el cursor —con la y **relativa al panel**, que es el espacio en que
+vive `coordinateToPrice` (pasar la y del chart desplazaba el ancla del RSI y el zoom salía
+como scroll + zoom)—, `deltaMode` línea/página
+normalizado como la librería, y el autoscale apagado hasta el doble clic del eje
+(`priceScaleWheel.ts`); fuera de la banda la rueda sigue siendo de la librería. Y una
+**línea punteada** en el cierre de la última vela cargada, con etiqueta en el eje derecho y
+color al alza/baja según el sentido de la última vela (igual que la leyenda), se crea con la
+serie, se actualiza en su sitio con cada actualización de velas y se retira sin datos
+(`lastPriceLine.ts`).
 
 ## Estructura de componentes (Atomic Design, 2026-11-18)
 

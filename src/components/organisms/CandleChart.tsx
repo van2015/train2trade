@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import type { IChartApi, ISeriesApi } from 'lightweight-charts'
+import type { IChartApi, IPriceLine, ISeriesApi } from 'lightweight-charts'
 import type { TimeRange } from '@/api/marketDataProvider'
 import { equivalentRanges, type ChartWindow } from '@/components/hooks/useChartWindow'
 import { Candle } from '@/domain/candles/candle'
 import { formatChartPrice, formatChartTime, priceFormatFor } from '@/components/utils/chartFormat'
 import { toChartTime, toCandlestickData, toVolumeData } from '@/components/utils/chartData'
 import { syncLineSeries } from '@/components/utils/lineSeries'
+import { syncLastPriceLine } from '@/components/utils/lastPriceLine'
+import { bindPriceScaleWheel } from '@/components/utils/priceScaleWheel'
 import { bindChartPointer } from '@/components/utils/chartPointer'
 import {
   bindChartViewport,
@@ -98,6 +100,8 @@ export function CandleChart({ window: store, drawings }: CandleChartProps) {
   const candleSeriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null)
   const volumeSeriesRef = useRef<ISeriesApi<'Histogram'> | null>(null)
   const lineSeriesRef = useRef(new Map<string, ISeriesApi<'Line'>>())
+  /** Línea punteada del precio actual; nace con las velas y muere con el chart. */
+  const lastPriceLineRef = useRef<IPriceLine | null>(null)
   const candlesBySecondRef = useRef(new Map<number, Candle>())
   const candlesRef = useRef(candles)
   /** Rango visible: con él se calculan los extremos de un dibujo en el hueco (D5). */
@@ -279,7 +283,12 @@ export function CandleChart({ window: store, drawings }: CandleChartProps) {
       emit: (range) => store.setVisibleRange(range),
     })
 
+    // Rueda sobre el eje de precios → zoom vertical (la librería solo sabe
+    // hacer zoom horizontal con la rueda).
+    const unbindPriceWheel = bindPriceScaleWheel(container, chart, candleSeries)
+
     return () => {
+      unbindPriceWheel()
       unbindViewport()
       unbindPointer()
       chart.remove()
@@ -289,6 +298,7 @@ export function CandleChart({ window: store, drawings }: CandleChartProps) {
       profilePrimitiveRef.current = null
       boxPrimitiveRef.current = null
       lineSeriesRef.current.clear()
+      lastPriceLineRef.current = null
       candlesBySecondRef.current.clear()
     }
   }, [])
@@ -308,6 +318,7 @@ export function CandleChart({ window: store, drawings }: CandleChartProps) {
     candleSeries.applyOptions({ priceFormat: { type: 'price', ...priceFormatFor(lastClose) } })
     candleSeries.setData(toCandlestickData(candles))
     volumeSeries.setData(toVolumeData(candles))
+    lastPriceLineRef.current = syncLastPriceLine(candleSeries, lastPriceLineRef.current, candles)
     // Datos nuevos: el viewport no se toca (la librería conserva el rango lógico).
     applyViewport(win.range)
   }, [candles])
