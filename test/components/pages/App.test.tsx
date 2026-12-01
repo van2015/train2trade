@@ -786,6 +786,41 @@ describe('App', () => {
       )
     })
 
+    it('un gesto del chart hace una sola petición: nada mientras se arrastra', async () => {
+      seedCandles([100, 100, 100, 90]) // 4 velas: el rango ampliado incluye el hueco
+      const { fetchImpl } = renderApp()
+      const container = document.querySelector('.candle-chart__canvas')
+      expect(container).not.toBeNull()
+      const handler = rangeHandler()
+
+      fireEvent.pointerDown(container as Element, { clientX: 10, clientY: 100 })
+      act(() =>
+        handler({
+          from: 1_700_000_000_000 / 1000,
+          to: (1_700_000_000_000 + 5 * 3_600_000) / 1000,
+        }),
+      )
+      act(() =>
+        handler({
+          from: 1_700_000_000_000 / 1000,
+          to: (1_700_000_000_000 + 8 * 3_600_000) / 1000,
+        }),
+      )
+      expect(fetchImpl).not.toHaveBeenCalled()
+
+      fireEvent.pointerUp(window, { clientX: 60, clientY: 100 })
+
+      // Una sola pasada al soltar, con el último rango del gesto.
+      await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1))
+      const url = new URL(String(fetchImpl.mock.calls[0]?.[0]))
+      expect(url.searchParams.get('startTime')).toBe(String(1_700_000_000_000 + 4 * 3_600_000))
+      expect(url.searchParams.get('endTime')).toBe(String(1_700_000_000_000 + 8 * 3_600_000))
+      await waitFor(() =>
+        expect(screen.getByTestId('status')).toHaveTextContent('velas cargadas de BTC/USDT'),
+      )
+      expect(fetchImpl).toHaveBeenCalledTimes(1)
+    })
+
     it('un fallo de auto-carga muestra el error y el botón Reintentar', async () => {
       seedCandles([100, 100, 100, 90])
       const getCandles = vi

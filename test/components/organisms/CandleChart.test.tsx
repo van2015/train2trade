@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { Candle } from '@/domain/candles/candle'
 import { CandleChart } from '@/components/organisms/CandleChart'
+import { ZOOM_QUIET_MS } from '@/components/utils/viewportGate'
 import { VolumeProfilePrimitive } from '@/components/utils/volumeProfilePrimitive'
 import { BoxDrawingPrimitive } from '@/components/utils/boxPrimitive'
 import { DEFAULT_BOX_STYLE, positionFromClick, type ChartBox } from '@/components/utils/boxDrawing'
@@ -331,6 +332,54 @@ describe('CandleChart', () => {
       // Sin datos visibles (null) → no hay rango que comunicar.
       act(() => handler(null))
       expect(setVisibleRange).toHaveBeenCalledTimes(1)
+    })
+
+    it('un arrastre emite un solo rango: nada hasta soltar el puntero', () => {
+      const setVisibleRange = vi.fn()
+      render(
+        <CandleChart window={chartWindowStub({ candles: [candle(1_000)], setVisibleRange })} />,
+      )
+      const container = document.querySelector('.candle-chart__canvas')
+      expect(container).not.toBeNull()
+      const handler = rangeHandler()
+
+      fireEvent.pointerDown(container as Element, { clientX: 10, clientY: 100 })
+      act(() => handler({ from: 1, to: 3 }))
+      act(() => handler({ from: 1, to: 5 }))
+      expect(setVisibleRange).not.toHaveBeenCalled()
+
+      fireEvent.pointerUp(window, { clientX: 40, clientY: 100 })
+
+      expect(setVisibleRange).toHaveBeenCalledTimes(1)
+      expect(setVisibleRange).toHaveBeenCalledWith({ from: 1_000, to: 5_000 })
+    })
+
+    it('una ráfaga de zoom coalesce en un solo rango tras el silencio', () => {
+      vi.useFakeTimers()
+      try {
+        const setVisibleRange = vi.fn()
+        render(
+          <CandleChart window={chartWindowStub({ candles: [candle(1_000)], setVisibleRange })} />,
+        )
+        const container = document.querySelector('.candle-chart__canvas')
+        expect(container).not.toBeNull()
+        const handler = rangeHandler()
+
+        fireEvent.wheel(container as Element, { deltaY: -100 })
+        act(() => handler({ from: 1, to: 3 }))
+        fireEvent.wheel(container as Element, { deltaY: -100 })
+        act(() => handler({ from: 1, to: 5 }))
+        expect(setVisibleRange).not.toHaveBeenCalled()
+
+        act(() => {
+          vi.advanceTimersByTime(ZOOM_QUIET_MS)
+        })
+
+        expect(setVisibleRange).toHaveBeenCalledTimes(1)
+        expect(setVisibleRange).toHaveBeenCalledWith({ from: 1_000, to: 5_000 })
+      } finally {
+        vi.useRealTimers()
+      }
     })
   })
 

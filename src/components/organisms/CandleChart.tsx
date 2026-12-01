@@ -13,6 +13,7 @@ import {
 } from '@/components/utils/chartData'
 import { syncLineSeries } from '@/components/utils/lineSeries'
 import { bindChartPointer } from '@/components/utils/chartPointer'
+import { bindViewportGate } from '@/components/utils/viewportGate'
 import { createCandleChart } from '@/components/utils/chartSetup'
 import { createDrawPointerHandlers, type DrawPointerProps } from '@/components/utils/drawPointer'
 import { createGapScale } from '@/components/utils/chartTimeScale'
@@ -310,7 +311,10 @@ export function CandleChart({
       }),
     )
 
-    // El viewport del chart escribe la ventana (zoom persistente por pestaña).
+    // El viewport del chart escribe la ventana (zoom persistente por pestaña),
+    // gateado por gesto: un arrastre o un zoom emiten un rango por frame y la
+    // ventana solo necesita el último de cada gesto (una petición por gesto).
+    const gate = bindViewportGate(container, (range) => store.setVisibleRange(range))
     chart.timeScale().subscribeVisibleTimeRangeChange((visible) => {
       if (visible === null) return
       // lightweight-charts recorta el rango visible a [primera, última] vela:
@@ -328,10 +332,11 @@ export function CandleChart({
       // El rango emitido queda marcado como «aplicado» para no reafirmarlo:
       // re-aplicar un equivalente cerraría el hueco y recalcularía la escala.
       viewportRef.current = { from, to }
-      store.setVisibleRange({ from, to })
+      gate.push({ from, to })
     })
 
     return () => {
+      gate.unbind()
       unbindPointer()
       chart.remove()
       chartRef.current = null
