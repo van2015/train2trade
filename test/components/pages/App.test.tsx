@@ -834,7 +834,8 @@ describe('App', () => {
 
       await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1))
       const url = new URL(String(fetchImpl.mock.calls[0]?.[0]))
-      expect(url.searchParams.get('startTime')).toBe(String(1_700_000_000_000 + 4 * 3_600_000))
+      // Arranca en la vela límite (índice3): re-pide por si llegó incompleta.
+      expect(url.searchParams.get('startTime')).toBe(String(1_700_000_000_000 + 3 * 3_600_000))
       expect(url.searchParams.get('endTime')).toBe(String(1_700_000_000_000 + 8 * 3_600_000))
       await waitFor(() =>
         expect(screen.getByTestId('status')).toHaveTextContent('velas cargadas de BTC/USDT'),
@@ -868,7 +869,8 @@ describe('App', () => {
       // Una sola pasada al soltar, con el último rango del gesto.
       await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1))
       const url = new URL(String(fetchImpl.mock.calls[0]?.[0]))
-      expect(url.searchParams.get('startTime')).toBe(String(1_700_000_000_000 + 4 * 3_600_000))
+      // Arranca en la vela límite (índice3): re-pide por si llegó incompleta.
+      expect(url.searchParams.get('startTime')).toBe(String(1_700_000_000_000 + 3 * 3_600_000))
       expect(url.searchParams.get('endTime')).toBe(String(1_700_000_000_000 + 8 * 3_600_000))
       await waitFor(() =>
         expect(screen.getByTestId('status')).toHaveTextContent('velas cargadas de BTC/USDT'),

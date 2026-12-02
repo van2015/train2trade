@@ -50,7 +50,9 @@ describe('planWindowRequests', () => {
 
     expect(plan).toEqual([
       { from: T0, to: T0 + 3 * HOUR },
-      { from: T0 + 7 * HOUR, to: T0 + 9 * HOUR },
+      // El hueco derecho arranca en la vela límite (6): pudo descargarse
+      // incompleta y se re-pide para refrescarla.
+      { from: T0 + 6 * HOUR, to: T0 + 9 * HOUR },
     ])
   })
 
@@ -130,10 +132,11 @@ describe('planWindowRequests', () => {
 
     const plan = planWindowRequests({ from, to }, available, Timeframe.HOUR)
 
-    // La única vela de rejilla de cada hueco, en su sitio exacto.
+    // La única vela de rejilla de cada hueco, en su sitio exacto; el derecho
+    // incluye además la vela límite (pudo descargarse incompleta).
     expect(plan).toEqual([
       { from: T0 + grid - HOUR, to: T0 + grid - HOUR + 1 },
-      { from: T0 + grid + 3 * HOUR, to: T0 + grid + 3 * HOUR + 1 },
+      { from: T0 + grid + 2 * HOUR, to: T0 + grid + 3 * HOUR },
     ])
   })
 

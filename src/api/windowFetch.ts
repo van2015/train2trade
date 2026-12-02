@@ -133,7 +133,13 @@ function uncoveredSpans(wanted: Span, available: readonly Candle[], timeframe: T
   if (previous !== undefined) {
     const from = previous.time + step
     const to = alignDown(wanted.to, step, offset)
-    if (from <= to) gaps.push({ from, to })
+    if (from <= to) {
+      // La vela anterior al hueco pudo descargarse como barra en curso (cierre
+      // provisional): se re-pide incluyéndola —el upsert la refresca— en lugar
+      // de empezar en la siguiente. Solo si hay hueco real: una serie cubierta
+      // no genera peticiones (el fit no vuelve a pedir nada).
+      gaps.push({ from: previous.time, to })
+    }
   }
 
   return gaps

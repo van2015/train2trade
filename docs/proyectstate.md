@@ -3,9 +3,12 @@
 > Resumen de implementado y lo pendiente. Fuente de verdad de requisitos: [`architecture.md`](./architecture.md)
 > (arquitectura y fases) y [`refactors-no-realizados.md`](./refactors-no-realizados.md) (refactors aplazados).
 >
-> Última actualización: 2026-12-01 — `pnpm test && pnpm typecheck && pnpm format:check &&
-pnpm imports:check && pnpm docs:check` en verde (**1599 tests**, 116 archivos) y `pnpm build`
-> compila sin errores: **solo la ventana activa hace autofill** (useChartWindow): en el
+> Última actualización: 2026-12-02 — `pnpm test && pnpm typecheck && pnpm format:check &&
+pnpm imports:check && pnpm docs:check` en verde (**1600 tests**, 116 archivos) y `pnpm build`
+> compila sin errores: **refresco de la vela límite** (windowFetch): cuando hay hueco real, la
+> petición arranca en la última vela conocida en vez de la siguiente — se re-pide por si se
+> descargó como barra en curso (cierre provisional) y el upsert la completa; sin hueco no pide
+> nada (el fit sigue en0 llamadas). **Solo la ventana activa hace autofill** (useChartWindow): en el
 > arranque únicamente la ventana de la vista activa rellena su rango persistido — las ocultas
 > (replay/test-forward) piden al abrir su pestaña (`sync` con `active`), eliminando las llamadas
 > duplicadas al provider (medidas y fijadas en `providerCalls.test.tsx`); el número de llamadas

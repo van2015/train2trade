@@ -48,8 +48,9 @@ describe('fetchMissing + IndexedDbCandleRepository', () => {
     await fetchMissing(deps, { from: T0, to: T0 + 4 * HOUR })
     const outcome = await fetchMissing(deps, { from: T0, to: T0 + 9 * HOUR })
 
-    expect(outcome.planned).toBe(1) // solo el hueco 5..9
-    expect(outcome.loaded).toBe(5)
+    expect(outcome.planned).toBe(1)
+    // La vela límite (4, posiblemente incompleta) + las nuevas5..9.
+    expect(outcome.loaded).toBe(6)
     expect(await new IndexedDbCandleRepository(factory).count(BTC, TF)).toBe(10)
   })
 })

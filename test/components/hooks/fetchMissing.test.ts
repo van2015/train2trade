@@ -2,10 +2,12 @@ import { describe, expect, it, vi } from 'vitest'
 import type { MarketDataProvider, TimeRange } from '@/api/marketDataProvider'
 import { MAX_CANDLES } from '@/api/candleRequest'
 import { type FetchDeps, describeFetchError, fetchMissing } from '@/components/hooks/fetchMissing'
-import type { Candle } from '@/domain/candles/candle'
+import { Candle } from '@/domain/candles/candle'
 import { Timeframe } from '@/domain/candles/timeframe'
 import { Instrument } from '@/domain/instruments/instrument'
+import { StorageCandleRepository } from '@/storage/storageCandleRepository'
 import { candle } from '../../support/candles'
+import { MemoryStorage } from '../../support/memoryStorage'
 
 const BTC = Instrument.of('BTC', 'USDT')
 const TF = Timeframe.HOUR
@@ -158,6 +160,31 @@ describe('fetchMissing', () => {
       from: T0 + 5 * HOUR,
       to: T0 + 6 * HOUR,
     })
+  })
+
+  it('la última vela descargada como barra en curso se refresca al traer datos nuevos', async () => {
+    // La vela4 se descargó mientras se formaba: cierre provisional999 (así
+    // devuelve Binance la kline en curso y no se filtra).
+    const repository = new StorageCandleRepository(new MemoryStorage())
+    const incomplete = Candle.from({ ...at(4).toJSON(), close: 999 })
+    await repository.save(BTC, TF, [at(0), at(1), at(2), at(3), incomplete])
+    const provider = fakeProvider() // devolvería la vela4 ya cerrada (cierre100)
+
+    // Pan/rango con datos nuevos (vela5): la vela4 está cerrada ahora.
+    const outcome = await fetchMissing(depsOf(repository, provider), {
+      from: T0,
+      to: T0 + 5 * HOUR,
+    })
+
+    // La petición arranca en la vela límite (no en la siguiente): refresco + nueva.
+    expect(outcome.loaded).toBe(2)
+    expect(provider.getCandles).toHaveBeenCalledWith(BTC, TF, {
+      from: T0 + 4 * HOUR,
+      to: T0 + 5 * HOUR,
+    })
+    const stored = await repository.find(BTC, TF)
+    // Con el hueco calculado «vela4+1 → …» la vela4 quedaba para siempre en999.
+    expect(stored[4]?.close).toBe(100)
   })
 
   it('dos pasadas concurrentes del mismo rango piden cada página una sola vez', async () => {
