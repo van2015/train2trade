@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_CANDLES } from '@/api/candleRequest'
 import {
   MAX_WINDOW_CANDLES,
   MAX_WINDOW_REQUESTS,
@@ -11,6 +10,7 @@ import { candle } from '../support/candles'
 
 const T0 = 1_700_002_800_000 // hora epoch alineada (472223 × 3 600 000), como las de Binance
 const HOUR = Timeframe.HOUR.ms
+const PAGE_SIZE = 1000 // tope de página que declara el proveedor falso de los tests
 
 /** Vela horaria en el índice `index` de la serie base. */
 function at(index: number) {
@@ -26,19 +26,29 @@ describe('planWindowRequests', () => {
   it('devuelve [] cuando el rango ya está cubierto', () => {
     const available = [0, 1, 2, 3, 4].map(at)
 
-    const plan = planWindowRequests({ from: T0, to: T0 + 4 * HOUR }, available, Timeframe.HOUR)
+    const plan = planWindowRequests(
+      { from: T0, to: T0 + 4 * HOUR },
+      available,
+      Timeframe.HOUR,
+      PAGE_SIZE,
+    )
 
     expect(plan).toEqual([])
   })
 
   it('devuelve [] cuando no hay rango decidido', () => {
-    expect(planWindowRequests({}, [at(0)], Timeframe.HOUR)).toEqual([])
+    expect(planWindowRequests({}, [at(0)], Timeframe.HOUR, PAGE_SIZE)).toEqual([])
   })
 
   it('devuelve solo el hueco que falta, sin tocar lo disponible', () => {
     const available = [0, 1, 2, 3, 4, 7, 8, 9].map(at)
 
-    const plan = planWindowRequests({ from: T0, to: T0 + 9 * HOUR }, available, Timeframe.HOUR)
+    const plan = planWindowRequests(
+      { from: T0, to: T0 + 9 * HOUR },
+      available,
+      Timeframe.HOUR,
+      PAGE_SIZE,
+    )
 
     expect(plan).toEqual([{ from: T0 + 5 * HOUR, to: T0 + 6 * HOUR }])
   })
@@ -46,7 +56,12 @@ describe('planWindowRequests', () => {
   it('planifica los huecos de los extremos por delante y por detrás', () => {
     const available = [4, 5, 6].map(at)
 
-    const plan = planWindowRequests({ from: T0, to: T0 + 9 * HOUR }, available, Timeframe.HOUR)
+    const plan = planWindowRequests(
+      { from: T0, to: T0 + 9 * HOUR },
+      available,
+      Timeframe.HOUR,
+      PAGE_SIZE,
+    )
 
     expect(plan).toEqual([
       { from: T0, to: T0 + 3 * HOUR },
@@ -57,7 +72,7 @@ describe('planWindowRequests', () => {
   })
 
   it('sin velas disponibles pide el rango entero', () => {
-    const plan = planWindowRequests({ from: T0, to: T0 + 9 * HOUR }, [], Timeframe.HOUR)
+    const plan = planWindowRequests({ from: T0, to: T0 + 9 * HOUR }, [], Timeframe.HOUR, PAGE_SIZE)
 
     expect(plan).toEqual([{ from: T0, to: T0 + 9 * HOUR }])
   })
@@ -65,7 +80,12 @@ describe('planWindowRequests', () => {
   it('un hueco de una sola vela produce un rango admisible (from < to)', () => {
     const available = [0, 2].map(at)
 
-    const plan = planWindowRequests({ from: T0, to: T0 + 2 * HOUR }, available, Timeframe.HOUR)
+    const plan = planWindowRequests(
+      { from: T0, to: T0 + 2 * HOUR },
+      available,
+      Timeframe.HOUR,
+      PAGE_SIZE,
+    )
 
     // candleLimitForRange exige from < to: la vela única viaja con un ms de margen.
     expect(plan).toEqual([{ from: T0 + HOUR, to: T0 + HOUR + 1 }])
@@ -73,32 +93,44 @@ describe('planWindowRequests', () => {
 
   // Contrato del plan `window-pagination-plan.md` (D2/D3): un rango CERRADO se
   // planifica ENTERO — antes se recortaba al techo de 5000 (cambio deliberado).
-  it('planifica el rango cerrado entero, troceado en páginas de ≤ MAX_CANDLES', () => {
+  it('planifica el rango cerrado entero, troceado en páginas de ≤ pageSize', () => {
     const lastWanted = T0 + 11_999 * HOUR // 12000 velas: más que el ancho de ventana
 
-    const plan = planWindowRequests({ from: T0, to: lastWanted }, [], Timeframe.HOUR)
+    const plan = planWindowRequests({ from: T0, to: lastWanted }, [], Timeframe.HOUR, PAGE_SIZE)
 
     expect(plan).toHaveLength(12) // 12000 velas → 12 páginas, ninguna abandonada
-    expect(plan.every((range) => count(range) <= MAX_CANDLES)).toBe(true)
+    expect(plan.every((range) => count(range) <= PAGE_SIZE)).toBe(true)
     expect(plan.at(-1)).toEqual({ from: T0 + 11_000 * HOUR, to: lastWanted })
+  })
+
+  it('trocea al tamaño de página que declara el proveedor', () => {
+    const plan = planWindowRequests({ from: T0, to: T0 + 699 * HOUR }, [], Timeframe.HOUR, 300)
+
+    expect(plan).toHaveLength(3) // 700 velas → 300 + 300 + 100
+    expect(plan.every((range) => count(range) <= 300)).toBe(true)
   })
 
   it('un hueco enorme se cubre entero, sin recortarse al ancho de ventana', () => {
     const available = [at(20_000)] // 20000 velas de hueco delante de la última
 
-    const plan = planWindowRequests({ from: T0, to: T0 + 20_000 * HOUR }, available, Timeframe.HOUR)
+    const plan = planWindowRequests(
+      { from: T0, to: T0 + 20_000 * HOUR },
+      available,
+      Timeframe.HOUR,
+      PAGE_SIZE,
+    )
 
     // El hueco llega hasta la vela disponible − 1 paso (esa ya existe): 20000
     // velas de hueco → 20 páginas enteras, sin recorte al ancho de ventana.
     expect(plan).toHaveLength(20)
     expect(plan.at(-1)?.to).toBe(T0 + 19_999 * HOUR)
-    expect(plan.every((range) => count(range) <= MAX_CANDLES)).toBe(true)
+    expect(plan.every((range) => count(range) <= PAGE_SIZE)).toBe(true)
   })
 
   it('un rango abierto por el final se ancla al techo desde su inicio', () => {
-    const plan = planWindowRequests({ from: T0 }, [], Timeframe.HOUR)
+    const plan = planWindowRequests({ from: T0 }, [], Timeframe.HOUR, PAGE_SIZE)
 
-    expect(plan).toHaveLength(MAX_WINDOW_CANDLES / MAX_CANDLES)
+    expect(plan).toHaveLength(MAX_WINDOW_CANDLES / PAGE_SIZE)
     expect(plan.at(-1)?.to).toBe(T0 + (MAX_WINDOW_CANDLES - 1) * HOUR)
   })
 
@@ -108,7 +140,7 @@ describe('planWindowRequests', () => {
     const from = T0 + 1_234_567 // desalineado respecto de la hora
     const to = from + 2_500 * HOUR
 
-    const plan = planWindowRequests({ from, to }, [], Timeframe.HOUR)
+    const plan = planWindowRequests({ from, to }, [], Timeframe.HOUR, PAGE_SIZE)
 
     expect(plan).toHaveLength(3) // 2500 velas de rejilla → 3 páginas
     expect(plan[0]?.from).toBe(T0 + HOUR) // primera vela de rejilla ≥ from
@@ -130,7 +162,7 @@ describe('planWindowRequests', () => {
     const from = T0 + grid - 4_000_000 // hueco izquierdo desalineado
     const to = T0 + grid + 3 * HOUR + 1_500_000 // hueco derecho desalineado
 
-    const plan = planWindowRequests({ from, to }, available, Timeframe.HOUR)
+    const plan = planWindowRequests({ from, to }, available, Timeframe.HOUR, PAGE_SIZE)
 
     // La única vela de rejilla de cada hueco, en su sitio exacto; el derecho
     // incluye además la vela límite (pudo descargarse incompleta).
@@ -141,9 +173,9 @@ describe('planWindowRequests', () => {
   })
 
   it('rango invertido → RangeError', () => {
-    expect(() => planWindowRequests({ from: T0 + HOUR, to: T0 }, [], Timeframe.HOUR)).toThrow(
-      RangeError,
-    )
+    expect(() =>
+      planWindowRequests({ from: T0 + HOUR, to: T0 }, [], Timeframe.HOUR, PAGE_SIZE),
+    ).toThrow(RangeError)
   })
 
   // D9 (window-pagination-plan.md): más huecos que MAX_WINDOW_REQUESTS → se
@@ -155,13 +187,18 @@ describe('planWindowRequests', () => {
     const minute = (range: { from?: number; to?: number }) =>
       Math.floor(((range.to ?? 0) - (range.from ?? 0)) / Timeframe.MINUTE.ms) + 1
 
-    const plan = planWindowRequests({ from: T0, to: T0 + 49 * HOUR }, available, Timeframe.MINUTE)
+    const plan = planWindowRequests(
+      { from: T0, to: T0 + 49 * HOUR },
+      available,
+      Timeframe.MINUTE,
+      PAGE_SIZE,
+    )
 
     expect(plan.length).toBeLessThan(MAX_WINDOW_REQUESTS) // fusionado, no cortado
     // Cubre los dos extremos: el plan antiguo (`break`) abandona el hueco 21+.
     expect(plan[0]?.from).toBe(T0 + Timeframe.MINUTE.ms) // tras la 1ª vela disponible
     expect(plan.at(-1)?.to).toBe(T0 + 49 * HOUR - Timeframe.MINUTE.ms) // hasta el último hueco
-    expect(plan.every((range) => minute(range) <= MAX_CANDLES)).toBe(true)
+    expect(plan.every((range) => minute(range) <= PAGE_SIZE)).toBe(true)
   })
 })
 

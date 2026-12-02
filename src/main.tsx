@@ -1,6 +1,6 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BinanceProvider } from '@/api/binanceProvider'
+import { BinanceProvider } from '@/api/binance/binanceProvider'
 import type { CandleRepository, CandleStoreId } from '@/storage/candleRepository'
 import { IndexedDbCandleRepository } from '@/storage/indexedDbCandleRepository'
 import { StorageCandleRepository } from '@/storage/storageCandleRepository'

@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from '@/components/pages/App'
-import { BinanceProvider, type FetchLike } from '@/api/binanceProvider'
+import { BinanceProvider } from '@/api/binance/binanceProvider'
+import type { FetchLike } from '@/api/http'
 import type { MarketDataProvider } from '@/api/marketDataProvider'
 import { Candle } from '@/domain/candles/candle'
 import { Timeframe } from '@/domain/candles/timeframe'
@@ -489,7 +490,7 @@ describe('App', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Descargar velas' }))
 
-    // D5 (revisado): sin fechas → las últimas MAX_CANDLES velas, una sola
+    // D5 (revisado): sin fechas → las últimas `pageSize` velas, una sola
     // página. El fake devuelve siempre la misma kline y el repositorio la
     // deduplica: 1 velas descargadas, 1 vela guardada.
     await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1))
@@ -520,6 +521,7 @@ describe('App', () => {
 
   it('muestra el error del exchange sin romper la pantalla', async () => {
     const failing: MarketDataProvider = {
+      pageSize: 1000,
       getCandles: vi.fn(async () => {
         throw new Error('El exchange respondió 400: Invalid symbol.')
       }),
@@ -884,7 +886,7 @@ describe('App', () => {
         .fn<MarketDataProvider['getCandles']>()
         .mockRejectedValueOnce(new Error('boom'))
         .mockResolvedValueOnce([])
-      renderApp({ getCandles })
+      renderApp({ pageSize: 1000, getCandles })
 
       act(() =>
         rangeHandler()({

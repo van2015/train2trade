@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
-import { BinanceProvider, type FetchLike } from '@/api/binanceProvider'
-import { MAX_CANDLES } from '@/api/candleRequest'
+import { BinanceProvider } from '@/api/binance/binanceProvider'
+import type { FetchLike } from '@/api/http'
 import { MarketDataError } from '@/api/marketDataProvider'
 import { Timeframe } from '@/domain/candles/timeframe'
 import { Instrument } from '@/domain/instruments/instrument'
-import { jsonResponse, kline } from '../support/api'
+import { jsonResponse, kline } from '../../support/api'
 
 const BTC_USDT = Instrument.of('BTC', 'USDT')
 
@@ -19,6 +19,10 @@ function urlOf(fetchImpl: FetchLike): string {
 }
 
 describe('BinanceProvider', () => {
+  it('declara el tope de `/api/v3/klines` como tamaño de página', () => {
+    expect(new BinanceProvider().pageSize).toBe(1000)
+  })
+
   it('sin rango pide las velas más recientes con el límite máximo', async () => {
     const fetchImpl = vi.fn(async () => jsonResponse([kline(1_000_000)]))
     const provider = providerWith(fetchImpl)
@@ -30,7 +34,7 @@ describe('BinanceProvider', () => {
     expect(url.pathname).toBe('/api/v3/klines')
     expect(url.searchParams.get('symbol')).toBe('BTCUSDT')
     expect(url.searchParams.get('interval')).toBe('1h')
-    expect(url.searchParams.get('limit')).toBe(String(MAX_CANDLES))
+    expect(url.searchParams.get('limit')).toBe(String(provider.pageSize))
     expect(url.searchParams.has('startTime')).toBe(false)
     expect(url.searchParams.has('endTime')).toBe(false)
     expect(candles).toHaveLength(1)
@@ -73,13 +77,13 @@ describe('BinanceProvider', () => {
 
     await provider.getCandles(BTC_USDT, Timeframe.DAY, { to: 5_000 })
     expect(new URL(urlOf(fetchImpl)).searchParams.get('endTime')).toBe('5000')
-    expect(new URL(urlOf(fetchImpl)).searchParams.get('limit')).toBe(String(MAX_CANDLES))
+    expect(new URL(urlOf(fetchImpl)).searchParams.get('limit')).toBe(String(provider.pageSize))
 
     fetchImpl.mockClear()
     await provider.getCandles(BTC_USDT, Timeframe.DAY, { from: 1_000 })
     expect(new URL(urlOf(fetchImpl)).searchParams.get('startTime')).toBe('1000')
     expect(new URL(urlOf(fetchImpl)).searchParams.get('endTime')).toBeNull()
-    expect(new URL(urlOf(fetchImpl)).searchParams.get('limit')).toBe(String(MAX_CANDLES))
+    expect(new URL(urlOf(fetchImpl)).searchParams.get('limit')).toBe(String(provider.pageSize))
   })
 
   it('rechaza un rango invertido antes de salir a la red', async () => {

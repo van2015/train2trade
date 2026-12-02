@@ -1,12 +1,13 @@
-import { MAX_CANDLES } from '@/api/candleRequest'
 import type { TimeRange } from '@/api/marketDataProvider'
 import { Candle } from '@/domain/candles/candle'
 import { Timeframe } from '@/domain/candles/timeframe'
 
 /** Ancho máximo de la ventana en velas (zoom out incluido, D2): el único tope.
  *  No es un techo de importación — el recuento de una pasada lo deciden los
- *  huecos del rango pedido (plan `window-pagination-plan.md`). */
-export const MAX_WINDOW_CANDLES = 5 * MAX_CANDLES
+ *  huecos del rango pedido (plan `window-pagination-plan.md`). Decisión de
+ *  viewport: no se deriva del `pageSize` del proveedor (ese lo aplica
+ *  `planWindowRequests` al trocear). */
+export const MAX_WINDOW_CANDLES = 5000
 
 /**
  * Umbral de fusión (D9): con más huecos que esto en una pasada se planifica el
@@ -40,8 +41,9 @@ interface Span {
 
 /**
  * Rango deseado + velas ya disponibles → trozos a pedir al proveedor, **todos**
- * los huecos y cada trozo ≤ `MAX_CANDLES` (una petición = una página), con los
- * bordes **alineados a la rejilla de los datos**: el proveedor solo sirve velas
+ * los huecos y cada trozo ≤ `pageSize` (una petición = una página; el tope lo
+ * declara el proveedor en `MarketDataProvider.pageSize`), con los bordes
+ * **alineados a la rejilla de los datos**: el proveedor solo sirve velas
  * en su rejilla y un borde desalineado perdía la vela que caía en él (costuras
  * de 1 vela entre páginas). Sin techo de recuento: el plan lo deciden los huecos
  * (plan `window-pagination-plan.md`, D1/D3).
@@ -57,12 +59,13 @@ export function planWindowRequests(
   range: TimeRange,
   available: readonly Candle[],
   timeframe: Timeframe,
+  pageSize: number,
 ): TimeRange[] {
   const wanted = resolveRange(range, timeframe)
   if (wanted === null) return []
 
   const gaps = uncoveredSpans(wanted, available, timeframe)
-  return mergeIfPathological(gaps).flatMap((gap) => splitIntoRequests(gap, timeframe))
+  return mergeIfPathological(gaps).flatMap((gap) => splitIntoRequests(gap, timeframe, pageSize))
 }
 
 /** Más huecos que el umbral (D9) → un solo tramo; si no, hueco a hueco. */
@@ -162,14 +165,14 @@ function spanCount(span: Span, timeframe: Timeframe): number {
   return Math.floor((span.to - span.from) / timeframe.ms) + 1
 }
 
-/** Trocea un tramo en peticiones de ≤ `MAX_CANDLES` velas. */
-function splitIntoRequests(span: Span, timeframe: Timeframe): TimeRange[] {
+/** Trocea un tramo en peticiones de ≤ `pageSize` velas. */
+function splitIntoRequests(span: Span, timeframe: Timeframe, pageSize: number): TimeRange[] {
   const step = timeframe.ms
   const total = spanCount(span, timeframe)
   const requests: TimeRange[] = []
 
-  for (let taken = 0; taken < total; taken += MAX_CANDLES) {
-    const candles = Math.min(MAX_CANDLES, total - taken)
+  for (let taken = 0; taken < total; taken += pageSize) {
+    const candles = Math.min(pageSize, total - taken)
     const from = span.from + taken * step
     const to = from + (candles - 1) * step
     requests.push({ from, to: to === from ? from + 1 : to })

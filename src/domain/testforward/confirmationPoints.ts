@@ -14,8 +14,8 @@ import { Candle } from '@/domain/candles/candle'
  * la instancia cerrada solo puede salir `RequestEntry`, `Invalidate` (veto)
  * o `None` — así que este módulo no la replica.
  *
- * O(n²) por reconstruir el contexto en cada prefijo; aceptable con
- * `MAX_CANDLES = 1000` (riesgo §, follow-up: cálculo incremental).
+ * O(n²) por reconstruir el contexto en cada prefijo; aceptable con series de
+ * ≤ 1000 velas (riesgo §, follow-up: cálculo incremental).
  */
 export function confirmationPoints(
   strategy: Strategy,

@@ -156,7 +156,7 @@ src/components/
 | Importación de CSV (parser puro texto → `Candle[]`)                  | `src/domain/candles/csv.ts`                                                                       | 18      |
 | Modelo de instrumentos (`BTC/USDT`, internado, `exchangeSymbol`)     | `src/domain/instruments/instrument.ts`                                                            | 21      |
 | Almacenamiento y consultas (contrato async + 2 proveedores)          | `src/storage/candleRepository.ts` + `storageCandleRepository.ts` + `indexedDbCandleRepository.ts` | 14 + 14 |
-| **Capa de API** (`MarketDataProvider`, `BinanceProvider`)            | `src/api/**`                                                                                      | 15      |
+| **Capa de API** (`MarketDataProvider`, `BinanceProvider`)            | `src/api/**` (contrato + HTTP común en `http.ts`, Binance en `binance/`)                          | 40      |
 | **Gráficos de velas + volumen + indicadores**                        | `src/components/organisms/CandleChart.tsx`                                                        | 14      |
 | **UI de la Fase 1** (App, controles, importación, panel indicadores) | `src/components/*.tsx`                                                                            | 64      |
 
@@ -374,7 +374,8 @@ mínimo de 100 velas"_:
 - **UI**: dos ranuras etiquetadas ("desde que (ancla)" / "se cumple (primera vez)"), alta con
   `+ primera desde que` desde una condición o desde un grupo.
 - Coste: O(1) si `then` es falso (lo habitual) y O(n) peor caso por evaluación ⇒ O(n²) por backtest
-  con `MAX_CANDLES = 1000` (mismo criterio aceptado que `confirmationPoints`).
+  con series de ≤ 1000 velas (tope de página del proveedor; mismo criterio aceptado que
+  `confirmationPoints`).
 - E2E: `test/domain/strategies/firstSinceE2E.test.ts` — confirmaciones `[120, 161]` sobre una serie
   sintética, entradas del runner **una vez por ancla**, anti look-ahead por prefijos y `reason`
   legible (`request_entry: firstSince(low == min100, close > ema15)`).
@@ -661,10 +662,11 @@ repositorio dice qué falta y eso determina cuántas velas se piden), **sin tope
 | Botón manual unificado — sin fechas ⇒ anclado al presente (D5), status «todo cubierto»                                   | `useMarketData.ts`                      | +4    |
 | Aceptación E2E — 2 años → 18 páginas (>1000 velas), rango ancho acotado y completo, cuota visible en el sidebar          | `App.test.tsx`                          | +3    |
 
-**Invariantes:** 1 petición = 1 página ≤ `MAX_CANDLES`; el recuento lo decide rango − repositorio
-(ninguna constante corta la cobertura); ancho de ventana ≤ `MAX_WINDOW_CANDLES` (zoom out incluido);
-anti-futuro y `to ≤ now` recortan antes de planificar; todo lo guardado antes de un fallo se ve
-(`reload` siempre); dedupe en vuelo; sin cambios en `domain/`, `storage/` ni `MarketDataProvider`.
+**Invariantes:** 1 petición = 1 página ≤ `pageSize` (el tope lo declara el proveedor); el recuento lo
+decide rango − repositorio (ninguna constante corta la cobertura); ancho de ventana ≤
+`MAX_WINDOW_CANDLES` (zoom out incluido); anti-futuro y `to ≤ now` recortan antes de planificar; todo
+lo guardado antes de un fallo se ve (`reload` siempre); dedupe en vuelo; sin cambios en `domain/` ni
+`storage/`.
 
 **Correcciones tras probar en el navegador** (2026-11-30/12-01, ver notas del plan): páginas
 alineadas a la rejilla (T1), botón sin fechas a 1 página (T2), páginas en paralelo acotadas (T3),
@@ -678,6 +680,9 @@ silencio → **una petición por gesto**. +9 tests (1530 en total).
 
 - **Capa de datos más allá de Binance**: más proveedores y detección de huecos/duplicados a nivel
   de serie (la **paginación de rangos largos** quedó resuelta el 2026-11-30, ver el plan más abajo).
+  La capa ya está preparada: el contrato declara `pageSize` por proveedor, el planificador trocea a
+  ese ancho y la lógica de Binance vive aislada en `src/api/binance/` (el HTTP común, en
+  `src/api/http.ts`).
 - **Indicadores restantes**: MACD, ATR, Bollinger, VWAP (el contrato `Indicator` ya los admite;
   `buildLines` y `IndicatorPanel` solo hay que ampliarlos).
 
@@ -692,7 +697,7 @@ silencio → **una petición por gesto**. +9 tests (1530 en total).
   `StrategyDefinition` el campo sigue siendo manual.
 - **Sesiones de test-forward sin persistir**: el log y la equity viven solo en memoria (decisión de
   alcance del plan, riesgo §); persistirlos exigiría un `SessionRecord`.
-- **`confirmationPoints` O(n²)** (contexto por prefijo); aceptable con `MAX_CANDLES = 1000`,
+- **`confirmationPoints` O(n²)** (contexto por prefijo); aceptable con series de ≤ 1000 velas,
   follow-up: cálculo incremental.
 - **Market Data completo (§2)**: detección de huecos/duplicados a nivel de serie, agregación desde
   menor granularidad (la fusión existe) e importación de más formatos.

@@ -2,13 +2,14 @@ import { Candle } from '@/domain/candles/candle'
 import { normalizeCandles } from '@/domain/candles/normalize'
 import { Timeframe } from '@/domain/candles/timeframe'
 import { Instrument } from '@/domain/instruments/instrument'
-import { MAX_CANDLES, candleLimitForRange } from '@/api/candleRequest'
+import { candleLimitForRange } from '@/api/candleRequest'
+import { getJson, type FetchLike } from '@/api/http'
 import { MarketDataError, type MarketDataProvider, type TimeRange } from '@/api/marketDataProvider'
 
 const DEFAULT_BASE_URL = 'https://api.binance.com'
 
-/** Abstracción mínima de `fetch` para poder inyectarla en tests. */
-export type FetchLike = (url: string) => Promise<Response>
+/** Tope de `/api/v3/klines`: Binance sirve como máximo 1000 velas por petición. */
+const PAGE_SIZE = 1000
 
 export interface BinanceProviderOptions {
   baseUrl?: string
@@ -20,6 +21,7 @@ export interface BinanceProviderOptions {
  * `Timeframe` coinciden con sus intervalos; fallos → `MarketDataError`.
  */
 export class BinanceProvider implements MarketDataProvider {
+  readonly pageSize = PAGE_SIZE
   private readonly baseUrl: string
   private readonly fetchImpl: FetchLike
 
@@ -33,33 +35,17 @@ export class BinanceProvider implements MarketDataProvider {
     timeframe: Timeframe,
     range?: TimeRange,
   ): Promise<readonly Candle[]> {
-    const url = this.buildUrl(instrument, timeframe, range)
-
-    let response: Response
-    try {
-      response = await this.fetchImpl(url)
-    } catch (error) {
-      throw new MarketDataError(`No se pudo contactar con el exchange (${this.baseUrl})`, error)
-    }
-
-    if (!response.ok) {
-      const detail = await this.readErrorMessage(response)
-      const suffix = detail === '' ? '' : `: ${detail}`
-      throw new MarketDataError(`El exchange respondió ${response.status}${suffix}`)
-    }
-
-    let payload: unknown
-    try {
-      payload = await response.json()
-    } catch (error) {
-      throw new MarketDataError('La respuesta del exchange no es JSON válido', error)
-    }
+    const payload = await getJson(this.buildUrl(instrument, timeframe, range), {
+      baseUrl: this.baseUrl,
+      fetch: this.fetchImpl,
+      describeErrorBody: readErrorMessage,
+    })
 
     if (!Array.isArray(payload)) {
       throw new MarketDataError('Se esperaba un array de velas', payload)
     }
 
-    const candles = normalizeCandles(payload.map((row) => this.toCandleFields(row)))
+    const candles = normalizeCandles(payload.map(toCandleFields))
     if (candles.length === 0 && payload.length > 0) {
       throw new MarketDataError('La respuesta no contiene velas válidas', payload)
     }
@@ -71,8 +57,8 @@ export class BinanceProvider implements MarketDataProvider {
     const to = range?.to
     const limit =
       from !== undefined && to !== undefined
-        ? candleLimitForRange(from, to, timeframe)
-        : MAX_CANDLES
+        ? candleLimitForRange(from, to, timeframe, this.pageSize)
+        : this.pageSize
 
     const params = new URLSearchParams({
       symbol: instrument.exchangeSymbol,
@@ -84,28 +70,23 @@ export class BinanceProvider implements MarketDataProvider {
 
     return `${this.baseUrl}/api/v3/klines?${params.toString()}`
   }
+}
 
-  /**
-   * Fila de klines → campos de vela; `null` si la forma no es la esperada
-   * (la descartará `normalizeCandles`).
-   */
-  private toCandleFields(row: unknown): unknown {
-    if (!Array.isArray(row) || row.length < 6) return null
-    const [time, open, high, low, close, volume] = row
-    return { time, open, high, low, close, volume }
-  }
+/**
+ * Fila de klines → campos de vela; `null` si la forma no es la esperada (la
+ * descartará `normalizeCandles`).
+ */
+function toCandleFields(row: unknown): unknown {
+  if (!Array.isArray(row) || row.length < 6) return null
+  const [time, open, high, low, close, volume] = row
+  return { time, open, high, low, close, volume }
+}
 
-  /** Extrae `msg` del cuerpo de error de Binance si existe (best effort). */
-  private async readErrorMessage(response: Response): Promise<string> {
-    try {
-      const body: unknown = await response.json()
-      if (body !== null && typeof body === 'object' && 'msg' in body) {
-        const message = (body as { msg: unknown }).msg
-        if (typeof message === 'string') return message
-      }
-    } catch {
-      // Cuerpo no JSON o ilegible: nos quedamos sin detalle.
-    }
-    return ''
+/** `msg` del cuerpo de error de Binance (best effort); `''` si no lo trae. */
+function readErrorMessage(body: unknown): string {
+  if (body !== null && typeof body === 'object' && 'msg' in body) {
+    const message = (body as { msg: unknown }).msg
+    if (typeof message === 'string') return message
   }
+  return ''
 }

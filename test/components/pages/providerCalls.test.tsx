@@ -21,11 +21,12 @@ vi.mock('lightweight-charts', () => import('../../support/lightweightChartsMock'
 /**
  * Conteo de llamadas al provider en el escenario «los datos cargados terminan
  * antes de ahora» (100 velas por detrás del instante actual, o más). Hueco =
- * rango pedido − lo que hay en el repositorio; cada página ≤ `MAX_CANDLES`
+ * rango pedido − lo que hay en el repositorio; cada página ≤ `pageSize`
  * (1000) y hasta `MAX_PARALLEL_PAGES` (5) en paralelo (plan
  * `window-pagination-plan.md`, D1/D3/D8).
  */
 const HOUR = Timeframe.HOUR.ms
+const PAGE_SIZE = 1000 // tope de página que declara el proveedor falso
 const ALIGNED_NOW = Math.floor(Date.now() / HOUR) * HOUR
 const BTC = Instrument.of('BTC', 'USDT')
 
@@ -104,7 +105,7 @@ async function mountApp() {
         storage: repository,
         indexeddb: new IndexedDbCandleRepository(new IDBFactory()),
       }}
-      provider={{ getCandles }}
+      provider={{ pageSize: PAGE_SIZE, getCandles }}
       experiments={experiments}
       strategies={strategies}
       uiStorage={uiStorage}
@@ -199,7 +200,7 @@ describe('llamadas al provider con datos por detrás del instante actual', () =>
     await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('descargadas'))
     await settle()
 
-    // El rango reciente (últimas MAX_CANDLES velas hasta ahora) abarca más allá
+    // El rango reciente (últimas `pageSize` velas hasta ahora) abarca más allá
     // de los datos cargados: hueco por delante (antes de la primera vela) +
     // hueco por detrás (última vela → ahora) =2 páginas =2 llamadas.
     expect(getCandles).toHaveBeenCalledTimes(2)

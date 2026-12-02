@@ -1,7 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { MarketDataProvider, TimeRange } from '@/api/marketDataProvider'
-import { MAX_CANDLES } from '@/api/candleRequest'
 import { type MarketDataSource, useMarketData } from '@/components/hooks/useMarketData'
 import type { StoredChartUi } from '@/components/utils/chartUiStorage'
 import { DEFAULT_INDICATOR_SETTINGS } from '@/components/utils/indicatorLines'
@@ -15,7 +14,8 @@ import { candle } from '../../support/candles'
 import { MemoryStorage } from '../../support/memoryStorage'
 
 const BTC = Instrument.of('BTC', 'USDT')
-const NO_PROVIDER: MarketDataProvider = { getCandles: async () => [] }
+const PAGE_SIZE = 1000 // tope de página que declara el proveedor falso
+const NO_PROVIDER: MarketDataProvider = { pageSize: PAGE_SIZE, getCandles: async () => [] }
 
 const FROM = 1_700_000_000_000
 const box = (id: string): ChartBox => ({
@@ -226,7 +226,9 @@ describe('useMarketData', () => {
       const getCandles = vi.fn<MarketDataProvider['getCandles']>(async (_i, _t, range) =>
         hourly(range),
       )
-      const { result } = renderHook(() => useMarketData({ repository, provider: { getCandles } }))
+      const { result } = renderHook(() =>
+        useMarketData({ repository, provider: { pageSize: PAGE_SIZE, getCandles } }),
+      )
 
       await act(async () => {
         await result.current.onFetch({ from: ALIGNED, to: ALIGNED + 11_999 * HOUR })
@@ -242,12 +244,14 @@ describe('useMarketData', () => {
     })
 
     // D5 (revisado con el usuario, 2026-11-30): sin fechas → las últimas
-    // MAX_CANDLES velas = una sola página; la ventana completa el resto al
-    // acercarse a ella (zoom/pan + auto-carga).
-    it('sin fechas descarga las últimas MAX_CANDLES velas que falten (D5)', async () => {
+    // `pageSize` velas (1000) = una sola página; la ventana completa el resto
+    // al acercarse a ella (zoom/pan + auto-carga).
+    it('sin fechas descarga las últimas pageSize velas que falten (D5)', async () => {
       const repository = new StorageCandleRepository(new MemoryStorage())
       const getCandles = vi.fn<MarketDataProvider['getCandles']>(async () => [])
-      const { result } = renderHook(() => useMarketData({ repository, provider: { getCandles } }))
+      const { result } = renderHook(() =>
+        useMarketData({ repository, provider: { pageSize: PAGE_SIZE, getCandles } }),
+      )
 
       await act(async () => {
         await result.current.onFetch(undefined)
@@ -255,12 +259,12 @@ describe('useMarketData', () => {
 
       expect(getCandles).toHaveBeenCalledTimes(1) // ancho de una página
       const now = Date.now()
-      const beforeWindow = now - MAX_CANDLES * HOUR
+      const beforeWindow = now - PAGE_SIZE * HOUR
       for (const [, , range] of getCandles.mock.calls) {
         expect(range?.to ?? Infinity).toBeLessThanOrEqual(now) // D8: sin futuro
         expect(range?.from ?? 0).toBeGreaterThan(beforeWindow) // anclado al presente
         const page = Math.floor(((range?.to ?? 0) - (range?.from ?? 0)) / HOUR) + 1
-        expect(page).toBeLessThanOrEqual(1000)
+        expect(page).toBeLessThanOrEqual(PAGE_SIZE)
       }
       expect(result.current.busy).toBe(false)
     })
@@ -269,7 +273,9 @@ describe('useMarketData', () => {
       const repository = new StorageCandleRepository(new MemoryStorage())
       await seed(repository, Timeframe.HOUR, 5)
       const getCandles = vi.fn<MarketDataProvider['getCandles']>(async () => [])
-      const { result } = renderHook(() => useMarketData({ repository, provider: { getCandles } }))
+      const { result } = renderHook(() =>
+        useMarketData({ repository, provider: { pageSize: PAGE_SIZE, getCandles } }),
+      )
 
       await act(async () => {
         await result.current.onFetch({ from: FROM, to: FROM + 4 * HOUR })
@@ -289,7 +295,9 @@ describe('useMarketData', () => {
         throw new DOMException('full', 'QuotaExceededError')
       })
       const getCandles = vi.fn<MarketDataProvider['getCandles']>(async () => [candle(FROM, 100)])
-      const { result } = renderHook(() => useMarketData({ repository, provider: { getCandles } }))
+      const { result } = renderHook(() =>
+        useMarketData({ repository, provider: { pageSize: PAGE_SIZE, getCandles } }),
+      )
 
       await act(async () => {
         await result.current.onFetch({ from: FROM, to: FROM + 4 * HOUR })

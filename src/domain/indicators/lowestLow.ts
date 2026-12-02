@@ -39,7 +39,7 @@ export class LowestLow implements Indicator {
   /**
    * Mínimo de la ventana por escaneo lineal (evita el spread de `Math.min` con
    * periodos grandes). El coste O(period) por vela es irrelevante: las series
-   * están acotadas a `MAX_CANDLES` (1000).
+   * están acotadas al tope de página (1000 velas).
    */
   private minOf(window: readonly number[]): number {
     let min = window[0] as number

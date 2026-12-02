@@ -56,7 +56,7 @@ export async function fetchMissing(
     if (wanted === null) return { planned, loaded }
 
     const available = await deps.repository.find(deps.instrument, deps.timeframe)
-    requests = planWindowRequests(wanted, available, deps.timeframe)
+    requests = planWindowRequests(wanted, available, deps.timeframe, deps.provider.pageSize)
     planned = requests.length
     onPlanned?.(planned)
     if (requests.length === 0) return { planned, loaded }

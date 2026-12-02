@@ -24,6 +24,7 @@ const ETH = Instrument.of('ETH', 'USDT')
 const TF = Timeframe.HOUR
 const HOUR = Timeframe.HOUR.ms
 const T0 = 1_700_002_800_000 // hora epoch alineada (472223 × 3 600 000), como las de Binance
+const PAGE_SIZE = 1000 // tope de página que declara el proveedor falso
 
 const WINDOW_KINDS: WindowKind[] = ['replay', 'testforward']
 
@@ -60,7 +61,7 @@ function useHarness(
       candles,
       settings,
       repository,
-      provider: { getCandles },
+      provider: { pageSize: PAGE_SIZE, getCandles },
       reload,
       onStatus: (status) => setStatuses((previous) => [...previous, status]),
     }),
@@ -458,7 +459,7 @@ describe('rango inicial persistido', () => {
       candles: series(0, 1),
       settings: DEFAULT_INDICATOR_SETTINGS,
       repository: new StorageCandleRepository(new MemoryStorage()),
-      provider: { getCandles },
+      provider: { pageSize: PAGE_SIZE, getCandles },
       reload: () => {},
       onStatus: () => {},
     }

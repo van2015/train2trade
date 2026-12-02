@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { MAX_CANDLES } from '@/api/candleRequest'
 import type { MarketDataProvider, TimeRange } from '@/api/marketDataProvider'
 import {
   type FetchOutcome,
@@ -206,11 +205,12 @@ export function useMarketData({
     setBusy(true)
     setStatus(null)
     // D1: mismos huecos que la ventana (repositorio → huecos → páginas), sin
-    // techo de recuento. Sin fechas ⇒ las últimas MAX_CANDLES velas (D5
-    // revisado: una sola página; la ventana completa el resto al acercarse).
+    // techo de recuento. Sin fechas ⇒ las últimas `pageSize` velas del
+    // proveedor (D5 revisado: una sola página; la ventana completa el resto
+    // al acercarse).
     const outcome = await fetchMissing(
       { instrument, timeframe, repository, provider },
-      range ?? recentRange(timeframe),
+      range ?? recentRange(timeframe, provider.pageSize),
     )
     reload() // D10: lo guardado se ve también si la pasada se cortó a mitad
     setStatus(fetchStatus(outcome, instrument, timeframe))
@@ -322,9 +322,9 @@ export function useMarketData({
 }
 
 /** D5: rango «últimas velas» anclado al presente, con el ancho de una página. */
-function recentRange(timeframe: Timeframe): TimeRange {
+function recentRange(timeframe: Timeframe, pageSize: number): TimeRange {
   const to = Date.now()
-  return { from: to - (MAX_CANDLES - 1) * timeframe.ms, to }
+  return { from: to - (pageSize - 1) * timeframe.ms, to }
 }
 
 /** Status del botón manual: fallo (con la cuota legible), nada que bajar o descarga hecha. */

@@ -23,7 +23,10 @@ describe('fetchMissing + IndexedDbCandleRepository', () => {
   it('las páginas descargadas por la ventana quedan en la base de IndexedDB', async () => {
     const factory = new IDBFactory()
     const repository = new IndexedDbCandleRepository(factory)
-    const provider: MarketDataProvider = { getCandles: async (_i, _t, range) => candlesFor(range) }
+    const provider: MarketDataProvider = {
+      pageSize: 1000,
+      getCandles: async (_i, _t, range) => candlesFor(range),
+    }
 
     const outcome = await fetchMissing(
       { instrument: BTC, timeframe: TF, repository, provider },
@@ -42,7 +45,10 @@ describe('fetchMissing + IndexedDbCandleRepository', () => {
   it('dos pasadas consecutivas (zoom/pan) acumulan en la base', async () => {
     const factory = new IDBFactory()
     const repository = new IndexedDbCandleRepository(factory)
-    const provider: MarketDataProvider = { getCandles: async (_i, _t, range) => candlesFor(range) }
+    const provider: MarketDataProvider = {
+      pageSize: 1000,
+      getCandles: async (_i, _t, range) => candlesFor(range),
+    }
     const deps = { instrument: BTC, timeframe: TF, repository, provider }
 
     await fetchMissing(deps, { from: T0, to: T0 + 4 * HOUR })

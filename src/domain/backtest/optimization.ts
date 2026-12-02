@@ -43,7 +43,7 @@ export interface OptimizationResult {
   worst: OptimizationRun
 }
 
-/** Cap de combinaciones (mismo espíritu que `MAX_CANDLES`); se rechaza antes de ejecutar. */
+/** Cap de combinaciones (mismo espíritu que el tope de página de 1000 velas); se rechaza antes de ejecutar. */
 export const MAX_OPTIMIZATION_RUNS = 1000
 
 /**

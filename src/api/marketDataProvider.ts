@@ -21,6 +21,8 @@ export class MarketDataError extends DomainError {
 
 /** Contrato de proveedor de datos: los subsistemas no dependen de un exchange concreto. */
 export interface MarketDataProvider {
+  /** Tope de velas por petición: el planificador trocea a este ancho. */
+  readonly pageSize: number
   /** Velas ascendentes; sin `range` las más recientes. Fallos → `MarketDataError`. */
   getCandles(
     instrument: Instrument,

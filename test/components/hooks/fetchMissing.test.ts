@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { MarketDataProvider, TimeRange } from '@/api/marketDataProvider'
-import { MAX_CANDLES } from '@/api/candleRequest'
 import { type FetchDeps, describeFetchError, fetchMissing } from '@/components/hooks/fetchMissing'
 import { Candle } from '@/domain/candles/candle'
 import { Timeframe } from '@/domain/candles/timeframe'
@@ -13,6 +12,7 @@ const BTC = Instrument.of('BTC', 'USDT')
 const TF = Timeframe.HOUR
 const T0 = 1_700_002_800_000 // hora epoch alineada (472223 × 3 600 000), como las de Binance
 const HOUR = Timeframe.HOUR.ms
+const PAGE_SIZE = 1000 // tope de página que declara el proveedor falso
 
 /** Vela horaria en el índice `index` de la serie base. */
 function at(index: number): Candle {
@@ -45,6 +45,7 @@ function fakeRepository(initial: readonly Candle[] = []) {
 /** Proveedor falso: devuelve las velas del rango pedido. */
 function fakeProvider() {
   return {
+    pageSize: PAGE_SIZE,
     getCandles: vi.fn<MarketDataProvider['getCandles']>(async (_i, _t, range) => candlesFor(range)),
   }
 }
@@ -53,6 +54,7 @@ function fakeProvider() {
 function flakyProvider(failOnCall: number) {
   let calls = 0
   return {
+    pageSize: PAGE_SIZE,
     getCandles: vi.fn<MarketDataProvider['getCandles']>(async (_i, _t, range) => {
       calls += 1
       if (calls === failOnCall) throw new Error('red caída')
@@ -80,7 +82,7 @@ describe('fetchMissing', () => {
     expect(repository.save).not.toHaveBeenCalled()
   })
 
-  it('trocea el rango pedido en páginas de ≤ 1000 y las guarda todas', async () => {
+  it('trocea el rango pedido en páginas de ≤ pageSize y las guarda todas', async () => {
     const repository = fakeRepository()
     const provider = fakeProvider()
 
@@ -93,7 +95,7 @@ describe('fetchMissing', () => {
     expect(provider.getCandles).toHaveBeenCalledTimes(12)
     for (const [, , range] of provider.getCandles.mock.calls) {
       const page = Math.floor(((range?.to ?? 0) - (range?.from ?? 0)) / HOUR) + 1
-      expect(page).toBeLessThanOrEqual(MAX_CANDLES)
+      expect(page).toBeLessThanOrEqual(provider.pageSize)
     }
     expect(repository.save).toHaveBeenCalledTimes(12)
   })
@@ -112,7 +114,7 @@ describe('fetchMissing', () => {
         }),
     )
 
-    const pending = fetchMissing(depsOf(repository, { getCandles }), {
+    const pending = fetchMissing(depsOf(repository, { pageSize: PAGE_SIZE, getCandles }), {
       from: T0,
       to: T0 + 11_999 * HOUR,
     })
