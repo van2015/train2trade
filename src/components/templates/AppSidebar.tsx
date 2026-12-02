@@ -18,6 +18,7 @@ import type { MainViewSlice } from '@/components/hooks/useMainView'
 import type { MarketDataSlice } from '@/components/hooks/useMarketData'
 import type { StrategyCatalogSlice } from '@/components/hooks/useStrategyCatalog'
 import type { CandleStoreId } from '@/storage/candleRepository'
+import type { ProviderId } from '@/domain/providers/providerId'
 import { type Windows, windowForView } from '@/components/hooks/useWindows'
 import { browserStorage } from '@/components/utils/browserStorage'
 import {
@@ -38,6 +39,8 @@ export interface AppSidebarProps {
   sessions: ActiveSessionsSlice
   candleStore: CandleStoreId
   onCandleStoreChange: (store: CandleStoreId) => void
+  provider: ProviderId
+  onProviderChange: (provider: ProviderId) => void
 }
 
 interface SectionShellProps {
@@ -50,6 +53,8 @@ function DataSection({
   fetching,
   candleStore,
   onCandleStoreChange,
+  provider,
+  onProviderChange,
   open,
   onToggle,
 }: SectionShellProps & {
@@ -57,15 +62,20 @@ function DataSection({
   fetching: boolean
   candleStore: CandleStoreId
   onCandleStoreChange: (store: CandleStoreId) => void
+  provider: ProviderId
+  onProviderChange: (provider: ProviderId) => void
 }) {
   return (
     <SidebarSection id="datos" title="Datos" open={open} onToggle={onToggle}>
       <DataControls
         instruments={data.instruments}
+        catalog={data.catalog}
         instrument={data.instrument}
         timeframe={data.timeframe}
+        provider={provider}
         busy={fetching}
         candleStore={candleStore}
+        onProviderChange={onProviderChange}
         onInstrumentChange={data.onInstrumentChange}
         onTimeframeChange={data.onTimeframeChange}
         onCandleStoreChange={onCandleStoreChange}
@@ -177,6 +187,8 @@ export function AppSidebar({
   sessions,
   candleStore,
   onCandleStoreChange,
+  provider,
+  onProviderChange,
 }: AppSidebarProps) {
   const storage = uiStorage === undefined ? browserStorage() : uiStorage
 
@@ -240,6 +252,8 @@ export function AppSidebar({
           fetching={fetching}
           candleStore={candleStore}
           onCandleStoreChange={onCandleStoreChange}
+          provider={provider}
+          onProviderChange={onProviderChange}
           open={openSection === 'datos'}
           onToggle={handleToggleSection}
         />

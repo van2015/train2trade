@@ -1,7 +1,10 @@
 import { useCallback, useMemo, useState } from 'react'
 import type { MarketDataProvider } from '@/api/marketDataProvider'
+import type { ProviderId } from '@/domain/providers/providerId'
 import type { CandleRepository, CandleStoreId } from '@/storage/candleRepository'
 import { loadCandleStore, saveCandleStore } from '@/storage/candleStoreChoice'
+import { loadProviderChoice, saveProviderChoice } from '@/storage/providerChoice'
+import type { InstrumentCatalogRepository } from '@/storage/instrumentCatalogRepository'
 import { ExperimentRepository } from '@/storage/experimentRepository'
 import { StrategyRepository } from '@/storage/strategyRepository'
 import { AppSidebar } from '@/components/templates/AppSidebar'
@@ -17,9 +20,12 @@ import { browserStorage } from '@/components/utils/browserStorage'
 import { loadChartUi } from '@/components/utils/chartUiStorage'
 
 export interface AppProps {
-  /** Los proveedores de velas tras el mismo contrato; cuál activo decide la UI. */
+  /** Registro de proveedores de datos; cuál activo decide la UI (selector en Datos). */
+  providers: Record<ProviderId, MarketDataProvider>
+  /** Los dos almacenes de velas tras el mismo contrato; cuál activo decide la UI. */
   repositories: Record<CandleStoreId, CandleRepository>
-  provider: MarketDataProvider
+  /** Catálogo de activos persistido (siempre IndexedDB, D3). */
+  catalogRepository: InstrumentCatalogRepository
   experiments: ExperimentRepository
   strategies: StrategyRepository
   /** Por defecto, localStorage; `null` → la UI vive solo en memoria. */
@@ -33,7 +39,14 @@ export interface AppProps {
  * el editor → pestaña Gráfico; iniciar test-forward → corta el replay y abre
  * su pestaña.
  */
-export function App({ repositories, provider, experiments, strategies, uiStorage }: AppProps) {
+export function App({
+  providers,
+  repositories,
+  catalogRepository,
+  experiments,
+  strategies,
+  uiStorage,
+}: AppProps) {
   // Resolución única del almacén de UI: `undefined` ⇒ localStorage del navegador,
   // `null` ⇒ la UI vive solo en memoria.
   const storage = useMemo(
@@ -42,9 +55,10 @@ export function App({ repositories, provider, experiments, strategies, uiStorage
   )
   /** Estado persistido del gráfico (plan T7): semilla de los hooks de arranque. */
   const [initial] = useState(() => loadChartUi(storage))
-  /** Proveedor de velas activo (selector en Datos); la elección se persiste. */
+  /** Almacén de velas activo (selector en Datos); la elección se persiste. */
   const [candleStore, setCandleStore] = useState<CandleStoreId>(() => loadCandleStore(storage))
-  const repository = repositories[candleStore]
+  /** Proveedor de datos activo (selector en Datos); la elección se persiste. */
+  const [providerId, setProviderId] = useState<ProviderId>(() => loadProviderChoice(storage))
   const handleCandleStoreChange = useCallback(
     (next: CandleStoreId) => {
       setCandleStore(next)
@@ -52,9 +66,24 @@ export function App({ repositories, provider, experiments, strategies, uiStorage
     },
     [storage],
   )
+  const handleProviderChange = useCallback(
+    (next: ProviderId) => {
+      setProviderId(next)
+      saveProviderChoice(storage, next)
+    },
+    [storage],
+  )
+
+  const provider = providers[providerId]
+  // Vista de velas acotada al proveedor activo (D8): identidad estable por
+  // `[candleStore, providerId]` — el guard de `useMarketData` la compara.
+  const repository = useMemo(
+    () => repositories[candleStore].forProvider(providerId),
+    [repositories, candleStore, providerId],
+  )
 
   const nav = useMainView(initial?.view)
-  const data = useMarketData({ repository, provider, initial })
+  const data = useMarketData({ repository, provider, catalogRepository, initial })
   const catalog = useStrategyCatalog({ strategies, onEditingOpened: nav.openChart })
   const store = useExperimentStore({ experiments })
   const sessions = useActiveSessions({ onSessionStarted: nav.openTestForward })
@@ -91,6 +120,8 @@ export function App({ repositories, provider, experiments, strategies, uiStorage
           uiStorage={storage}
           candleStore={candleStore}
           onCandleStoreChange={handleCandleStoreChange}
+          provider={providerId}
+          onProviderChange={handleProviderChange}
           data={data}
           windows={windows}
           catalog={catalog}

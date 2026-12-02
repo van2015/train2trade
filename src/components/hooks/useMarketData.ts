@@ -29,6 +29,15 @@ import { Candle } from '@/domain/candles/candle'
 import { Timeframe } from '@/domain/candles/timeframe'
 import { Instrument } from '@/domain/instruments/instrument'
 import type { CandleRepository } from '@/storage/candleRepository'
+import type { InstrumentCatalogRepository } from '@/storage/instrumentCatalogRepository'
+
+/** Caducidad del catálogo de activos (plan `multi-provider-plan.md`, D4). */
+export const CATALOG_TTL_MS = 24 * 60 * 60 * 1000
+
+/** true si el catálogo guardado en `fetchedAt` sigue siendo utilizable. */
+export function isCatalogFresh(fetchedAt: number, now: number): boolean {
+  return now - fetchedAt < CATALOG_TTL_MS
+}
 
 /** Mensaje de la última operación de datos (éxito o error). */
 export type Status = { kind: 'success' | 'error'; text: string } | null
@@ -68,6 +77,8 @@ export interface MarketDataSlice {
   /** Velas locales del instrumento/timeframe activos (no la serie completa). */
   candles: readonly Candle[]
   instruments: readonly Instrument[]
+  /** Activos del catálogo del proveedor activo (sin los almacenados: van aparte). */
+  catalog: readonly Instrument[]
   /** Indicadores del gráfico: los ajusta el sidebar, los dibuja el chart. */
   settings: IndicatorSettings
   /** Dibujos sobre el chart (perfiles, cajas, herramienta y selección). */
@@ -89,6 +100,11 @@ export interface UseMarketDataOptions {
   repository: CandleRepository
   provider: MarketDataProvider
   /**
+   * Catálogo de activos persistido (plan `multi-provider-plan.md`): se lee
+   * primero y solo se refresca si falta o caducó (TTL `CATALOG_TTL_MS`).
+   */
+  catalogRepository?: InstrumentCatalogRepository
+  /**
    * Estado persistido del gráfico (plan `chart-persistence-plan.md`): semilla
    * del arranque. `null`/ausente ⇒ defaults. Las herramientas de dibujo no
    * vienen aquí: son estado de sesión (D5).
@@ -99,6 +115,7 @@ export interface UseMarketDataOptions {
 export function useMarketData({
   repository,
   provider,
+  catalogRepository,
   initial = null,
 }: UseMarketDataOptions): MarketDataSlice {
   // Los ids restaurados adelantan los contadores (D8) antes del primer
@@ -113,6 +130,7 @@ export function useMarketData({
   const [instrument, setInstrument] = useState<Instrument>(() => restoredInstrument(initial))
   const [timeframe, setTimeframe] = useState<Timeframe>(() => restoredTimeframe(initial))
   const [instruments, setInstruments] = useState<readonly Instrument[]>([])
+  const [catalog, setCatalog] = useState<readonly Instrument[]>([])
   const [settings, setSettings] = useState<IndicatorSettings>(
     () => initial?.indicators ?? DEFAULT_INDICATOR_SETTINGS,
   )
@@ -189,6 +207,72 @@ export function useMarketData({
       alive = false
     }
   }, [repository, version])
+
+  /**
+   * Catálogo del proveedor — leer primero, caducar, refrescar (plan
+   * `multi-provider-plan.md` §3.2): lo persistido se sirve al instante; si no
+   * existe se pide a la API, y si está caducado se sirve igual (stale) y se
+   * refresca en segundo plano. Un fallo de red o del repo conserva lo servido
+   * (D11: degradar en silencio). El disparador es el **id** del proveedor, no
+   * el objeto: en tests el provider es un literal nuevo en cada render.
+   */
+  useEffect(() => {
+    if (catalogRepository === undefined) return
+    let alive = true
+    const providerId = provider.id
+    // Nunca se expone el catálogo de otro proveedor (mismo invariante que la
+    // serie): al cambiar de proveedor empieza vacío hasta que cargue el suyo.
+    setCatalog([])
+
+    const serve = (stored: readonly string[]) => {
+      const parsed: Instrument[] = []
+      for (const symbol of stored) {
+        try {
+          parsed.push(Instrument.from(symbol))
+        } catch {
+          // Símbolo guardado no representable: se descarta del catálogo.
+        }
+      }
+      if (alive) setCatalog(parsed)
+    }
+
+    const refresh = () => {
+      provider.listInstruments().then(
+        (fetched) => {
+          if (!alive) return
+          setCatalog(fetched)
+          // El guardado es best effort: una cuota llena no rompe el catálogo
+          // servido (se volverá a pedir en la próxima caducidad).
+          void catalogRepository.save(providerId, fetched, Date.now()).catch(() => undefined)
+        },
+        () => {
+          // D11: exchange caído — se conserva lo servido (o []) sin romper la UI.
+        },
+      )
+    }
+
+    catalogRepository.get(providerId).then(
+      (stored) => {
+        if (!alive) return
+        if (stored === null) {
+          refresh()
+          return
+        }
+        serve(stored.instruments)
+        if (!isCatalogFresh(stored.fetchedAt, Date.now())) refresh()
+      },
+      () => {
+        // Repo ilegible/corrupto: se intenta el fetch; si falla, D11.
+        refresh()
+      },
+    )
+    return () => {
+      alive = false
+    }
+    // El disparador es el **id** del proveedor, no el objeto: en tests el
+    // provider es un literal nuevo en cada render (re-ejecutaría el efecto
+    // en bucle); el objeto se lee del closure de este render.
+  }, [provider.id, catalogRepository])
 
   const candles =
     stored.repository === repository &&
@@ -307,6 +391,7 @@ export function useMarketData({
     timeframe,
     candles,
     instruments,
+    catalog,
     settings,
     drawings,
     busy,

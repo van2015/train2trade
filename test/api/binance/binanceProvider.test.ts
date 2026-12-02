@@ -150,4 +150,50 @@ describe('BinanceProvider', () => {
       expect((error as MarketDataError).name).toBe('MarketDataError')
     }
   })
+
+  describe('listInstruments (T4)', () => {
+    const EXCHANGE_INFO = {
+      symbols: [
+        { symbol: 'BTCUSDT', status: 'TRADING', baseAsset: 'BTC', quoteAsset: 'USDT' },
+        { symbol: 'ETHUSDT', status: 'TRADING', baseAsset: 'ETH', quoteAsset: 'USDT' },
+        { symbol: 'BNBUSDT', status: 'BREAK', baseAsset: 'BNB', quoteAsset: 'USDT' },
+        { symbol: 'FOOUSDT', status: 'TRADING', baseAsset: 'FOO-BAR', quoteAsset: 'USDT' },
+        { symbol: 'BADUSDT', status: 'TRADING', baseAsset: 'FOO.BAR', quoteAsset: 'USDT' },
+        'no-objeto',
+      ],
+    }
+
+    it('declara su identidad de proveedor', () => {
+      expect(new BinanceProvider().id).toBe('binance')
+    })
+
+    it('devuelve solo los pares TRADING representables como Instrument', async () => {
+      const fetchImpl = vi.fn(async () => jsonResponse(EXCHANGE_INFO))
+
+      const instruments = await providerWith(fetchImpl).listInstruments()
+
+      expect(instruments.map(String)).toEqual(['BTC/USDT', 'ETH/USDT'])
+    })
+
+    it('pide exchangeInfo en el host configurado', async () => {
+      const fetchImpl = vi.fn(async () => jsonResponse(EXCHANGE_INFO))
+
+      await providerWith(fetchImpl).listInstruments()
+
+      const url = new URL(urlOf(fetchImpl))
+      expect(url.pathname).toBe('/api/v3/exchangeInfo')
+    })
+
+    it('un cuerpo sin symbols lanza MarketDataError', async () => {
+      const fetchImpl = vi.fn(async () => jsonResponse({ unexpected: true }))
+
+      await expect(providerWith(fetchImpl).listInstruments()).rejects.toThrow(MarketDataError)
+    })
+
+    it('un error HTTP lanza MarketDataError con el mensaje del exchange', async () => {
+      const fetchImpl = vi.fn(async () => jsonResponse({ code: -1000, msg: 'Unknown error' }, 500))
+
+      await expect(providerWith(fetchImpl).listInstruments()).rejects.toThrow(/Unknown error/)
+    })
+  })
 })

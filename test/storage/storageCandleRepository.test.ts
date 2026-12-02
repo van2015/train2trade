@@ -12,7 +12,7 @@ function candle(time: number, close = 1.5): Candle {
 
 const BTC_USDT = Instrument.of('BTC', 'USDT')
 const ETH_USDT = Instrument.of('ETH', 'USDT')
-const BTC_KEY = 'candles:BTC/USDT:1h'
+const BTC_KEY = 'candles:binance:BTC/USDT:1h'
 
 let storage: MemoryStorage
 let repository: StorageCandleRepository
@@ -108,7 +108,7 @@ describe('StorageCandleRepository', () => {
       expect(await repository.find(ETH_USDT, Timeframe.HOUR)).toEqual([candle(4000)])
     })
 
-    it('persiste como JSON plano bajo la clave del instrumento y timeframe', async () => {
+    it('persiste como JSON plano bajo la clave de proveedor, instrumento y timeframe', async () => {
       await repository.save(BTC_USDT, Timeframe.HOUR, [candle(1000)])
       const raw = storage.getItem(BTC_KEY)
 
@@ -116,6 +116,33 @@ describe('StorageCandleRepository', () => {
       const parsed = JSON.parse(raw ?? 'null')
       expect(parsed).toEqual([{ time: 1000, open: 1, high: 2, low: 0.5, close: 1.5, volume: 10 }])
       expect(parsed[0]).not.toBeInstanceOf(Candle)
+    })
+  })
+
+  describe('forProvider (aislamiento por proveedor de datos)', () => {
+    it('cada vista ve solo sus velas y sus instrumentos', async () => {
+      const bybit = repository.forProvider('bybit')
+      await repository.save(BTC_USDT, Timeframe.HOUR, [candle(1000)])
+      await bybit.save(BTC_USDT, Timeframe.HOUR, [candle(2000)])
+      await bybit.save(ETH_USDT, Timeframe.HOUR, [candle(3000)])
+
+      expect(await repository.find(BTC_USDT, Timeframe.HOUR)).toEqual([candle(1000)])
+      expect(await bybit.find(BTC_USDT, Timeframe.HOUR)).toEqual([candle(2000)])
+      expect(await repository.listInstruments()).toEqual([BTC_USDT])
+      expect(await bybit.listInstruments()).toEqual([BTC_USDT, ETH_USDT])
+      expect(storage.getItem('candles:bybit:BTC/USDT:1h')).not.toBeNull()
+    })
+
+    it('forProvider con el mismo proveedor devuelve la misma instancia', () => {
+      expect(repository.forProvider('binance')).toBe(repository)
+    })
+
+    it('una clave legada sin proveedor no se lee (D10: sin migración)', async () => {
+      storage.setItem('candles:BTC/USDT:1h', JSON.stringify([candle(1000)]))
+
+      expect(await repository.find(BTC_USDT, Timeframe.HOUR)).toEqual([])
+      expect(await repository.count(BTC_USDT, Timeframe.HOUR)).toBe(0)
+      expect(await repository.listInstruments()).toEqual([])
     })
   })
 

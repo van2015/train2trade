@@ -2,6 +2,7 @@ import { DomainError, formatValue } from '@/domain/errors'
 import { Candle } from '@/domain/candles/candle'
 import { Timeframe } from '@/domain/candles/timeframe'
 import { Instrument } from '@/domain/instruments/instrument'
+import type { ProviderId } from '@/domain/providers/providerId'
 
 /** Rango temporal de una consulta de velas (timestamps Unix en ms, límites inclusivos). */
 export interface TimeRange {
@@ -21,6 +22,8 @@ export class MarketDataError extends DomainError {
 
 /** Contrato de proveedor de datos: los subsistemas no dependen de un exchange concreto. */
 export interface MarketDataProvider {
+  /** Identidad del proveedor (claves de persistencia y selector de la UI). */
+  readonly id: ProviderId
   /** Tope de velas por petición: el planificador trocea a este ancho. */
   readonly pageSize: number
   /** Velas ascendentes; sin `range` las más recientes. Fallos → `MarketDataError`. */
@@ -29,4 +32,10 @@ export interface MarketDataProvider {
     timeframe: Timeframe,
     range?: TimeRange,
   ): Promise<readonly Candle[]>
+  /**
+   * Activos negociables del proveedor (catálogo para el selector de la UI).
+   * Fallos → `MarketDataError`; símbolos no representables como `Instrument`
+   * se descartan en vez de fallar.
+   */
+  listInstruments(): Promise<readonly Instrument[]>
 }

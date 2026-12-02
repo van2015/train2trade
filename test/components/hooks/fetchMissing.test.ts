@@ -7,6 +7,7 @@ import { Instrument } from '@/domain/instruments/instrument'
 import { StorageCandleRepository } from '@/storage/storageCandleRepository'
 import { candle } from '../../support/candles'
 import { MemoryStorage } from '../../support/memoryStorage'
+import { fakeProvider as baseFakeProvider } from '../../support/provider'
 
 const BTC = Instrument.of('BTC', 'USDT')
 const TF = Timeframe.HOUR
@@ -44,23 +45,23 @@ function fakeRepository(initial: readonly Candle[] = []) {
 
 /** Proveedor falso: devuelve las velas del rango pedido. */
 function fakeProvider() {
-  return {
+  return baseFakeProvider({
     pageSize: PAGE_SIZE,
     getCandles: vi.fn<MarketDataProvider['getCandles']>(async (_i, _t, range) => candlesFor(range)),
-  }
+  })
 }
 
 /** Ídem, pero la página `failOnCall` lanza un error de red. */
 function flakyProvider(failOnCall: number) {
   let calls = 0
-  return {
+  return baseFakeProvider({
     pageSize: PAGE_SIZE,
     getCandles: vi.fn<MarketDataProvider['getCandles']>(async (_i, _t, range) => {
       calls += 1
       if (calls === failOnCall) throw new Error('red caída')
       return candlesFor(range)
     }),
-  }
+  })
 }
 
 function depsOf(repository: FetchDeps['repository'], provider: MarketDataProvider): FetchDeps {
@@ -114,10 +115,13 @@ describe('fetchMissing', () => {
         }),
     )
 
-    const pending = fetchMissing(depsOf(repository, { pageSize: PAGE_SIZE, getCandles }), {
-      from: T0,
-      to: T0 + 11_999 * HOUR,
-    })
+    const pending = fetchMissing(
+      depsOf(repository, baseFakeProvider({ pageSize: PAGE_SIZE, getCandles })),
+      {
+        from: T0,
+        to: T0 + 11_999 * HOUR,
+      },
+    )
     // Se captura tras la lectura (async) pero sin liberar páginas: con la
     // descarga secuencial solo habría 1 en vuelo, no el primer lote completo.
     await new Promise((resolve) => setTimeout(resolve, 0))

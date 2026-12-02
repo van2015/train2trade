@@ -2,6 +2,7 @@ import { Candle } from '@/domain/candles/candle'
 import { normalizeCandles } from '@/domain/candles/normalize'
 import { Timeframe } from '@/domain/candles/timeframe'
 import { Instrument } from '@/domain/instruments/instrument'
+import { DEFAULT_PROVIDER, type ProviderId } from '@/domain/providers/providerId'
 import type { CandleRange, CandleRepository } from '@/storage/candleRepository'
 import { CorruptedStorageError } from '@/storage/errors'
 import { parseStoredJson, prefixedKeys } from '@/storage/store'
@@ -11,14 +12,24 @@ const KEY_PREFIX = 'candles:'
 
 /**
  * Proveedor sobre `Storage` (localStorage en prod, doble en memoria en tests).
- * Clave `candles:BTC/USDT:1h`; corrupta → `CorruptedStorageError`. Es el
- * proveedor histórico: su cuota es la que motivó el proveedor IndexedDB.
+ * Clave `candles:{proveedor}:{instrumento}:{tf}`; una clave sin segmento de
+ * proveedor es legado y **no se lee** (plan `multi-provider-plan.md`, D10).
+ * Corrupta → `CorruptedStorageError`. Es el proveedor histórico: su cuota es
+ * la que motivó el proveedor IndexedDB.
  */
 export class StorageCandleRepository implements CandleRepository {
   private readonly storage: Storage
+  private readonly provider: ProviderId
 
-  constructor(storage: Storage) {
+  constructor(storage: Storage, provider: ProviderId = DEFAULT_PROVIDER) {
     this.storage = storage
+    this.provider = provider
+  }
+
+  /** Vista acotada a `provider`; misma instancia si ya es el de esta vista. */
+  forProvider(provider: ProviderId): CandleRepository {
+    if (provider === this.provider) return this
+    return new StorageCandleRepository(this.storage, provider)
   }
 
   /** Mergea velas en la clave: dedupe (gana la nueva) + orden ascendente. `[]` es no-op. */
@@ -56,16 +67,20 @@ export class StorageCandleRepository implements CandleRepository {
     return this.read(this.keyOf(instrument, timeframe)).length
   }
 
-  /** Instrumentos con datos almacenados, ordenados por `toString()`. */
+  /** Instrumentos con datos de este proveedor, ordenados por `toString()`. */
   async listInstruments(): Promise<Instrument[]> {
     const symbols = new Set<string>()
 
     for (const key of prefixedKeys(this.storage, KEY_PREFIX)) {
-      const rest = key.slice(KEY_PREFIX.length)
-      const separator = rest.lastIndexOf(':')
-      if (separator <= 0) continue
+      // `{proveedor}:{instrumento}:{tf}`: tres segmentos exactamente (ni el
+      // instrumento ni el timeframe contienen `:`). Las claves legadas de dos
+      // segmentos no son de este esquema y se ignoran (D10).
+      const segments = key.slice(KEY_PREFIX.length).split(':')
+      if (segments.length !== 3) continue
+      const [provider, symbol] = segments
+      if (provider !== this.provider || symbol === undefined) continue
       try {
-        symbols.add(Instrument.from(rest.slice(0, separator)).toString())
+        symbols.add(Instrument.from(symbol).toString())
       } catch {
         // Clave con nuestro prefijo pero símbolo inválido: no es datos de velas.
       }
@@ -92,7 +107,7 @@ export class StorageCandleRepository implements CandleRepository {
   }
 
   private keyOf(instrument: Instrument, timeframe: Timeframe): string {
-    return `${KEY_PREFIX}${instrument.toString()}:${timeframe.toString()}`
+    return `${KEY_PREFIX}${this.provider}:${instrument.toString()}:${timeframe.toString()}`
   }
 
   private bySymbol(a: Instrument, b: Instrument): number {

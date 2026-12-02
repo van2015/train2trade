@@ -14,14 +14,18 @@ function renderControls(overrides: Partial<DataControlsProps> = {}) {
   const onInstrumentChange = vi.fn()
   const onTimeframeChange = vi.fn()
   const onCandleStoreChange = vi.fn()
+  const onProviderChange = vi.fn()
   const onFetch = vi.fn()
   render(
     <DataControls
       instruments={[]}
+      catalog={[]}
       instrument={BTC_USDT}
       timeframe={Timeframe.HOUR}
+      provider="binance"
       busy={false}
       candleStore="indexeddb"
+      onProviderChange={onProviderChange}
       onInstrumentChange={onInstrumentChange}
       onTimeframeChange={onTimeframeChange}
       onCandleStoreChange={onCandleStoreChange}
@@ -29,7 +33,7 @@ function renderControls(overrides: Partial<DataControlsProps> = {}) {
       {...overrides}
     />,
   )
-  return { onInstrumentChange, onTimeframeChange, onCandleStoreChange, onFetch }
+  return { onInstrumentChange, onTimeframeChange, onCandleStoreChange, onProviderChange, onFetch }
 }
 
 describe('buildRange', () => {
@@ -135,14 +139,14 @@ describe('DataControls', () => {
   })
 
   it('muestra las sugerencias de instrumentos en el desplegable', () => {
+    // D5 (multi-provider-plan): sin catálogo ni almacenados quedan las
+    // sugerencias fijas; con datos propios mandan esos (ver «sugerencias»).
     renderControls({ instruments: [Instrument.of('DOGE', 'USDT')] })
 
     const values = [...document.querySelectorAll('#data-controls__instruments option')].map(
       (option) => option.getAttribute('value'),
     )
-    expect(values).toContain('BTC/USDT')
-    expect(values).toContain('DOGE/USDT')
-    expect(values).toContain('ETH/USDT')
+    expect(values).toEqual(['DOGE/USDT'])
   })
 
   it('descarga sin rango cuando las fechas están vacías', () => {
@@ -199,5 +203,51 @@ describe('DataControls', () => {
     fireEvent.change(screen.getByLabelText('Almacenamiento'), { target: { value: 'indexeddb' } })
 
     expect(onCandleStoreChange).toHaveBeenCalledWith('indexeddb')
+  })
+
+  describe('selector de proveedor de datos (T7)', () => {
+    it('ofrece los proveedores del registro con el activo seleccionado', () => {
+      renderControls({ provider: 'bybit' })
+
+      const select = screen.getByLabelText('Proveedor')
+      expect(select).toHaveValue('bybit')
+      expect(
+        within(select)
+          .getAllByRole('option')
+          .map((option) => option.textContent),
+      ).toEqual(['Binance', 'Bybit'])
+    })
+
+    it('notifica al cambiar el proveedor de datos', () => {
+      const { onProviderChange } = renderControls()
+
+      fireEvent.change(screen.getByLabelText('Proveedor'), { target: { value: 'bybit' } })
+
+      expect(onProviderChange).toHaveBeenCalledWith('bybit')
+    })
+  })
+
+  describe('sugerencias del catálogo (D5)', () => {
+    it('une el catálogo del proveedor con los instrumentos almacenados', () => {
+      renderControls({
+        catalog: [Instrument.of('ADA', 'USDT'), Instrument.of('BTC', 'USDT')],
+        instruments: [Instrument.of('DOGE', 'USDT')],
+      })
+
+      const values = [...document.querySelectorAll('#data-controls__instruments option')].map(
+        (option) => option.getAttribute('value'),
+      )
+      expect(values).toEqual(['ADA/USDT', 'BTC/USDT', 'DOGE/USDT'])
+    })
+
+    it('las sugerencias fijas solo aparecen cuando no hay catálogo ni almacenados', () => {
+      renderControls({ catalog: [Instrument.of('ADA', 'USDT')] })
+
+      const values = [...document.querySelectorAll('#data-controls__instruments option')].map(
+        (option) => option.getAttribute('value'),
+      )
+      expect(values).toEqual(['ADA/USDT'])
+      expect(values).not.toContain('SOL/USDT')
+    })
   })
 })

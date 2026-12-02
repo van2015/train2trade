@@ -4,8 +4,17 @@
 > (arquitectura y fases) y [`refactors-no-realizados.md`](./refactors-no-realizados.md) (refactors aplazados).
 >
 > Última actualización: 2026-12-02 — `pnpm test && pnpm typecheck && pnpm format:check &&
-pnpm imports:check && pnpm docs:check` en verde (**1600 tests**, 116 archivos) y `pnpm build`
-> compila sin errores: **refresco de la vela límite** (windowFetch): cuando hay hueco real, la
+pnpm imports:check && pnpm docs:check` en verde (**1665 tests**, 121 archivos) y `pnpm build`
+> compila sin errores: **multi-proveedor de datos** (plan
+> [`plans/multi-provider-plan.md`](./plans/multi-provider-plan.md)): el usuario elige el
+> **proveedor** (selector «Proveedor» en Datos, persistido en `ui:market-provider`, por defecto
+> Binance) y ve **sus activos** — `MarketDataProvider` gana `id` + `listInstruments()`, el catálogo
+> por proveedor se persiste en IndexedDB y se **lee primero** (TTL 24 h con refresh en segundo
+> plano) —; las velas pasan a estar **claveadas por proveedor** (`forProvider(id)` acota la vista,
+> store `candlesByProvider` v2 **sin migración**: lo legado queda intacto y sin leer) y el lote
+> inicial es **Binance + Bybit** (BybitProvider nuevo: kline V5 con intervalos mapeados e
+> `instruments-info` paginado). Las sugerencias del instrumento son `catálogo ∪ almacenados` (las
+> fijas solo si no hay nada). **Refresco de la vela límite** (windowFetch): cuando hay hueco real, la
 > petición arranca en la última vela conocida en vez de la siguiente — se re-pide por si se
 > descargó como barra en curso (cierre provisional) y el upsert la completa; sin hueco no pide
 > nada (el fit sigue en0 llamadas). **Solo la ventana activa hace autofill** (useChartWindow): en el
@@ -674,17 +683,44 @@ extrapolación del viewport al hueco visible (T4) y **gate de gesto** — `viewp
 se coalesce durante un arrastre/zoom y se entrega una sola vez, al soltar o tras 100 ms de
 silencio → **una petición por gesto**. +9 tests (1530 en total).
 
+## Plan: multi-proveedor de datos (completa, 2026-12-02)
+
+Plan detallado: [`plans/multi-provider-plan.md`](./plans/multi-provider-plan.md) — T1…T9 con TDD.
+Decisiones cerradas con el usuario (2026-12-02): **lote inicial Binance + Bybit** (el resto de
+proveedores del estudio queda en §9 del plan), **velas claveadas por proveedor SIN migración** —
+los datos legados se abandonan: no se reescriben ni se leen (D10) —, **catálogo de activos en
+IndexedDB** (mismo DB que las velas), **TTL de 24 h con refresh en segundo plano** (se sirve lo
+persistido al instante; si caducó, se muestra igual y se refresca) y **texto libre + sugerencias del
+catálogo** (las fijas solo si no hay catálogo ni almacenados).
+
+| Módulo                                                                                                                                                        | Archivos                                             | Tests         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | ------------- |
+| `ProviderId` — unión cerrada + guard, hoja de `domain/providers/` (primera semilla de `Exchange` §2)                                                          | `src/domain/providers/providerId.ts`                 | +4            |
+| Clave por proveedor + `forProvider(id)` (vista acotada) y abandono de lo legado (D10)                                                                         | `candleRepository.ts`, `storage/…`, `indexedDb/…`    | reescritos +6 |
+| Catálogo persistido por proveedor (store `instruments`, una entrada por proveedor)                                                                            | `instrumentCatalogRepository.ts`                     | +7            |
+| Contrato ampliado (`id` + `listInstruments`) y catálogo de Binance (`exchangeInfo`, solo `TRADING`)                                                           | `marketDataProvider.ts`, `binanceProvider.ts`        | +5            |
+| Bybit — `getCandles` (kline spot, intervalos V5, orden invertido) + `listInstruments` (paginado con cursor)                                                   | `src/api/bybit/bybitProvider.ts`                     | +15           |
+| Flujo leer-primero/caducar/refrescar del catálogo (TTL 24 h, D11 silencioso, sin mezclar proveedores)                                                         | `useMarketData.ts`                                   | +7            |
+| Selector «Proveedor» + sugerencias `catálogo ∪ almacenados` + elección persistida (`ui:market-provider`)                                                      | `DataControls.tsx`, `providerChoice.ts`, App/Sidebar | +6            |
+| Aceptación E2E — elegir Bybit ⇒ sus activos y su descarga; serie Binance invisible en Bybit; **recarga con red apagada ⇒ 0 llamadas**; clave legada no se lee | `App.test.tsx`                                       | +4            |
+
+**Invariantes:** leer primero en los dos frentes (velas: `fetchMissing` repo → huecos → API; catálogo:
+repo → API solo si falta o caducó); la serie y el catálogo expuestos **nunca mezclan proveedores**;
+1 petición = 1 página ≤ `pageSize`; **sin migración** (un único esquema de lectura); sin API key; la
+UI funciona con el catálogo vacío o caído. Añadir un proveedor = clase en `src/api/{nombre}/` +
+entrada en el registro de `main.tsx` + `ProviderId` + tests.
+
 ## Pendiente
 
 ### Inmediato (siguiente paso natural)
 
-- **Capa de datos más allá de Binance**: más proveedores y detección de huecos/duplicados a nivel
-  de serie (la **paginación de rangos largos** quedó resuelta el 2026-11-30, ver el plan más abajo).
-  La capa ya está preparada: el contrato declara `pageSize` por proveedor, el planificador trocea a
-  ese ancho y la lógica de Binance vive aislada en `src/api/binance/` (el HTTP común, en
-  `src/api/http.ts`).
 - **Indicadores restantes**: MACD, ATR, Bollinger, VWAP (el contrato `Indicator` ya los admite;
   `buildLines` y `IndicatorPanel` solo hay que ampliarlos).
+- **Más proveedores de datos** (Kraken, CoinGecko…): la infraestructura multi-proveedor ya está
+  (ver «Multi-proveedor de datos» más abajo) — sumar uno es la clase en `src/api/{nombre}/` + su
+  entrada en el registro de `main.tsx` + `ProviderId` + tests; el catálogo por proveedor y la
+  lectura primero de precios están hechos. Pendientes asociados: detección de huecos/duplicados a
+  nivel de serie y más formatos de importación.
 
 ### Transversales pendientes
 

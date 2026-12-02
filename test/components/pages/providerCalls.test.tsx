@@ -11,9 +11,11 @@ import { Timeframe } from '@/domain/candles/timeframe'
 import { Instrument } from '@/domain/instruments/instrument'
 import { ExperimentRepository } from '@/storage/experimentRepository'
 import { IndexedDbCandleRepository } from '@/storage/indexedDbCandleRepository'
+import { InstrumentCatalogRepository } from '@/storage/instrumentCatalogRepository'
 import { StorageCandleRepository } from '@/storage/storageCandleRepository'
 import { StrategyRepository } from '@/storage/strategyRepository'
 import { MemoryStorage } from '../../support/memoryStorage'
+import { fakeProvider } from '../../support/provider'
 import { chartEvents, seriesMock, timeScaleMock } from '../../support/lightweightChartsMock'
 
 vi.mock('lightweight-charts', () => import('../../support/lightweightChartsMock'))
@@ -105,7 +107,11 @@ async function mountApp() {
         storage: repository,
         indexeddb: new IndexedDbCandleRepository(new IDBFactory()),
       }}
-      provider={{ pageSize: PAGE_SIZE, getCandles }}
+      providers={{
+        binance: fakeProvider({ pageSize: PAGE_SIZE, getCandles }),
+        bybit: fakeProvider({ id: 'bybit' }),
+      }}
+      catalogRepository={new InstrumentCatalogRepository(new IDBFactory())}
       experiments={experiments}
       strategies={strategies}
       uiStorage={uiStorage}

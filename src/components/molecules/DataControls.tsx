@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Timeframe } from '@/domain/candles/timeframe'
 import { Instrument } from '@/domain/instruments/instrument'
+import { PROVIDER_IDS, type ProviderId } from '@/domain/providers/providerId'
 import { describeError } from '@/domain/errors'
 import type { TimeRange } from '@/api/marketDataProvider'
 import type { CandleStoreId } from '@/storage/candleRepository'
@@ -14,6 +15,12 @@ const STORE_OPTIONS: readonly { id: CandleStoreId; label: string }[] = [
   { id: 'indexeddb', label: 'IndexedDB' },
   { id: 'storage', label: 'Local (localStorage)' },
 ]
+
+/** Etiquetas del selector de proveedor (añadir entrada al añadir `ProviderId`). */
+const PROVIDER_LABELS: Record<ProviderId, string> = {
+  binance: 'Binance',
+  bybit: 'Bybit',
+}
 
 /** Fechas `YYYY-MM-DD` → `TimeRange` UTC de día completo (inclusivo); vacías → `undefined`. */
 export function buildRange(fromDate: string, toDate: string): TimeRange | undefined {
@@ -36,10 +43,14 @@ export function buildRange(fromDate: string, toDate: string): TimeRange | undefi
 
 export interface DataControlsProps {
   instruments: readonly Instrument[]
+  /** Catálogo del proveedor activo (sin los almacenados, que van en `instruments`). */
+  catalog: readonly Instrument[]
   instrument: Instrument
   timeframe: Timeframe
+  provider: ProviderId
   busy: boolean
   candleStore: CandleStoreId
+  onProviderChange: (provider: ProviderId) => void
   onInstrumentChange: (instrument: Instrument) => void
   onTimeframeChange: (timeframe: Timeframe) => void
   onCandleStoreChange: (store: CandleStoreId) => void
@@ -47,16 +58,19 @@ export interface DataControlsProps {
 }
 
 /**
- * Selector de instrumento/timeframe, proveedor de almacenamiento, rango de
- * fechas y descarga. Validación local: solo se notifica al padre cuando la
- * entrada es válida.
+ * Selector de proveedor, instrumento/timeframe, proveedor de almacenamiento,
+ * rango de fechas y descarga. Validación local: solo se notifica al padre
+ * cuando la entrada es válida.
  */
 export function DataControls({
   instruments,
+  catalog,
   instrument,
   timeframe,
+  provider,
   busy,
   candleStore,
+  onProviderChange,
   onInstrumentChange,
   onTimeframeChange,
   onCandleStoreChange,
@@ -97,11 +111,28 @@ export function DataControls({
   }
 
   const datalistId = 'data-controls__instruments'
-  const suggestions = [...new Set([...SUGGESTED_INSTRUMENTS, ...instruments.map(String)])].sort()
+  // D5: catálogo del proveedor ∪ instrumentos con datos almacenados; las
+  // sugerencias fijas solo mientras no haya nada de lo otro.
+  const known = [...new Set([...catalog, ...instruments].map(String))].sort()
+  const suggestions = known.length > 0 ? known : [...SUGGESTED_INSTRUMENTS].sort()
 
   return (
     <section className="data-controls" aria-label="Datos de mercado">
       <h2 className="panel-title">Datos de mercado</h2>
+
+      <Field htmlFor="data-controls__provider" label="Proveedor">
+        <select
+          id="data-controls__provider"
+          value={provider}
+          onChange={(event) => onProviderChange(event.target.value as ProviderId)}
+        >
+          {PROVIDER_IDS.map((id) => (
+            <option key={id} value={id}>
+              {PROVIDER_LABELS[id]}
+            </option>
+          ))}
+        </select>
+      </Field>
 
       <Field htmlFor="data-controls__instrument" label="Instrumento">
         <input

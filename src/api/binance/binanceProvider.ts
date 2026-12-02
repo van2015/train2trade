@@ -18,9 +18,11 @@ export interface BinanceProviderOptions {
 
 /**
  * Velas contra la API pública de Binance (`/api/v3/klines`): los códigos de
- * `Timeframe` coinciden con sus intervalos; fallos → `MarketDataError`.
+ * `Timeframe` coinciden con sus intervalos; el catálogo viene de
+ * `/api/v3/exchangeInfo`. Fallos → `MarketDataError`.
  */
 export class BinanceProvider implements MarketDataProvider {
+  readonly id = 'binance' as const
   readonly pageSize = PAGE_SIZE
   private readonly baseUrl: string
   private readonly fetchImpl: FetchLike
@@ -52,6 +54,30 @@ export class BinanceProvider implements MarketDataProvider {
     return candles
   }
 
+  /** Pares en `TRADING` de `exchangeInfo`; los no representables se descartan. */
+  async listInstruments(): Promise<readonly Instrument[]> {
+    const payload = await getJson(`${this.baseUrl}/api/v3/exchangeInfo`, {
+      baseUrl: this.baseUrl,
+      fetch: this.fetchImpl,
+      describeErrorBody: readErrorMessage,
+    })
+
+    const symbols = readSymbols(payload)
+    const instruments: Instrument[] = []
+    for (const entry of symbols) {
+      if (entry === null || typeof entry !== 'object') continue
+      const record = entry as Record<string, unknown>
+      if (record.status !== 'TRADING') continue
+      try {
+        instruments.push(Instrument.of(record.baseAsset, record.quoteAsset))
+      } catch {
+        // Símbolo no representable como Instrument (p. ej. con guiones): se
+        // descarta del catálogo en vez de romper el listado entero.
+      }
+    }
+    return instruments
+  }
+
   private buildUrl(instrument: Instrument, timeframe: Timeframe, range?: TimeRange): string {
     const from = range?.from
     const to = range?.to
@@ -80,6 +106,15 @@ function toCandleFields(row: unknown): unknown {
   if (!Array.isArray(row) || row.length < 6) return null
   const [time, open, high, low, close, volume] = row
   return { time, open, high, low, close, volume }
+}
+
+/** `symbols` de `exchangeInfo`; `[]` o error según la forma recibida. */
+function readSymbols(payload: unknown): unknown[] {
+  if (payload !== null && typeof payload === 'object' && 'symbols' in payload) {
+    const symbols = (payload as { symbols: unknown }).symbols
+    if (Array.isArray(symbols)) return symbols
+  }
+  throw new MarketDataError('Se esperaba un objeto con un array "symbols"', payload)
 }
 
 /** `msg` del cuerpo de error de Binance (best effort); `''` si no lo trae. */

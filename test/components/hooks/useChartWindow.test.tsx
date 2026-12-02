@@ -18,6 +18,7 @@ import { Instrument } from '@/domain/instruments/instrument'
 import { StorageCandleRepository } from '@/storage/storageCandleRepository'
 import { candle } from '../../support/candles'
 import { MemoryStorage } from '../../support/memoryStorage'
+import { fakeProvider } from '../../support/provider'
 
 const BTC = Instrument.of('BTC', 'USDT')
 const ETH = Instrument.of('ETH', 'USDT')
@@ -61,7 +62,7 @@ function useHarness(
       candles,
       settings,
       repository,
-      provider: { pageSize: PAGE_SIZE, getCandles },
+      provider: fakeProvider({ pageSize: PAGE_SIZE, getCandles }),
       reload,
       onStatus: (status) => setStatuses((previous) => [...previous, status]),
     }),
@@ -459,7 +460,7 @@ describe('rango inicial persistido', () => {
       candles: series(0, 1),
       settings: DEFAULT_INDICATOR_SETTINGS,
       repository: new StorageCandleRepository(new MemoryStorage()),
-      provider: { pageSize: PAGE_SIZE, getCandles },
+      provider: fakeProvider({ pageSize: PAGE_SIZE, getCandles }),
       reload: () => {},
       onStatus: () => {},
     }

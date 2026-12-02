@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { App } from '@/components/pages/App'
 import { BinanceProvider } from '@/api/binance/binanceProvider'
+import { BybitProvider } from '@/api/bybit/bybitProvider'
 import type { FetchLike } from '@/api/http'
 import type { MarketDataProvider } from '@/api/marketDataProvider'
 import { Candle } from '@/domain/candles/candle'
@@ -10,6 +11,7 @@ import { Instrument } from '@/domain/instruments/instrument'
 import type { CandleRepository } from '@/storage/candleRepository'
 import { IndexedDbCandleRepository } from '@/storage/indexedDbCandleRepository'
 import { StorageCandleRepository } from '@/storage/storageCandleRepository'
+import { InstrumentCatalogRepository } from '@/storage/instrumentCatalogRepository'
 import { ExperimentRepository } from '@/storage/experimentRepository'
 import { StrategyRepository } from '@/storage/strategyRepository'
 import type { StrategySpec } from '@/domain/strategies/spec'
@@ -18,6 +20,7 @@ import { DEFAULT_VOLUME_PROFILE_SETTINGS } from '@/components/utils/volumeProfil
 import { DEFAULT_BOX_STYLE } from '@/components/utils/boxDrawing'
 import { BoxDrawingPrimitive } from '@/components/utils/boxPrimitive'
 import { jsonResponse, kline } from '../../support/api'
+import { fakeProvider } from '../../support/provider'
 import { MemoryStorage } from '../../support/memoryStorage'
 import { smaCrossSpec } from '../../support/specs'
 import { IDBFactory } from 'fake-indexeddb'
@@ -35,6 +38,7 @@ function candle(time: number, close = 100): Candle {
 }
 
 let repository: StorageCandleRepository
+let catalogRepository: InstrumentCatalogRepository
 let experiments: ExperimentRepository
 let strategies: StrategyRepository
 let strategiesStorage: MemoryStorage
@@ -87,11 +91,12 @@ function renderApp(
     provider ?? new BinanceProvider({ fetch: fetchImpl as unknown as FetchLike })
   const utils = render(
     <App
+      providers={{ binance: marketProvider, bybit: fakeProvider({ id: 'bybit' }) }}
       repositories={{
         storage: repository,
         indexeddb,
       }}
-      provider={marketProvider}
+      catalogRepository={catalogRepository}
       experiments={experiments}
       strategies={strategies}
       uiStorage={uiStorage}
@@ -130,13 +135,18 @@ async function waitForChartData() {
   await waitFor(() => expect(screen.queryByTestId('chart-empty')).not.toBeInTheDocument())
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.clearAllMocks()
   seriesMock.created.length = 0
   chartEvents.emitRangeOnFitContent = false
   // El eje de tiempo del mock devuelve las coordenadas en segundos (identidad).
   timeScaleMock.coordinateToTime.mockImplementation((x) => x)
   repository = new StorageCandleRepository(new MemoryStorage())
+  // Catálogo fresco y vacío: el montaje no pide `exchangeInfo` (que contaría
+  // en los `fetchImpl` de los tests de velas) — el flujo de red del catálogo
+  // se cubre en los tests T6/T8 con su propio repositorio.
+  catalogRepository = new InstrumentCatalogRepository(new IDBFactory())
+  await catalogRepository.save('binance', [], Date.now())
   experiments = new ExperimentRepository(new MemoryStorage())
   strategiesStorage = new MemoryStorage()
   strategies = new StrategyRepository(strategiesStorage)
@@ -520,12 +530,11 @@ describe('App', () => {
   })
 
   it('muestra el error del exchange sin romper la pantalla', async () => {
-    const failing: MarketDataProvider = {
-      pageSize: 1000,
+    const failing: MarketDataProvider = fakeProvider({
       getCandles: vi.fn(async () => {
         throw new Error('El exchange respondió 400: Invalid symbol.')
       }),
-    }
+    })
     renderApp(failing)
 
     fireEvent.click(screen.getByRole('button', { name: 'Descargar velas' }))
@@ -886,7 +895,7 @@ describe('App', () => {
         .fn<MarketDataProvider['getCandles']>()
         .mockRejectedValueOnce(new Error('boom'))
         .mockResolvedValueOnce([])
-      renderApp({ pageSize: 1000, getCandles })
+      renderApp(fakeProvider({ pageSize: 1000, getCandles }))
 
       act(() =>
         rangeHandler()({
@@ -1206,6 +1215,177 @@ describe('App', () => {
       } finally {
         setBoxes.mockRestore()
       }
+    })
+  })
+
+  // T8 (multi-provider-plan): aceptación — el usuario elige proveedor, ve sus
+  // activos y lee precios; catálogo y velas se persisten y se leen primero.
+  describe('multi-proveedor (T8)', () => {
+    /** Opciones del datalist de instrumentos tal y como las ve el usuario. */
+    function suggestions(): (string | null)[] {
+      return [...document.querySelectorAll('#data-controls__instruments option')].map((option) =>
+        option.getAttribute('value'),
+      )
+    }
+
+    /** `fetch` que falla: simula «red apagada» para comprobar que no hace falta. */
+    const offlineFetch = vi.fn(async (): Promise<Response> => {
+      throw new TypeError('red apagada')
+    })
+
+    /** Registra App con un catálogo compartido entre montajes (misma fábrica). */
+    function renderWithCatalog(
+      catalogRepository: InstrumentCatalogRepository,
+      providers: { binance: MarketDataProvider; bybit: MarketDataProvider },
+      storage: MemoryStorage,
+    ) {
+      return render(
+        <App
+          providers={providers}
+          repositories={{
+            storage: new StorageCandleRepository(storage),
+            indexeddb: new IndexedDbCandleRepository(new IDBFactory()),
+          }}
+          catalogRepository={catalogRepository}
+          experiments={experiments}
+          strategies={strategies}
+          uiStorage={storage}
+        />,
+      )
+    }
+
+    it('elegir Bybit muestra sus activos y la descarga pasa por BybitProvider', async () => {
+      const binanceList = vi.fn<MarketDataProvider['listInstruments']>(async () => [
+        Instrument.of('DOGE', 'USDT'),
+      ])
+      const bybitList = vi.fn<MarketDataProvider['listInstruments']>(async () => [
+        Instrument.of('ETH', 'USDT'),
+        Instrument.of('ADA', 'USDT'),
+      ])
+      const bybitCandles = vi.fn<MarketDataProvider['getCandles']>(async () => [candle(1_000)])
+      const catalogRepository = new InstrumentCatalogRepository(new IDBFactory())
+      const storage = new MemoryStorage()
+      storage.setItem('ui:candle-store', 'storage')
+      renderWithCatalog(
+        catalogRepository,
+        {
+          binance: fakeProvider({ listInstruments: binanceList }),
+          bybit: fakeProvider({
+            id: 'bybit',
+            listInstruments: bybitList,
+            getCandles: bybitCandles,
+          }),
+        },
+        storage,
+      )
+
+      // Catálogo de Binance cargado (DOGE no está en las sugerencias fijas).
+      await waitFor(() => expect(suggestions()).toContain('DOGE/USDT'))
+      expect(binanceList).toHaveBeenCalledTimes(1)
+
+      fireEvent.change(screen.getByLabelText('Proveedor'), { target: { value: 'bybit' } })
+
+      await waitFor(() => expect(suggestions()).toEqual(['ADA/USDT', 'ETH/USDT']))
+      expect(bybitList).toHaveBeenCalledTimes(1)
+
+      fireEvent.click(screen.getByRole('button', { name: 'Descargar velas' }))
+
+      await waitFor(() => expect(bybitCandles).toHaveBeenCalledTimes(1))
+    })
+
+    it('las velas de Binance no se ven desde Bybit (serie por proveedor)', async () => {
+      const storage = new MemoryStorage()
+      storage.setItem('ui:candle-store', 'storage')
+      await new StorageCandleRepository(storage).save(
+        Instrument.of('BTC', 'USDT'),
+        Timeframe.HOUR,
+        [candle(1_700_000_000_000)],
+      )
+      const catalogRepository = new InstrumentCatalogRepository(new IDBFactory())
+      renderWithCatalog(
+        catalogRepository,
+        {
+          binance: fakeProvider({ listInstruments: async () => [] }),
+          bybit: fakeProvider({ id: 'bybit', listInstruments: async () => [] }),
+        },
+        storage,
+      )
+      await waitForChartData()
+
+      fireEvent.change(screen.getByLabelText('Proveedor'), { target: { value: 'bybit' } })
+
+      // La serie expuesta vacía (guard anti-mezcla): nada de Binance en Bybit.
+      await waitFor(() => expect(screen.getByTestId('chart-empty')).toBeInTheDocument())
+    })
+
+    it('con la red apagada el catálogo se sirve desde IndexedDB sin llamar (leer primero)', async () => {
+      const catalogRepository = new InstrumentCatalogRepository(new IDBFactory())
+      await catalogRepository.save('binance', [Instrument.of('BTC', 'USDT')], Date.now())
+      const storage = new MemoryStorage()
+      storage.setItem('ui:candle-store', 'storage')
+
+      // Montaje con la red apagada: el catálogo fresco viene del repo y no se
+      // intenta ni el catálogo ni ninguna vela.
+      const first = renderWithCatalog(
+        catalogRepository,
+        {
+          binance: new BinanceProvider({ fetch: offlineFetch as unknown as FetchLike }),
+          bybit: new BybitProvider({ fetch: offlineFetch as unknown as FetchLike }),
+        },
+        storage,
+      )
+      await waitFor(() => expect(suggestions()).toContain('BTC/USDT'))
+      expect(offlineFetch).not.toHaveBeenCalled()
+      first.unmount()
+
+      // «Recarga»: sigue sin pedirse nada a la API.
+      const reloadList = vi.fn<MarketDataProvider['listInstruments']>(async () => {
+        throw new TypeError('no debería llamarse')
+      })
+      renderWithCatalog(
+        catalogRepository,
+        {
+          binance: fakeProvider({ listInstruments: reloadList, getCandles: async () => [] }),
+          bybit: fakeProvider({ id: 'bybit', listInstruments: reloadList }),
+        },
+        storage,
+      )
+
+      await waitFor(() => expect(suggestions()).toContain('BTC/USDT'))
+      expect(reloadList).not.toHaveBeenCalled()
+      expect(offlineFetch).not.toHaveBeenCalled()
+    })
+
+    it('una clave legada no se lee: las velas viven en el esquema nuevo (D10)', async () => {
+      const storage = new MemoryStorage()
+      storage.setItem('ui:candle-store', 'storage')
+      // Velas del esquema anterior (sin segmento de proveedor).
+      storage.setItem(
+        'candles:BTC/USDT:1h',
+        JSON.stringify([
+          { time: 1_700_000_000_000, open: 1, high: 2, low: 0.5, close: 1.5, volume: 10 },
+        ]),
+      )
+      renderWithCatalog(
+        new InstrumentCatalogRepository(new IDBFactory()),
+        {
+          binance: fakeProvider({ listInstruments: async () => [] }),
+          bybit: fakeProvider({ id: 'bybit', listInstruments: async () => [] }),
+        },
+        storage,
+      )
+
+      // Lo legado no aparece (sin migración, sin lectura).
+      await waitFor(() => expect(screen.getByTestId('chart-empty')).toBeInTheDocument())
+
+      // El esquema nuevo sí: guardar con la vista acotada y releer.
+      await new StorageCandleRepository(storage)
+        .forProvider('binance')
+        .save(Instrument.of('BTC', 'USDT'), Timeframe.HOUR, [candle(1_700_000_000_000)])
+      fireEvent.change(screen.getByLabelText('Timeframe'), { target: { value: '1m' } })
+      fireEvent.change(screen.getByLabelText('Timeframe'), { target: { value: '1h' } })
+
+      await waitForChartData()
     })
   })
 })

@@ -1,6 +1,7 @@
 # Plan: multi-proveedor de datos (catálogo de activos + selección de proveedor)
 
-> **Estado: propuesto (2026-12-02) — sin implementar.**
+> **Estado: implementado (2026-12-02).** — T1…T9 completados con TDD (ver «Notas de
+> implementación» al final).
 > **Objetivo:** que el usuario elija el **proveedor de datos** de un listado y, dentro de él, los
 > **activos disponibles** de ese proveedor para leer sus precios; tanto el catálogo de activos como
 > los precios se **guardan en la persistencia si no están** y se **leen primero de ahí**, solo se
@@ -218,7 +219,7 @@ Convención: rojo → verde → `pnpm test && pnpm typecheck && pnpm format:chec
   _Rojo:_ `get` devuelve `null` si no hay; `save` + `get` roundtrip por proveedor aislado;
   entrada corrupta → `CorruptedStorageError`; `save` de un proveedor no pisa la de otro.
 - **T4 — catálogo de Binance** (`test/api/binance/binanceProvider.test.ts`, ampliado).
-  _Rojo:`listInstruments` con fixture de `exchangeInfo` ⇒ solo `TRADING`, mapeo
+  _Rojo:_ `listInstruments` con fixture de `exchangeInfo` ⇒ solo `TRADING`, mapeo
   base/quote → `Instrument`, símbolo no parseable descartado; HTTP de error → `MarketDataError`;
   `id === 'binance'`.
 - **T5 — Bybit** (`test/api/bybit/bybitProvider.test.ts` nuevo).
@@ -309,3 +310,39 @@ feat: add Bybit provider and Binance instrument catalog
 feat: add provider selector with catalog-backed suggestions
 docs: record multi-provider plan
 ```
+
+## Notas de implementación (2026-12-02)
+
+T1–T9 completados. Tests: **+66 netos** (1665 total): `providerId` (4), storage reescritos y
+ampliados (`storageCandleRepository` +6 con forProvider/legado, `indexedDbCandleRepository` +3 con
+upgrade v2, `instrumentCatalogRepository` +7, `providerChoice` +4), `binanceProvider` (+5),
+`bybitProvider` (15), `useMarketData` (+7 de catálogo), `DataControls` (+4) y `App` (+4 E2E).
+Diferencias respecto a los contratos propuestos de arriba:
+
+- **El catálogo del hook es solo el del proveedor** (no la unión): `MarketDataSlice.catalog` expone
+  el catálogo del proveedor activo y `instruments` sigue siendo lo almacenado; la unión
+  `catálogo ∪ almacenados ∪ fijas` la calcula `DataControls` (donde vive el datalist). El §4 del
+  diseño proponía la unión en el hook; la separación mantiene cada dato con su fuente.
+- **`catalogRepository` es opcional en `UseMarketDataOptions`**: ausente ⇒ sin efecto de catálogo
+  (`catalog` queda `[]`). La app siempre lo pasa; los tests que no miden catálogo no lo necesitan.
+- **Disparador del efecto = `provider.id`** (no el objeto): en tests el provider es un literal nuevo
+  por render y depender del objeto re-ejecutaría el efecto en bucle. El objeto se lee del closure.
+- **`DEFAULT_PROVIDER` vive en `domain/providers/providerId.ts`** (no en `providerChoice.ts`): lo
+  consumen también los repositorios de velas como valor por defecto del constructor, y domain no
+  debe importar de storage. `providerChoice` lo importa de ahí.
+- **Store nuevo en vez de recrear el v1**: `openMarketDatabase` abre a la versión 2 y **solo añade**
+  `candlesByProvider` + `instruments` — el store legado `candles` queda intacto y sin leer (D10).
+  `openCandlesDatabase`/`CANDLES_DB_NAME` desaparecen a favor de `marketDatabase.ts`
+  (`MARKET_DB_NAME`), que además comparte `toPromise`/`transactionDone` con el repositorio de
+  catálogo.
+- **`forProvider` devuelve `this` si el proveedor ya coincide**: con `useMemo` en `App` (por
+  `[candleStore, providerId]`) la identidad de la vista es estable, que es lo que exige el guard de
+  `stored.repository` en `useMarketData`.
+- **T8 (aceptación) en `App.test.tsx`** usa su propio `renderWithCatalog` (fábrica y storage
+  propios) para los casos de red; el resto de la suite comparte un catálogo **fresco y vacío**
+  sembrado en el `beforeEach` — sin ello, el montaje pediría `exchangeInfo` por el mismo `fetch`
+  que cuentan los tests de velas.
+- **Bybit `listInstruments` pagina con `cursor`** con techo de `MAX_CATALOG_PAGES` (50): un cursor
+  que nunca termina lanza `MarketDataError` en vez de buclar.
+- **Sugerencias reescritas** (D5): con catálogo o almacenados, esos; sin ninguno, las 5 fijas. El
+  test existente que mezclaba fijas + almacenados se reescribió (cambio de contrato deliberado).

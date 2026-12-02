@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { IDBFactory } from 'fake-indexeddb'
-import type { MarketDataProvider, TimeRange } from '@/api/marketDataProvider'
+import type { TimeRange } from '@/api/marketDataProvider'
 import { fetchMissing } from '@/components/hooks/fetchMissing'
 import { Timeframe } from '@/domain/candles/timeframe'
 import { Instrument } from '@/domain/instruments/instrument'
 import { IndexedDbCandleRepository } from '@/storage/indexedDbCandleRepository'
 import { candle } from '../../support/candles'
+import { fakeProvider } from '../../support/provider'
 
 const BTC = Instrument.of('BTC', 'USDT')
 const TF = Timeframe.HOUR
@@ -23,10 +24,10 @@ describe('fetchMissing + IndexedDbCandleRepository', () => {
   it('las páginas descargadas por la ventana quedan en la base de IndexedDB', async () => {
     const factory = new IDBFactory()
     const repository = new IndexedDbCandleRepository(factory)
-    const provider: MarketDataProvider = {
+    const provider = fakeProvider({
       pageSize: 1000,
       getCandles: async (_i, _t, range) => candlesFor(range),
-    }
+    })
 
     const outcome = await fetchMissing(
       { instrument: BTC, timeframe: TF, repository, provider },
@@ -45,10 +46,10 @@ describe('fetchMissing + IndexedDbCandleRepository', () => {
   it('dos pasadas consecutivas (zoom/pan) acumulan en la base', async () => {
     const factory = new IDBFactory()
     const repository = new IndexedDbCandleRepository(factory)
-    const provider: MarketDataProvider = {
+    const provider = fakeProvider({
       pageSize: 1000,
       getCandles: async (_i, _t, range) => candlesFor(range),
-    }
+    })
     const deps = { instrument: BTC, timeframe: TF, repository, provider }
 
     await fetchMissing(deps, { from: T0, to: T0 + 4 * HOUR })

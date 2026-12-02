@@ -1,7 +1,13 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
+import { IDBFactory } from 'fake-indexeddb'
 import type { MarketDataProvider, TimeRange } from '@/api/marketDataProvider'
-import { type MarketDataSource, useMarketData } from '@/components/hooks/useMarketData'
+import {
+  CATALOG_TTL_MS,
+  type MarketDataSource,
+  isCatalogFresh,
+  useMarketData,
+} from '@/components/hooks/useMarketData'
 import type { StoredChartUi } from '@/components/utils/chartUiStorage'
 import { DEFAULT_INDICATOR_SETTINGS } from '@/components/utils/indicatorLines'
 import { DEFAULT_BOX_STYLE, nextBoxId, type ChartBox } from '@/components/utils/boxDrawing'
@@ -9,13 +15,15 @@ import { nextProfileId } from '@/components/utils/profileDrawing'
 import { DEFAULT_VOLUME_PROFILE_SETTINGS } from '@/components/utils/volumeProfileData'
 import { Timeframe } from '@/domain/candles/timeframe'
 import { Instrument } from '@/domain/instruments/instrument'
+import { InstrumentCatalogRepository } from '@/storage/instrumentCatalogRepository'
 import { StorageCandleRepository } from '@/storage/storageCandleRepository'
 import { candle } from '../../support/candles'
 import { MemoryStorage } from '../../support/memoryStorage'
+import { fakeProvider } from '../../support/provider'
 
 const BTC = Instrument.of('BTC', 'USDT')
 const PAGE_SIZE = 1000 // tope de página que declara el proveedor falso
-const NO_PROVIDER: MarketDataProvider = { pageSize: PAGE_SIZE, getCandles: async () => [] }
+const NO_PROVIDER: MarketDataProvider = fakeProvider({ pageSize: PAGE_SIZE })
 
 const FROM = 1_700_000_000_000
 const box = (id: string): ChartBox => ({
@@ -96,7 +104,7 @@ describe('useMarketData', () => {
 
   it('un almacenamiento de velas corrupto deja la serie vacía y avisa en el status', async () => {
     const storage = new MemoryStorage()
-    storage.setItem('candles:BTC/USDT:1h', '{no es json')
+    storage.setItem('candles:binance:BTC/USDT:1h', '{no es json')
     const repository = new StorageCandleRepository(storage)
 
     const { result } = renderHook(() => useMarketData({ repository, provider: NO_PROVIDER }))
@@ -104,7 +112,7 @@ describe('useMarketData', () => {
     await waitFor(() =>
       expect(result.current.status).toEqual({
         kind: 'error',
-        text: 'Datos corruptos en "candles:BTC/USDT:1h": el JSON no es válido',
+        text: 'Datos corruptos en "candles:binance:BTC/USDT:1h": el JSON no es válido',
       }),
     )
     expect(result.current.candles).toEqual([])
@@ -227,7 +235,7 @@ describe('useMarketData', () => {
         hourly(range),
       )
       const { result } = renderHook(() =>
-        useMarketData({ repository, provider: { pageSize: PAGE_SIZE, getCandles } }),
+        useMarketData({ repository, provider: fakeProvider({ pageSize: PAGE_SIZE, getCandles }) }),
       )
 
       await act(async () => {
@@ -250,7 +258,7 @@ describe('useMarketData', () => {
       const repository = new StorageCandleRepository(new MemoryStorage())
       const getCandles = vi.fn<MarketDataProvider['getCandles']>(async () => [])
       const { result } = renderHook(() =>
-        useMarketData({ repository, provider: { pageSize: PAGE_SIZE, getCandles } }),
+        useMarketData({ repository, provider: fakeProvider({ pageSize: PAGE_SIZE, getCandles }) }),
       )
 
       await act(async () => {
@@ -274,7 +282,7 @@ describe('useMarketData', () => {
       await seed(repository, Timeframe.HOUR, 5)
       const getCandles = vi.fn<MarketDataProvider['getCandles']>(async () => [])
       const { result } = renderHook(() =>
-        useMarketData({ repository, provider: { pageSize: PAGE_SIZE, getCandles } }),
+        useMarketData({ repository, provider: fakeProvider({ pageSize: PAGE_SIZE, getCandles }) }),
       )
 
       await act(async () => {
@@ -296,7 +304,7 @@ describe('useMarketData', () => {
       })
       const getCandles = vi.fn<MarketDataProvider['getCandles']>(async () => [candle(FROM, 100)])
       const { result } = renderHook(() =>
-        useMarketData({ repository, provider: { pageSize: PAGE_SIZE, getCandles } }),
+        useMarketData({ repository, provider: fakeProvider({ pageSize: PAGE_SIZE, getCandles }) }),
       )
 
       await act(async () => {
@@ -309,6 +317,165 @@ describe('useMarketData', () => {
         text: expect.stringContaining('Almacenamiento lleno'),
       })
       expect(result.current.busy).toBe(false)
+    })
+  })
+
+  describe('catálogo de activos (T6, multi-provider-plan §3.2)', () => {
+    const ADA = Instrument.of('ADA', 'USDT')
+
+    function catalogSetup() {
+      const catalogRepository = new InstrumentCatalogRepository(new IDBFactory())
+      const listInstruments = vi.fn<MarketDataProvider['listInstruments']>(async () => [BTC, ADA])
+      const provider = fakeProvider({ listInstruments })
+      const repository = new StorageCandleRepository(new MemoryStorage())
+      return { catalogRepository, listInstruments, provider, repository }
+    }
+
+    it('isCatalogFresh usa el TTL de 24 h', () => {
+      const now = 1_700_000_000_000
+      expect(CATALOG_TTL_MS).toBe(24 * 60 * 60 * 1000)
+      expect(isCatalogFresh(now - 23 * 3_600_000, now)).toBe(true)
+      expect(isCatalogFresh(now - 25 * 3_600_000, now)).toBe(false)
+      expect(isCatalogFresh(now, now)).toBe(true)
+    })
+
+    it('sin datos persistidos pide el catálogo una vez y lo guarda (leer primero)', async () => {
+      const { catalogRepository, listInstruments, provider, repository } = catalogSetup()
+
+      const { result } = renderHook(() =>
+        useMarketData({ repository, provider, catalogRepository }),
+      )
+
+      await waitFor(() => expect(result.current.catalog).toHaveLength(2))
+      expect(listInstruments).toHaveBeenCalledTimes(1)
+      expect(await catalogRepository.get('binance')).toMatchObject({
+        instruments: ['BTC/USDT', 'ADA/USDT'],
+      })
+      expect(result.current.catalog.map(String)).toEqual(['BTC/USDT', 'ADA/USDT'])
+    })
+
+    it('con el catálogo fresco no hace ninguna llamada (solo lee el repo)', async () => {
+      const { catalogRepository, listInstruments, provider, repository } = catalogSetup()
+      await catalogRepository.save('binance', [BTC], Date.now())
+
+      const { result } = renderHook(() =>
+        useMarketData({ repository, provider, catalogRepository }),
+      )
+
+      await waitFor(() => expect(result.current.catalog).toHaveLength(1))
+      expect(listInstruments).not.toHaveBeenCalled()
+      expect(result.current.catalog.map(String)).toEqual(['BTC/USDT'])
+    })
+
+    it('caducado: sirve lo persistido al instante y refresca en segundo plano', async () => {
+      const { catalogRepository, provider, repository } = catalogSetup()
+      await catalogRepository.save('binance', [BTC], Date.now() - CATALOG_TTL_MS - 1)
+      // El refresh queda abierto: sin él, el mock resuelve antes de poder
+      // observar el estado stale que se sirve primero.
+      let releaseRefresh: (instruments: readonly Instrument[]) => void = () => undefined
+      const gated = vi.fn(
+        () =>
+          new Promise<readonly Instrument[]>((resolve) => {
+            releaseRefresh = resolve
+          }),
+      )
+      provider.listInstruments = gated
+
+      const { result } = renderHook(() =>
+        useMarketData({ repository, provider, catalogRepository }),
+      )
+
+      // Lo caducado se sirve ya (stale)…
+      await waitFor(() => expect(result.current.catalog.map(String)).toEqual(['BTC/USDT']))
+      // …y el refresh en background lo sustituye y lo guarda.
+      await act(async () => {
+        releaseRefresh([BTC, ADA])
+      })
+      await waitFor(() =>
+        expect(result.current.catalog.map(String)).toEqual(['BTC/USDT', 'ADA/USDT']),
+      )
+      expect(gated).toHaveBeenCalledTimes(1)
+      await waitFor(async () => {
+        const stored = await catalogRepository.get('binance')
+        expect(stored?.fetchedAt).toBeGreaterThan(Date.now() - 1000)
+      })
+    })
+
+    it('si el refresh falla se conserva lo servido (D11)', async () => {
+      const { catalogRepository, provider, repository } = catalogSetup()
+      await catalogRepository.save('binance', [BTC], Date.now() - CATALOG_TTL_MS - 1)
+      const failing = vi.fn<MarketDataProvider['listInstruments']>(async () => {
+        throw new Error('red caída')
+      })
+      const stale = fakeProvider({ listInstruments: failing })
+
+      const { result } = renderHook(() =>
+        useMarketData({ repository, provider: stale, catalogRepository }),
+      )
+
+      await waitFor(() => expect(failing).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(result.current.catalog.map(String)).toEqual(['BTC/USDT']))
+      expect(result.current.status).toBeNull() // sin status: degradar en silencio
+      expect(provider.listInstruments).not.toHaveBeenCalled()
+    })
+
+    it('si el repo está corrupto se intenta el fetch y un fallo deja catálogo vacío', async () => {
+      const { catalogRepository, provider, repository } = catalogSetup()
+      vi.spyOn(catalogRepository, 'get').mockRejectedValueOnce(new Error('corrupto'))
+      const failing = vi.fn<MarketDataProvider['listInstruments']>(async () => {
+        throw new Error('red caída')
+      })
+      const broken = fakeProvider({ listInstruments: failing })
+
+      const { result } = renderHook(() =>
+        useMarketData({ repository, provider: broken, catalogRepository }),
+      )
+
+      await waitFor(() => expect(failing).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(result.current.catalog).toEqual([]))
+      expect(result.current.status).toBeNull()
+      expect(provider.listInstruments).not.toHaveBeenCalled()
+    })
+
+    it('cambiar de proveedor relee el catálogo del nuevo y no mezcla', async () => {
+      const catalogRepository = new InstrumentCatalogRepository(new IDBFactory())
+      const binanceList = vi.fn<MarketDataProvider['listInstruments']>(async () => [BTC])
+      const bybitList = vi.fn<MarketDataProvider['listInstruments']>(async () => [ADA])
+      const repository = new StorageCandleRepository(new MemoryStorage())
+      const initialProps: { provider: MarketDataProvider } = {
+        provider: fakeProvider({ listInstruments: binanceList }),
+      }
+
+      const { result, rerender } = renderHook(
+        ({ provider }: { provider: MarketDataProvider }) =>
+          useMarketData({ repository, provider, catalogRepository }),
+        { initialProps },
+      )
+
+      await waitFor(() => expect(result.current.catalog.map(String)).toEqual(['BTC/USDT']))
+
+      rerender({ provider: fakeProvider({ id: 'bybit', listInstruments: bybitList }) })
+
+      // Nunca se expone el catálogo de otro proveedor (empieza vacío) y acaba
+      // con el del nuevo.
+      await waitFor(() => expect(result.current.catalog.map(String)).toEqual(['ADA/USDT']))
+      expect(binanceList).toHaveBeenCalledTimes(1)
+      expect(bybitList).toHaveBeenCalledTimes(1)
+      expect(await catalogRepository.get('bybit')).toMatchObject({ instruments: ['ADA/USDT'] })
+    })
+
+    it('las sugerencias del hook son catálogo ∪ almacenados', async () => {
+      const { catalogRepository, provider, repository } = catalogSetup()
+      const doge = Instrument.of('DOGE', 'USDT')
+      await repository.save(doge, Timeframe.HOUR, [candle(FROM, 100)])
+
+      const { result } = renderHook(() =>
+        useMarketData({ repository, provider, catalogRepository }),
+      )
+
+      await waitFor(() => expect(result.current.catalog).toHaveLength(2))
+      expect(result.current.instruments.map(String)).toEqual(['DOGE/USDT'])
+      expect(result.current.catalog.map(String)).toEqual(['BTC/USDT', 'ADA/USDT'])
     })
   })
 })
