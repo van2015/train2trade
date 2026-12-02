@@ -58,7 +58,7 @@ export function App({ repositories, provider, experiments, strategies, uiStorage
   const catalog = useStrategyCatalog({ strategies, onEditingOpened: nav.openChart })
   const store = useExperimentStore({ experiments })
   const sessions = useActiveSessions({ onSessionStarted: nav.openTestForward })
-  const windows = useWindows(data.source, sessions.activeCursor, initial)
+  const windows = useWindows(data.source, sessions.activeCursor, initial, nav.view)
 
   useChartUiPersistence({
     storage,

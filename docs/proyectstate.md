@@ -4,8 +4,13 @@
 > (arquitectura y fases) y [`refactors-no-realizados.md`](./refactors-no-realizados.md) (refactors aplazados).
 >
 > Última actualización: 2026-12-01 — `pnpm test && pnpm typecheck && pnpm format:check &&
-pnpm imports:check && pnpm docs:check` en verde (**1591 tests**, 115 archivos) y `pnpm build`
-> compila sin errores: **sin reajuste de la vista al pintar datos nuevos** (CandleChart): el
+pnpm imports:check && pnpm docs:check` en verde (**1599 tests**, 116 archivos) y `pnpm build`
+> compila sin errores: **solo la ventana activa hace autofill** (useChartWindow): en el
+> arranque únicamente la ventana de la vista activa rellena su rango persistido — las ocultas
+> (replay/test-forward) piden al abrir su pestaña (`sync` con `active`), eliminando las llamadas
+> duplicadas al provider (medidas y fijadas en `providerCalls.test.tsx`); el número de llamadas
+> por pasada = páginas de ≤ 1000 velas del hueco real (≤ 5 en paralelo). **Sin reajuste de la
+> vista al pintar datos nuevos** (CandleChart): el
 > viewport solo se encaja con los primeros datos (rango persistido o `fitContent`) o al quedar
 > sin velas (par/proveedor nuevo); con datos que llegan, lightweight-charts conserva el rango
 > lógico y re-aplicar el rango de la ventana —que puede estar detrás del chart si el usuario se

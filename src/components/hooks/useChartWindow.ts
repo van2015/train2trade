@@ -67,16 +67,20 @@ class WindowStore implements ChartWindow {
   private indicators: readonly ChartLine[]
   /** Cambia al cambiar de par: invalida las auto-cargas en vuelo del par anterior. */
   private generation = 0
+  /** Solo la activa rellena; las ocultas piden al abrir su pestaña. */
+  private active: boolean
 
   constructor(
     kind: WindowKind,
     source: MarketDataSource,
     cursor: number | null,
     initialRange: TimeRange = {},
+    active = true,
   ) {
     this.kind = kind
     this.source = source
     this.cursor = cursor
+    this.active = active
     this.indicators = buildLines(source.candles, source.settings)
     const candles = exposedCandles(source.candles, cursor)
     this.state = {
@@ -89,8 +93,9 @@ class WindowStore implements ChartWindow {
     this.snapshot = this.buildSnapshot()
     // R1: un rango sembrado pide sus datos ya; si no, el chart lo emite
     // equivalente y `setVisibleRange` lo descarta por eco sin llegar a
-    // `ensureData`.
-    void this.ensureData(initialRange)
+    // `ensureData`. Solo si la ventana es la activa: una oculta no rellena
+    // hasta que se abre (evita duplicar huecos con la activa en el arranque).
+    if (active) void this.ensureData(initialRange)
   }
 
   get range(): TimeRange {
@@ -135,8 +140,14 @@ class WindowStore implements ChartWindow {
     await this.ensureData(this.state.range)
   }
 
-  /** Adopta la fuente global (par, velas, indicadores) y el cursor de sesión. */
-  sync(source: MarketDataSource, cursor: number | null): void {
+  /**
+   * Adopta la fuente global (par, velas, indicadores), el cursor de sesión y
+   * el estado activo. Al pasar a activa (cambio de pestaña) rellena lo que
+   * falte de su rango: las ocultas no autofillan, solo lo que se abre.
+   */
+  sync(source: MarketDataSource, cursor: number | null, active = true): void {
+    const becameActive = active && !this.active
+    this.active = active
     const pairChanged =
       source.instrument !== this.source.instrument || source.timeframe !== this.source.timeframe
     const candlesChanged = source.candles !== this.source.candles
@@ -144,22 +155,25 @@ class WindowStore implements ChartWindow {
     const cursorChanged = cursor !== this.cursor
     this.source = source
     this.cursor = cursor
-    if (!pairChanged && !candlesChanged && !settingsChanged && !cursorChanged) return
 
-    if (pairChanged || candlesChanged || settingsChanged) {
-      this.indicators = buildLines(source.candles, source.settings)
+    if (pairChanged || candlesChanged || settingsChanged || cursorChanged) {
+      if (pairChanged || candlesChanged || settingsChanged) {
+        this.indicators = buildLines(source.candles, source.settings)
+      }
+
+      const candles = exposedCandles(source.candles, cursor)
+      const patch: Partial<WindowState> = { candles, lines: cropLines(this.indicators, candles) }
+      if (pairChanged) {
+        // Rango y mensajes del par anterior dejan de significar nada.
+        this.generation += 1
+        patch.range = {}
+        patch.busy = false
+        patch.status = null
+      }
+      this.apply(patch)
     }
 
-    const candles = exposedCandles(source.candles, cursor)
-    const patch: Partial<WindowState> = { candles, lines: cropLines(this.indicators, candles) }
-    if (pairChanged) {
-      // Rango y mensajes del par anterior dejan de significar nada.
-      this.generation += 1
-      patch.range = {}
-      patch.busy = false
-      patch.status = null
-    }
-    this.apply(patch)
+    if (becameActive) void this.ensureData(this.state.range)
   }
 
   /**
@@ -223,12 +237,13 @@ export function useChartWindow(
   source: MarketDataSource,
   cursor: number | null,
   initial?: StoredChartUi | null,
+  active = true,
 ): ChartWindow {
   const [store] = useState(
-    () => new WindowStore(kind, source, cursor, initialRangeFor(kind, source, initial)),
+    () => new WindowStore(kind, source, cursor, initialRangeFor(kind, source, initial), active),
   )
   useEffect(() => {
-    store.sync(source, cursor)
+    store.sync(source, cursor, active)
   })
   return store
 }

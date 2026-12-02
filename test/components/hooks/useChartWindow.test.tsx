@@ -449,6 +449,35 @@ describe('rango inicial persistido', () => {
     expect(getCandles).toHaveBeenCalledTimes(1)
   })
 
+  it('la ventana que no está activa no rellena hasta que se activa', async () => {
+    const getCandles = vi.fn(NO_FETCH)
+    const initial = chartUi('BTC/USDT:1h', { replay: { from: T0, to: T0 + 8 * HOUR } })
+    const source: MarketDataSource = {
+      instrument: BTC,
+      timeframe: TF,
+      candles: series(0, 1),
+      settings: DEFAULT_INDICATOR_SETTINGS,
+      repository: new StorageCandleRepository(new MemoryStorage()),
+      provider: { getCandles },
+      reload: () => {},
+      onStatus: () => {},
+    }
+
+    const { result, rerender } = renderHook(
+      ({ active }: { active: boolean }) => useChartWindow('replay', source, null, initial, active),
+      { initialProps: { active: false } },
+    )
+    await act(async () => {})
+
+    // Oculta: sin autofill en el ctor aunque tenga rango persistido.
+    expect(getCandles).not.toHaveBeenCalled()
+
+    // Al activarse (cambio de pestaña) rellena su rango.
+    rerender({ active: true })
+    await waitFor(() => expect(getCandles).toHaveBeenCalledTimes(1))
+    expect(result.current.range).toEqual({ from: T0, to: T0 + 8 * HOUR })
+  })
+
   it('sin rango persistido la ventana arranca vacía y no pide nada', async () => {
     const getCandles = vi.fn(NO_FETCH)
 
