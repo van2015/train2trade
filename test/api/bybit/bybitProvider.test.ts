@@ -2,9 +2,11 @@ import { describe, expect, it, vi } from 'vitest'
 import { BybitProvider } from '@/api/bybit/bybitProvider'
 import type { FetchLike } from '@/api/http'
 import { MarketDataError } from '@/api/marketDataProvider'
+import { Candle } from '@/domain/candles/candle'
 import { Timeframe } from '@/domain/candles/timeframe'
 import { Instrument } from '@/domain/instruments/instrument'
 import { jsonResponse } from '../../support/api'
+import { fakeWebSocketFactory } from '../../support/webSocket'
 
 const BTC_USDT = Instrument.of('BTC', 'USDT')
 
@@ -206,6 +208,117 @@ describe('BybitProvider', () => {
       )
 
       await expect(providerWith(fetchImpl).listInstruments()).rejects.toThrow(MarketDataError)
+    })
+  })
+
+  describe('streamCandles (T2)', () => {
+    const KLINE_MESSAGE = {
+      topic: 'kline.60.BTCUSDT',
+      type: 'snapshot',
+      data: [
+        {
+          start: 1_700_000_000_000,
+          end: 1_700_003_600_000,
+          interval: '60',
+          open: '100',
+          high: '110',
+          low: '90',
+          close: '105',
+          volume: '42',
+          confirm: false,
+        },
+      ],
+    }
+
+    function streamWith() {
+      const { factory, sockets } = fakeWebSocketFactory()
+      const provider = new BybitProvider({ webSocket: factory })
+      const onUpdate = vi.fn<(candle: Candle) => void>()
+      const onError = vi.fn<(error: MarketDataError) => void>()
+      const cancel = provider.streamCandles(BTC_USDT, Timeframe.HOUR, onUpdate, onError)
+      return { sockets, onUpdate, onError, cancel }
+    }
+
+    it('abre el socket público spot de Bybit', () => {
+      const { sockets } = streamWith()
+
+      expect(sockets).toHaveLength(1)
+      expect(sockets[0]?.url).toBe('wss://stream.bybit.com/v5/public/spot')
+    })
+
+    it('al abrir envía el subscribe del topic kline del timeframe', () => {
+      const { sockets } = streamWith()
+      sockets[0]?.open()
+
+      expect(sockets[0]?.sent).toEqual([
+        JSON.stringify({ op: 'subscribe', args: ['kline.60.BTCUSDT'] }),
+      ])
+    })
+
+    it('convierte un mensaje del topic en la vela en curso', () => {
+      const { sockets, onUpdate } = streamWith()
+      sockets[0]?.open()
+      sockets[0]?.message(KLINE_MESSAGE)
+
+      expect(onUpdate).toHaveBeenCalledTimes(1)
+      const [candle] = onUpdate.mock.calls[0] ?? []
+      expect(candle?.time).toBe(1_700_000_000_000)
+      expect(candle?.close).toBe(105)
+      expect(candle?.volume).toBe(42)
+    })
+
+    it('acks, heartbeats y otros topics se descartan sin cortar', () => {
+      const { sockets, onUpdate, onError } = streamWith()
+      sockets[0]?.open()
+
+      sockets[0]?.message({ success: true, ret_msg: '', op: 'subscribe', conn_id: 'abc' })
+      sockets[0]?.message({ type: 'pong' })
+      sockets[0]?.message({ ...KLINE_MESSAGE, topic: 'kline.1.ETHUSDT' })
+
+      expect(onUpdate).not.toHaveBeenCalled()
+      expect(onError).not.toHaveBeenCalled()
+      expect(sockets[0]?.closed).toBe(false)
+    })
+
+    it('un type error del exchange corta la suscripción y lo notifica', () => {
+      const { sockets, onError } = streamWith()
+      sockets[0]?.open()
+      sockets[0]?.message({ type: 'error', retCode: 10006, retMsg: 'Invalid subscription' })
+
+      expect(onError).toHaveBeenCalledTimes(1)
+      expect(onError.mock.calls[0]?.[0].name).toBe('MarketDataError')
+      expect(sockets[0]?.closed).toBe(true)
+    })
+
+    it('unsubscribe envía el mensaje y cierra (D6)', () => {
+      const { sockets, cancel } = streamWith()
+      sockets[0]?.open()
+      cancel()
+
+      expect(sockets[0]?.sent).toEqual([
+        JSON.stringify({ op: 'subscribe', args: ['kline.60.BTCUSDT'] }),
+        JSON.stringify({ op: 'unsubscribe', args: ['kline.60.BTCUSDT'] }),
+      ])
+      expect(sockets[0]?.closed).toBe(true)
+    })
+
+    it('un corte de red reconecta con backoff y re-suscribe (D11)', () => {
+      vi.useFakeTimers()
+      try {
+        const { sockets, onError } = streamWith()
+        sockets[0]?.drop()
+
+        expect(sockets).toHaveLength(1)
+        vi.advanceTimersByTime(1000)
+        expect(sockets).toHaveLength(2)
+        sockets[1]?.open()
+        expect(sockets[1]?.sent).toEqual([
+          JSON.stringify({ op: 'subscribe', args: ['kline.60.BTCUSDT'] }),
+        ])
+        expect(onError).not.toHaveBeenCalled()
+      } finally {
+        vi.useRealTimers()
+      }
     })
   })
 })

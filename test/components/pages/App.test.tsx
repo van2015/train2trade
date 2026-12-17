@@ -21,6 +21,7 @@ import { DEFAULT_BOX_STYLE } from '@/components/utils/boxDrawing'
 import { BoxDrawingPrimitive } from '@/components/utils/boxPrimitive'
 import { jsonResponse, kline } from '../../support/api'
 import { fakeProvider } from '../../support/provider'
+import { fakeWebSocketFactory } from '../../support/webSocket'
 import { MemoryStorage } from '../../support/memoryStorage'
 import { smaCrossSpec } from '../../support/specs'
 import { IDBFactory } from 'fake-indexeddb'
@@ -91,7 +92,10 @@ function renderApp(
     provider ?? new BinanceProvider({ fetch: fetchImpl as unknown as FetchLike })
   const utils = render(
     <App
-      providers={{ binance: marketProvider, bybit: fakeProvider({ id: 'bybit' }) }}
+      createProviders={() => ({
+        binance: marketProvider,
+        bybit: fakeProvider({ id: 'bybit' }),
+      })}
       repositories={{
         storage: repository,
         indexeddb,
@@ -1241,7 +1245,7 @@ describe('App', () => {
     ) {
       return render(
         <App
-          providers={providers}
+          createProviders={() => providers}
           repositories={{
             storage: new StorageCandleRepository(storage),
             indexeddb: new IndexedDbCandleRepository(new IDBFactory()),
@@ -1386,6 +1390,98 @@ describe('App', () => {
       fireEvent.change(screen.getByLabelText('Timeframe'), { target: { value: '1h' } })
 
       await waitForChartData()
+    })
+  })
+
+  // T6 (live-feed-plan): aceptación — el tick llega hasta el chart, la
+  // pestaña Replay no suscriba (D9) y la key del usuario llega al registry.
+  describe('feed en vivo y API key (T6)', () => {
+    const LAST_TIME = 1_700_000_000_000 + 8 * 3_600_000
+
+    /** Monta App con Binance real (fetch + WS falsos) y captura el registry. */
+    function renderLive() {
+      const { factory, sockets } = fakeWebSocketFactory()
+      const fetchImpl = vi.fn(async () => jsonResponse([kline(1_700_000_000_000)]))
+      const provider = new BinanceProvider({
+        fetch: fetchImpl as unknown as FetchLike,
+        webSocket: factory,
+      })
+      const create = vi.fn(() => ({
+        binance: provider,
+        bybit: fakeProvider({ id: 'bybit' }),
+      }))
+      render(
+        <App
+          createProviders={create}
+          repositories={{
+            storage: repository,
+            indexeddb: new IndexedDbCandleRepository(new IDBFactory()),
+          }}
+          catalogRepository={new InstrumentCatalogRepository(new IDBFactory())}
+          experiments={experiments}
+          strategies={strategies}
+          uiStorage={uiStorage}
+        />,
+      )
+      return { sockets, create, fetchImpl }
+    }
+
+    it('un mensaje kline actualiza la vela pintada en el chart', async () => {
+      await seedCandles()
+      const { sockets } = renderLive()
+      await waitForChartData()
+      const setData = seriesMock.created[0]?.setData as ReturnType<typeof vi.fn>
+      setData.mockClear()
+
+      sockets[0]?.message({
+        e: 'kline',
+        k: { t: LAST_TIME, o: '100', h: '110', l: '90', c: '999', v: '42' },
+      })
+
+      // El coalescer del feed (D10) guarda a los ~1 s; el repintado llega después.
+      await waitFor(
+        () =>
+          expect(setData).toHaveBeenCalledWith(
+            expect.arrayContaining([expect.objectContaining({ close: 999 })]),
+          ),
+        { timeout: 4000 },
+      )
+    })
+
+    it('cambiar de timeframe cancela la suscripción vieja y abre la nueva', async () => {
+      await seedCandles()
+      const { sockets } = renderLive()
+      await waitForChartData()
+      expect(sockets).toHaveLength(1)
+      expect(sockets[0]?.url).toContain('@kline_1h')
+
+      fireEvent.change(screen.getByLabelText('Timeframe'), { target: { value: '1d' } })
+
+      await waitFor(() => expect(sockets).toHaveLength(2))
+      expect(sockets[0]?.closed).toBe(true)
+      expect(sockets[1]?.url).toContain('@kline_1d')
+    })
+
+    it('la pestaña Replay cancela el feed y no vuelve a suscribir (D9)', async () => {
+      await seedCandles()
+      const { sockets } = renderLive()
+      await waitForChartData()
+      expect(sockets).toHaveLength(1)
+
+      fireEvent.click(screen.getByRole('tab', { name: 'Replay' }))
+
+      await waitFor(() => expect(sockets[0]?.closed).toBe(true))
+      expect(sockets).toHaveLength(1) // ninguna suscripción nueva en Replay
+    })
+
+    it('guardar una key la persiste y la pasa al registry (D7/D8)', async () => {
+      const { create } = renderLive()
+
+      fireEvent.change(screen.getByLabelText('Clave API'), { target: { value: 'mi-key' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar clave' }))
+
+      expect(uiStorage.getItem('ui:provider-keys')).toBe(JSON.stringify({ binance: 'mi-key' }))
+      expect(create).toHaveBeenCalledWith({ binance: 'mi-key' })
     })
   })
 })

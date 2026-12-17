@@ -15,3 +15,10 @@ export const DEFAULT_PROVIDER: ProviderId = 'binance'
 export function isProviderId(value: unknown): value is ProviderId {
   return typeof value === 'string' && (PROVIDER_IDS as readonly string[]).includes(value)
 }
+
+/**
+ * API keys del usuario por proveedor (plan `live-feed-plan.md`): tipo puro —
+ * lo consumen `storage/providerKeys` (persistencia) y
+ * `api/providerRegistry` (inyección) sin acoplarlos entre sí.
+ */
+export type ProviderKeys = Partial<Record<ProviderId, string>>

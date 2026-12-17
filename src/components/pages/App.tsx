@@ -1,9 +1,10 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { MarketDataProvider } from '@/api/marketDataProvider'
-import type { ProviderId } from '@/domain/providers/providerId'
+import type { ProviderId, ProviderKeys } from '@/domain/providers/providerId'
 import type { CandleRepository, CandleStoreId } from '@/storage/candleRepository'
 import { loadCandleStore, saveCandleStore } from '@/storage/candleStoreChoice'
 import { loadProviderChoice, saveProviderChoice } from '@/storage/providerChoice'
+import { loadProviderKeys, saveProviderKeys } from '@/storage/providerKeys'
 import type { InstrumentCatalogRepository } from '@/storage/instrumentCatalogRepository'
 import { ExperimentRepository } from '@/storage/experimentRepository'
 import { StrategyRepository } from '@/storage/strategyRepository'
@@ -20,8 +21,12 @@ import { browserStorage } from '@/components/utils/browserStorage'
 import { loadChartUi } from '@/components/utils/chartUiStorage'
 
 export interface AppProps {
-  /** Registro de proveedores de datos; cuál activo decide la UI (selector en Datos). */
-  providers: Record<ProviderId, MarketDataProvider>
+  /**
+   * Constructor del registro de proveedores con las keys del usuario (plan
+   * `live-feed-plan.md`, D7): cambiar una key reconstruye las instancias y el
+   * feed se re-suscribe. Cuál activo decide la UI (selector en Datos).
+   */
+  createProviders: (keys: ProviderKeys) => Record<ProviderId, MarketDataProvider>
   /** Los dos almacenes de velas tras el mismo contrato; cuál activo decide la UI. */
   repositories: Record<CandleStoreId, CandleRepository>
   /** Catálogo de activos persistido (siempre IndexedDB, D3). */
@@ -40,7 +45,7 @@ export interface AppProps {
  * su pestaña.
  */
 export function App({
-  providers,
+  createProviders,
   repositories,
   catalogRepository,
   experiments,
@@ -59,6 +64,8 @@ export function App({
   const [candleStore, setCandleStore] = useState<CandleStoreId>(() => loadCandleStore(storage))
   /** Proveedor de datos activo (selector en Datos); la elección se persiste. */
   const [providerId, setProviderId] = useState<ProviderId>(() => loadProviderChoice(storage))
+  /** API keys del usuario por proveedor (plan `live-feed-plan.md`, D8). */
+  const [keys, setKeys] = useState<ProviderKeys>(() => loadProviderKeys(storage))
   const handleCandleStoreChange = useCallback(
     (next: CandleStoreId) => {
       setCandleStore(next)
@@ -73,7 +80,23 @@ export function App({
     },
     [storage],
   )
+  /** Guarda (o borra, con `''`) la key del proveedor activo y reconstruye. */
+  const handleKeyChange = useCallback(
+    (key: string) => {
+      setKeys((previous) => {
+        const next: ProviderKeys = { ...previous }
+        if (key === '') delete next[providerId]
+        else next[providerId] = key
+        saveProviderKeys(storage, next)
+        return next
+      })
+    },
+    [providerId, storage],
+  )
 
+  // Instancias del registro con las keys vigentes (D7): cambiar la key las
+  // reconstruye y el feed se re-suscribe con el nuevo `provider`.
+  const providers = useMemo(() => createProviders(keys), [createProviders, keys])
   const provider = providers[providerId]
   // Vista de velas acotada al proveedor activo (D8): identidad estable por
   // `[candleStore, providerId]` — el guard de `useMarketData` la compara.
@@ -82,8 +105,23 @@ export function App({
     [repositories, candleStore, providerId],
   )
 
+  // Pestaña Gráfico activa y página visible (D5): solo así emite el feed.
+  const [pageVisible, setPageVisible] = useState(() => document.visibilityState !== 'hidden')
+  useEffect(() => {
+    const onChange = () => setPageVisible(document.visibilityState !== 'hidden')
+    document.addEventListener('visibilitychange', onChange)
+    return () => document.removeEventListener('visibilitychange', onChange)
+  }, [])
+
   const nav = useMainView(initial?.view)
-  const data = useMarketData({ repository, provider, catalogRepository, initial })
+  const liveEnabled = nav.view === 'chart' && pageVisible
+  const data = useMarketData({
+    repository,
+    provider,
+    catalogRepository,
+    liveEnabled,
+    initial,
+  })
   const catalog = useStrategyCatalog({ strategies, onEditingOpened: nav.openChart })
   const store = useExperimentStore({ experiments })
   const sessions = useActiveSessions({ onSessionStarted: nav.openTestForward })
@@ -122,6 +160,9 @@ export function App({
           onCandleStoreChange={handleCandleStoreChange}
           provider={providerId}
           onProviderChange={handleProviderChange}
+          apiKey={keys[providerId] ?? ''}
+          onKeyChange={handleKeyChange}
+          live={liveEnabled && provider.streamCandles !== undefined}
           data={data}
           windows={windows}
           catalog={catalog}

@@ -41,6 +41,11 @@ export interface AppSidebarProps {
   onCandleStoreChange: (store: CandleStoreId) => void
   provider: ProviderId
   onProviderChange: (provider: ProviderId) => void
+  /** Key del proveedor activo y su guardado (plan `live-feed-plan.md`, D8). */
+  apiKey: string
+  onKeyChange: (key: string) => void
+  /** El feed en vivo está emitiendo (pestaña Gráfico + página visible). */
+  live: boolean
 }
 
 interface SectionShellProps {
@@ -55,6 +60,9 @@ function DataSection({
   onCandleStoreChange,
   provider,
   onProviderChange,
+  apiKey,
+  onKeyChange,
+  live,
   open,
   onToggle,
 }: SectionShellProps & {
@@ -64,6 +72,9 @@ function DataSection({
   onCandleStoreChange: (store: CandleStoreId) => void
   provider: ProviderId
   onProviderChange: (provider: ProviderId) => void
+  apiKey: string
+  onKeyChange: (key: string) => void
+  live: boolean
 }) {
   return (
     <SidebarSection id="datos" title="Datos" open={open} onToggle={onToggle}>
@@ -76,6 +87,9 @@ function DataSection({
         busy={fetching}
         candleStore={candleStore}
         onProviderChange={onProviderChange}
+        apiKey={apiKey}
+        onKeyChange={onKeyChange}
+        live={live}
         onInstrumentChange={data.onInstrumentChange}
         onTimeframeChange={data.onTimeframeChange}
         onCandleStoreChange={onCandleStoreChange}
@@ -189,6 +203,9 @@ export function AppSidebar({
   onCandleStoreChange,
   provider,
   onProviderChange,
+  apiKey,
+  onKeyChange,
+  live,
 }: AppSidebarProps) {
   const storage = uiStorage === undefined ? browserStorage() : uiStorage
 
@@ -254,6 +271,9 @@ export function AppSidebar({
           onCandleStoreChange={onCandleStoreChange}
           provider={provider}
           onProviderChange={onProviderChange}
+          apiKey={apiKey}
+          onKeyChange={onKeyChange}
+          live={live}
           open={openSection === 'datos'}
           onToggle={handleToggleSection}
         />

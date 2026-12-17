@@ -5,6 +5,7 @@ import {
   describeFetchError,
   fetchMissing,
 } from '@/components/hooks/fetchMissing'
+import { useLiveFeed } from '@/components/hooks/useLiveFeed'
 import {
   DEFAULT_INDICATOR_SETTINGS,
   type IndicatorSettings,
@@ -105,6 +106,11 @@ export interface UseMarketDataOptions {
    */
   catalogRepository?: InstrumentCatalogRepository
   /**
+   * Feed en vivo de la vela en curso (plan `live-feed-plan.md`, D5): solo la
+   * pestaña Gráfico activa y la página visible. Ausente ⇒ apagado.
+   */
+  liveEnabled?: boolean
+  /**
    * Estado persistido del gráfico (plan `chart-persistence-plan.md`): semilla
    * del arranque. `null`/ausente ⇒ defaults. Las herramientas de dibujo no
    * vienen aquí: son estado de sesión (D5).
@@ -116,6 +122,7 @@ export function useMarketData({
   repository,
   provider,
   catalogRepository,
+  liveEnabled = false,
   initial = null,
 }: UseMarketDataOptions): MarketDataSlice {
   // Los ids restaurados adelantan los contadores (D8) antes del primer
@@ -284,6 +291,18 @@ export function useMarketData({
   const reload = useCallback(() => {
     setVersion((current) => current + 1)
   }, [])
+
+  // Feed en vivo (D4/D5): el tick entra por el mismo camino que una descarga
+  // — save + reload — con el coalescer del hook (D10).
+  useLiveFeed({
+    enabled: liveEnabled,
+    provider,
+    instrument,
+    timeframe,
+    repository,
+    reload,
+    onError: (error) => setStatus({ kind: 'error', text: describeError(error) }),
+  })
 
   const onFetch = async (range: TimeRange | undefined) => {
     setBusy(true)

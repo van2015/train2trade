@@ -175,6 +175,7 @@ flowchart TB
         IndexedDbCandleRepo["IndexedDbCandleRepository"]
         CandleStoreChoice["loadCandleStore / saveCandleStore"]
         ProviderChoice["loadProviderChoice / saveProviderChoice"]
+        ProviderKeys["loadProviderKeys / saveProviderKeys"]
         CatalogRepo["InstrumentCatalogRepository"]
         MarketDatabase["marketDatabase (apertura IDB v2)"]
         ExperimentRepository["ExperimentRepository"]
@@ -1501,8 +1502,9 @@ elección de proveedor de velas, en `src/storage/`):
 | `storage/store.ts`                  | `storeKeys(storage)`, `prefixedKeys(storage, prefix)`, `parseStoredJson(raw, key)`, `removeStored(storage, key)`, `clearPrefix(storage, prefix)` — claves/borrado/JSON compartidos por los repositorios con `Storage`                                                                                      |
 | `storage/candleStoreChoice.ts`      | `loadCandleStore(storage)`, `saveCandleStore(storage, id)`, `DEFAULT_CANDLE_STORE` — elección del almacén de velas persistida en `ui:candle-store` (selector en la UI)                                                                                                                                     |
 | `storage/providerChoice.ts`         | `loadProviderChoice(storage)`, `saveProviderChoice(storage, id)` — elección del proveedor de datos persistida en `ui:market-provider` (selector en la UI)                                                                                                                                                  |
+| `storage/providerKeys.ts`           | `loadProviderKeys(storage)`, `saveProviderKeys(storage, keys)` — API keys del usuario por proveedor en `ui:provider-keys` (plan `live-feed-plan.md` D8; blob validado con `isProviderId`, fallo ⇒ `{}`)                                                                                                    |
 | `storage/marketDatabase.ts`         | `openMarketDatabase(factory)`, `MARKET_DB_NAME`, `CANDLES_STORE` (legado), `CANDLES_BY_PROVIDER_STORE`, `INSTRUMENTS_STORE`, `toPromise`, `transactionDone` — apertura/upgrade v2 de la base de datos de mercado (velas + catálogos; la reutilizan los repositorios y los tests para sembrar datos crudos) |
-| `providers/providerId.ts`           | `PROVIDER_IDS`, `DEFAULT_PROVIDER`, `isProviderId(value)` — identidad de proveedor de datos (`ProviderId`), hoja consumida por `src/api` y `storage`                                                                                                                                                       |
+| `providers/providerId.ts`           | `PROVIDER_IDS`, `DEFAULT_PROVIDER`, `isProviderId(value)`, `ProviderKeys` (tipo) — identidad de proveedor de datos (`ProviderId`) y sus keys, hoja consumida por `src/api` y `storage`                                                                                                                     |
 | `numbers.ts`                        | `isUnitFraction(value)` — hoja compartida por `strategies`/`portfolio`/`replay`                                                                                                                                                                                                                            |
 | `guards.ts`                         | `isRecord(value)`, `isFiniteNumber(value)`, `isPositiveNumber(value)` — predicados de forma compartidos por `strategies`, `storage`, `trading` y `backtest`                                                                                                                                                |
 | `candles/normalize.ts`              | `normalizeCandles(raw)` — deduplica y ordena                                                                                                                                                                                                                                                               |
@@ -1534,7 +1536,7 @@ elección de proveedor de velas, en `src/storage/`):
 | `backtest/optimization.ts`          | `runOptimization(config)`, `MAX_OPTIMIZATION_RUNS` (§13)                                                                                                                                                                                                                                                   |
 | `backtest/robustness.ts`            | `analyzeRobustness(result, options)` (§13)                                                                                                                                                                                                                                                                 |
 
-Tipos (alias/DTO de construcción): `CandleFields`, `CandleRange`, `CandleStoreId`, `ProviderId`, `StoredCatalog`, `TimeframeCode`, `CsvDelimiter`,
+Tipos (alias/DTO de construcción): `CandleFields`, `CandleRange`, `CandleStoreId`, `ProviderId`, `ProviderKeys`, `StoredCatalog`, `TimeframeCode`, `CsvDelimiter`,
 `CsvTimestampFormat`, `CsvColumnRef`, `CsvCandlesImporterOptions`, `SeriesRef`, `PriceSeriesRef`,
 `PriceExpr`, `PriceLevel`, `OrderExecution`, `SignalAction`, `SignalConfig`, `StrategyDefinition`,
 `StrategySpec`, `RuleSpec`, `IndicatorSpec`, `EntrySpec`, `TriggerSpec`, `TriggerAction`,

@@ -4,9 +4,12 @@ import { Timeframe, type TimeframeCode } from '@/domain/candles/timeframe'
 import { Instrument } from '@/domain/instruments/instrument'
 import { candleLimitForRange } from '@/api/candleRequest'
 import { getJson, type FetchLike } from '@/api/http'
+import { openKlineStream } from '@/api/klineStream'
 import { MarketDataError, type MarketDataProvider, type TimeRange } from '@/api/marketDataProvider'
+import { openWebSocket, type WebSocketFactory } from '@/api/webSocket'
 
 const DEFAULT_BASE_URL = 'https://api.bybit.com'
+const DEFAULT_WS_URL = 'wss://stream.bybit.com/v5/public/spot'
 
 /** Tope de `/v5/market/kline`: Bybit sirve como máximo 1000 velas por petición. */
 const PAGE_SIZE = 1000
@@ -27,13 +30,22 @@ const MAX_CATALOG_PAGES = 50
 export interface BybitProviderOptions {
   baseUrl?: string
   fetch?: FetchLike
+  /**
+   * Aceptada y **no usada**: los datos públicos de Bybit (REST y WebSocket)
+   * no requieren key (plan `live-feed-plan.md`, D2). El campo existe para el
+   * inyectado genérico del registro de proveedores.
+   */
+  apiKey?: string
+  /** Fábrica de WS inyectable (tests). */
+  webSocket?: WebSocketFactory
 }
 
 /**
  * Velas contra la API pública V5 de Bybit (`/v5/market/kline`, categoría
  * `spot`) y catálogo desde `/v5/market/instruments-info`. Sus respuestas
  * envuelven el resultado en `retCode`/`result` y las velas llegan **de más
- * reciente a más antigua** — se invierten antes de `normalizeCandles`.
+ * reciente a más antigua** — se invierten antes de `normalizeCandles`. El
+ * stream en vivo usa el canal público `kline.{interval}.{symbol}`.
  * Fallos → `MarketDataError`.
  */
 export class BybitProvider implements MarketDataProvider {
@@ -41,10 +53,12 @@ export class BybitProvider implements MarketDataProvider {
   readonly pageSize = PAGE_SIZE
   private readonly baseUrl: string
   private readonly fetchImpl: FetchLike
+  private readonly wsFactory: WebSocketFactory
 
   constructor(options: BybitProviderOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL
     this.fetchImpl = options.fetch ?? ((url) => fetch(url))
+    this.wsFactory = options.webSocket ?? openWebSocket
   }
 
   async getCandles(
@@ -132,6 +146,31 @@ export class BybitProvider implements MarketDataProvider {
 
     throw new MarketDataError(`El catálogo no terminó en ${MAX_CATALOG_PAGES} páginas`)
   }
+
+  /**
+   * Vela en curso por el canal público `kline.{interval}.{symbol}` (plan
+   * `live-feed-plan.md`, D1): subscribe/unsubscribe en el handshake de Bybit,
+   * reconexión silenciosa (`openKlineStream`).
+   */
+  streamCandles(
+    instrument: Instrument,
+    timeframe: Timeframe,
+    onUpdate: (candle: Candle) => void,
+    onError?: (error: MarketDataError) => void,
+  ): () => void {
+    const topic = `kline.${INTERVALS[timeframe.code]}.${instrument.exchangeSymbol}`
+    const subscribe = JSON.stringify({ op: 'subscribe', args: [topic] })
+    const unsubscribe = JSON.stringify({ op: 'unsubscribe', args: [topic] })
+
+    return openKlineStream({
+      connect: () => this.wsFactory(DEFAULT_WS_URL),
+      onOpen: (socket) => socket.send(subscribe),
+      onCancel: (socket) => socket.send(unsubscribe),
+      parse: (data) => parseKlineTopic(data, topic),
+      onUpdate,
+      onError: onError ?? (() => undefined),
+    })
+  }
 }
 
 /**
@@ -160,6 +199,48 @@ function toCandleFields(row: unknown): unknown {
   if (!Array.isArray(row) || row.length < 6) return null
   const [time, open, high, low, close, volume] = row
   return { time, open, high, low, close, volume }
+}
+
+/**
+ * Mensaje del canal `kline.{interval}.{symbol}` → vela en curso; `null` para
+ * acks, heartbeats, otros topics o velas malformadas (se descartan, no cortan
+ * el stream). Un `type: error` del exchange es fatal.
+ */
+function parseKlineTopic(data: string, topic: string): Candle | null {
+  const payload = safeJsonParse(data)
+  if (payload === null || typeof payload !== 'object') return null
+  const record = payload as Record<string, unknown>
+
+  if (record.type === 'error') {
+    throw new MarketDataError('El stream rechazó la suscripción', record)
+  }
+  if (record.topic !== topic || !Array.isArray(record.data)) return null
+
+  // El topic trae una sola actualización; la vela en curso es la primera.
+  const first = record.data[0]
+  if (first === null || typeof first !== 'object') return null
+  const fields = first as Record<string, unknown>
+  try {
+    return Candle.from({
+      time: fields.start,
+      open: fields.open,
+      high: fields.high,
+      low: fields.low,
+      close: fields.close,
+      volume: fields.volume,
+    })
+  } catch {
+    return null
+  }
+}
+
+/** `JSON.parse` tolerante: un cuerpo no JSON es un mensaje descartable, no un error. */
+function safeJsonParse(data: string): unknown {
+  try {
+    return JSON.parse(data)
+  } catch {
+    return null
+  }
 }
 
 /** `retMsg` del cuerpo de respuesta V5 (best effort); `''` si no lo trae. */

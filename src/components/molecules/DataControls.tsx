@@ -1,12 +1,14 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Timeframe } from '@/domain/candles/timeframe'
 import { Instrument } from '@/domain/instruments/instrument'
 import { PROVIDER_IDS, type ProviderId } from '@/domain/providers/providerId'
 import { describeError } from '@/domain/errors'
 import type { TimeRange } from '@/api/marketDataProvider'
+import { PROVIDER_REGISTRY } from '@/api/providerRegistry'
 import type { CandleStoreId } from '@/storage/candleRepository'
 import { Field } from '@/components/atoms/Field'
 import { Button } from '@/components/atoms/Button'
+import { Hint } from '@/components/atoms/Hint'
 
 const SUGGESTED_INSTRUMENTS = ['BTC/USDT', 'ETH/USDT', 'SOL/USDT', 'BNB/USDT', 'XRP/USDT']
 
@@ -15,12 +17,6 @@ const STORE_OPTIONS: readonly { id: CandleStoreId; label: string }[] = [
   { id: 'indexeddb', label: 'IndexedDB' },
   { id: 'storage', label: 'Local (localStorage)' },
 ]
-
-/** Etiquetas del selector de proveedor (añadir entrada al añadir `ProviderId`). */
-const PROVIDER_LABELS: Record<ProviderId, string> = {
-  binance: 'Binance',
-  bybit: 'Bybit',
-}
 
 /** Fechas `YYYY-MM-DD` → `TimeRange` UTC de día completo (inclusivo); vacías → `undefined`. */
 export function buildRange(fromDate: string, toDate: string): TimeRange | undefined {
@@ -50,6 +46,11 @@ export interface DataControlsProps {
   provider: ProviderId
   busy: boolean
   candleStore: CandleStoreId
+  /** Key del proveedor activo y su guardado (plan `live-feed-plan.md`, D8). */
+  apiKey: string
+  onKeyChange: (key: string) => void
+  /** El feed en vivo está emitiendo (pestaña Gráfico + página visible). */
+  live: boolean
   onProviderChange: (provider: ProviderId) => void
   onInstrumentChange: (instrument: Instrument) => void
   onTimeframeChange: (timeframe: Timeframe) => void
@@ -58,9 +59,9 @@ export interface DataControlsProps {
 }
 
 /**
- * Selector de proveedor, instrumento/timeframe, proveedor de almacenamiento,
- * rango de fechas y descarga. Validación local: solo se notifica al padre
- * cuando la entrada es válida.
+ * Selector de proveedor (con su API key), instrumento/timeframe, proveedor de
+ * almacenamiento, rango de fechas y descarga. Validación local: solo se
+ * notifica al padre cuando la entrada es válida.
  */
 export function DataControls({
   instruments,
@@ -70,6 +71,9 @@ export function DataControls({
   provider,
   busy,
   candleStore,
+  apiKey,
+  onKeyChange,
+  live,
   onProviderChange,
   onInstrumentChange,
   onTimeframeChange,
@@ -81,6 +85,11 @@ export function DataControls({
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [rangeError, setRangeError] = useState<string | null>(null)
+  const [keyText, setKeyText] = useState(apiKey)
+  // Cambiar de proveedor muestra la key de ese proveedor (si la tiene).
+  useEffect(() => {
+    setKeyText(apiKey)
+  }, [apiKey, provider])
 
   const commitInstrument = (raw: string): boolean => {
     if (!Instrument.isValid(raw)) return false
@@ -128,11 +137,37 @@ export function DataControls({
         >
           {PROVIDER_IDS.map((id) => (
             <option key={id} value={id}>
-              {PROVIDER_LABELS[id]}
+              {PROVIDER_REGISTRY[id].label}
             </option>
           ))}
         </select>
       </Field>
+
+      <Field htmlFor="data-controls__apikey" label="Clave API">
+        <input
+          id="data-controls__apikey"
+          type="password"
+          value={keyText}
+          autoComplete="off"
+          placeholder={PROVIDER_REGISTRY[provider].requiresApiKey ? 'Requerida' : 'Opcional'}
+          onChange={(event) => setKeyText(event.target.value)}
+        />
+        <div className="field__row">
+          <Button onClick={() => onKeyChange(keyText.trim())}>Guardar clave</Button>
+          {keyText !== '' && <Button onClick={() => onKeyChange('')}>Quitar</Button>}
+        </div>
+        <Hint data-testid="apikey-hint">
+          {PROVIDER_REGISTRY[provider].requiresApiKey
+            ? 'Este proveedor necesita su clave para funcionar.'
+            : 'Opcional: este proveedor funciona sin clave.'}
+        </Hint>
+      </Field>
+
+      {live && (
+        <p className="status status--success" role="status" data-testid="live-indicator">
+          ● En vivo
+        </p>
+      )}
 
       <Field htmlFor="data-controls__instrument" label="Instrumento">
         <input

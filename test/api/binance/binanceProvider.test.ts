@@ -2,9 +2,11 @@ import { describe, expect, it, vi } from 'vitest'
 import { BinanceProvider } from '@/api/binance/binanceProvider'
 import type { FetchLike } from '@/api/http'
 import { MarketDataError } from '@/api/marketDataProvider'
+import { Candle } from '@/domain/candles/candle'
 import { Timeframe } from '@/domain/candles/timeframe'
 import { Instrument } from '@/domain/instruments/instrument'
 import { jsonResponse, kline } from '../../support/api'
+import { fakeWebSocketFactory } from '../../support/webSocket'
 
 const BTC_USDT = Instrument.of('BTC', 'USDT')
 
@@ -194,6 +196,105 @@ describe('BinanceProvider', () => {
       const fetchImpl = vi.fn(async () => jsonResponse({ code: -1000, msg: 'Unknown error' }, 500))
 
       await expect(providerWith(fetchImpl).listInstruments()).rejects.toThrow(/Unknown error/)
+    })
+  })
+
+  describe('streamCandles (T1)', () => {
+    const KLINE_MESSAGE = {
+      e: 'kline',
+      E: 1_700_000_000_000,
+      s: 'BTCUSDT',
+      k: {
+        t: 1_700_000_000_000,
+        o: '100',
+        h: '110',
+        l: '90',
+        c: '105',
+        v: '42',
+        x: false,
+      },
+    }
+
+    function streamWith() {
+      const { factory, sockets } = fakeWebSocketFactory()
+      const provider = new BinanceProvider({ webSocket: factory })
+      const onUpdate = vi.fn<(candle: Candle) => void>()
+      const onError = vi.fn<(error: MarketDataError) => void>()
+      const cancel = provider.streamCandles(BTC_USDT, Timeframe.HOUR, onUpdate, onError)
+      return { sockets, onUpdate, onError, cancel }
+    }
+
+    it('abre el socket del canal @kline del par y timeframe', () => {
+      const { sockets } = streamWith()
+
+      expect(sockets).toHaveLength(1)
+      expect(sockets[0]?.url).toBe('wss://stream.binance.com:9443/ws/btcusdt@kline_1h')
+    })
+
+    it('convierte un mensaje kline en la vela en curso', () => {
+      const { sockets, onUpdate } = streamWith()
+      sockets[0]?.open()
+      sockets[0]?.message(KLINE_MESSAGE)
+
+      expect(onUpdate).toHaveBeenCalledTimes(1)
+      const [candle] = onUpdate.mock.calls[0] ?? []
+      expect(candle?.time).toBe(1_700_000_000_000)
+      expect(candle?.open).toBe(100)
+      expect(candle?.close).toBe(105)
+      expect(candle?.volume).toBe(42)
+    })
+
+    it('mensajes ajenos, no JSON o velas malformadas se descartan sin cortar', () => {
+      const { sockets, onUpdate, onError } = streamWith()
+      sockets[0]?.open()
+
+      sockets[0]?.message({ e: 'somethingElse' })
+      sockets[0]?.message('esto no es json')
+      sockets[0]?.message({ e: 'kline', k: { t: 'bad', o: 'x' } })
+
+      expect(onUpdate).not.toHaveBeenCalled()
+      expect(onError).not.toHaveBeenCalled()
+      expect(sockets[0]?.closed).toBe(false)
+    })
+
+    it('un error del exchange corta la suscripción y lo notifica', () => {
+      const { sockets, onError } = streamWith()
+      sockets[0]?.open()
+      sockets[0]?.message({ error: { code: -1121, msg: 'Invalid symbol.' } })
+
+      expect(onError).toHaveBeenCalledTimes(1)
+      expect(onError.mock.calls[0]?.[0].name).toBe('MarketDataError')
+      expect(sockets[0]?.closed).toBe(true)
+    })
+
+    it('un corte de red reconecta con backoff sin avisar (D11)', () => {
+      vi.useFakeTimers()
+      try {
+        const { sockets, onError } = streamWith()
+        sockets[0]?.drop()
+
+        expect(sockets).toHaveLength(1) // aún no: espera el backoff (1 s)
+        vi.advanceTimersByTime(1000)
+        expect(sockets).toHaveLength(2)
+        expect(onError).not.toHaveBeenCalled()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('unsubscribe cierra el socket y detiene la reconexión', () => {
+      vi.useFakeTimers()
+      try {
+        const { sockets, cancel } = streamWith()
+        sockets[0]?.open()
+        cancel()
+
+        expect(sockets[0]?.closed).toBe(true)
+        vi.advanceTimersByTime(60_000)
+        expect(sockets).toHaveLength(1) // ninguna reconexión tras cancelar
+      } finally {
+        vi.useRealTimers()
+      }
     })
   })
 })

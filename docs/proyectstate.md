@@ -3,9 +3,17 @@
 > Resumen de implementado y lo pendiente. Fuente de verdad de requisitos: [`architecture.md`](./architecture.md)
 > (arquitectura y fases) y [`refactors-no-realizados.md`](./refactors-no-realizados.md) (refactors aplazados).
 >
-> Última actualización: 2026-12-02 — `pnpm test && pnpm typecheck && pnpm format:check &&
-pnpm imports:check && pnpm docs:check` en verde (**1665 tests**, 121 archivos) y `pnpm build`
-> compila sin errores: **multi-proveedor de datos** (plan
+> Última actualización: 2026-12-17 — `pnpm test && pnpm typecheck && pnpm format:check &&
+pnpm imports:check && pnpm docs:check` en verde (**1708 tests**, 124 archivos) y `pnpm build`
+> compila sin errores: **API key de usuario y feed en vivo por WebSocket** (plan
+> [`plans/live-feed-plan.md`](./plans/live-feed-plan.md)): el usuario guarda su **key por
+> proveedor** (campo enmascarado en Datos, blob en `ui:provider-keys`, inyectada por el registro
+> de fábricas `PROVIDER_REGISTRY`/`createProviders`) y, con la pestaña Gráfico activa y la página
+> visible, la **vela en curso se actualiza en vivo** por el canal kline de Binance/Bybit (~1 Hz,
+> sin key — sus datos y WS son públicos): `streamCandles?` es una capacidad **opcional** del
+> contrato con reconexión por backoff (1 s → 30 s), y el hook `useLiveFeed` encamina cada tick
+> por el camino uniforme `save + reload` **coalescidos a ≤ 1/s** — replay/test-forward no
+> suscriban (anti-futuro intacto). **Multi-proveedor de datos** (plan
 > [`plans/multi-provider-plan.md`](./plans/multi-provider-plan.md)): el usuario elige el
 > **proveedor** (selector «Proveedor» en Datos, persistido en `ui:market-provider`, por defecto
 > Binance) y ve **sus activos** — `MarketDataProvider` gana `id` + `listInstruments()`, el catálogo
@@ -706,9 +714,44 @@ catálogo** (las fijas solo si no hay catálogo ni almacenados).
 
 **Invariantes:** leer primero en los dos frentes (velas: `fetchMissing` repo → huecos → API; catálogo:
 repo → API solo si falta o caducó); la serie y el catálogo expuestos **nunca mezclan proveedores**;
-1 petición = 1 página ≤ `pageSize`; **sin migración** (un único esquema de lectura); sin API key; la
-UI funciona con el catálogo vacío o caído. Añadir un proveedor = clase en `src/api/{nombre}/` +
-entrada en el registro de `main.tsx` + `ProviderId` + tests.
+1 petición = 1 página ≤ `pageSize`; **sin migración** (un único esquema de lectura); sin API key
+obligatoria (los actuales son públicos — ver el plan siguiente); la UI funciona con el catálogo
+vacío o caído. Añadir un proveedor = clase en `src/api/{nombre}/` + entrada en el registro
+(`providerRegistry.ts`) + `ProviderId` + tests.
+
+## Plan: API key de usuario y feed en vivo por WebSocket (completa, 2026-12-17)
+
+Plan detallado: [`plans/live-feed-plan.md`](./plans/live-feed-plan.md) — T1…T7 con TDD.
+Decisiones cerradas con el usuario (2026-12-17): **WebSocket kline** como flujo (la vela en curso
+se actualiza a ~1 Hz, «tick del stream»), la key se aplica **según lo que el proveedor pida**
+(Binance/Bybit actualizan **sin key**: sus datos y su WS son públicos, D2) y alcance **solo
+Binance/Bybit** con la infra genérica (D3). Del plan: D4 el tick entra por el **camino uniforme**
+`repository.save` + `reload` (sin overlay en memoria); D5 solo con la **pestaña Gráfico activa y
+la página visible**; D6 `streamCandles?` **opcional** en el contrato; D10 **coalescer a ≤ 1
+`save+reload`/s**; D11 reconexión con backoff 1 s → 30 s.
+
+| Módulo                                                                                                                                               | Archivos                                        | Tests |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ----- |
+| Contrato con capacidad opcional (`streamCandles?` + `onError`) y transporte WS inyectable (`WebSocketLike`)                                          | `marketDataProvider.ts`, `webSocket.ts`         | —     |
+| Helper de suscripción con reconexión silenciosa y corte solo en fallo fatal (D11)                                                                    | `src/api/klineStream.ts`                        | —     |
+| Registro de fábricas con etiquetas/`requiresApiKey` + `createProviders(keys)` (D7)                                                                   | `src/api/providerRegistry.ts`                   | +6    |
+| Keys del usuario: blob `ui:provider-keys` validado, fallo ⇒ `{}` (D8/D12); `ProviderKeys` en dominio                                                 | `storage/providerKeys.ts`, `domain/providers/…` | +4    |
+| Streams de Binance (`@kline_{interval}`) y Bybit (subscribe/unsubscribe en el handshake) con WS fakes                                                | `binanceProvider.ts`, `bybitProvider.ts`        | +13   |
+| `useLiveFeed` — suscripción, coalescer ≤ 1/s, limpieza total (cancela socket, timer y pendiente)                                                     | `useLiveFeed.ts`                                | +11   |
+| Selector «Clave API» (password, guardar/quitar, pista D2) + indicador «En vivo»; labels desde el registry                                            | `DataControls.tsx`, App/Sidebar                 | +5    |
+| `App` — keys + `createProviders` memoizado + `liveEnabled` (pestaña Gráfico + Page Visibility)                                                       | `App.tsx`, `useMarketData.ts`, `main.tsx`       | —     |
+| Aceptación E2E — mensaje kline ⇒ vela pintada (cierre 999); cambio de timeframe ⇒ re-suscribe; **Replay ⇒ 0 suscripciones**; key ⇒ `create` con ella | `App.test.tsx`                                  | +4    |
+
+**Invariantes:** una sola fuente de verdad (todo tick pasa por `save + reload`, sin serie paralela);
+las sesiones y el backtest **no ven la vela en curso** (no suscriben + corte por cursor existente);
+feed solo donde se mira (pestaña Gráfico + página visible); ≤ 1 `save+reload` por segundo;
+proveedores sin `streamCandles` no cambian (silencio); las keys no salen del navegador salvo hacia
+el proveedor que las requiera.
+
+**Riesgos anotados en el plan (§7):** `setData` completo por tick y `buildLines` recalculándose a
+1 Hz (follow-ups: `series.update()` incremental e indicadores memoizados); localStorage reescribe
+la serie entera por `save` (D10 acota a 1/s, default ya es IndexedDB); keys en `localStorage`
+(límite conocido del diseño sin backend §1).
 
 ## Pendiente
 

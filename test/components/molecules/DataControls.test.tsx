@@ -15,8 +15,9 @@ function renderControls(overrides: Partial<DataControlsProps> = {}) {
   const onTimeframeChange = vi.fn()
   const onCandleStoreChange = vi.fn()
   const onProviderChange = vi.fn()
+  const onKeyChange = vi.fn()
   const onFetch = vi.fn()
-  render(
+  const utils = render(
     <DataControls
       instruments={[]}
       catalog={[]}
@@ -25,7 +26,10 @@ function renderControls(overrides: Partial<DataControlsProps> = {}) {
       provider="binance"
       busy={false}
       candleStore="indexeddb"
+      apiKey=""
+      live={false}
       onProviderChange={onProviderChange}
+      onKeyChange={onKeyChange}
       onInstrumentChange={onInstrumentChange}
       onTimeframeChange={onTimeframeChange}
       onCandleStoreChange={onCandleStoreChange}
@@ -33,7 +37,15 @@ function renderControls(overrides: Partial<DataControlsProps> = {}) {
       {...overrides}
     />,
   )
-  return { onInstrumentChange, onTimeframeChange, onCandleStoreChange, onProviderChange, onFetch }
+  return {
+    onInstrumentChange,
+    onTimeframeChange,
+    onCandleStoreChange,
+    onProviderChange,
+    onKeyChange,
+    onFetch,
+    rerender: utils.rerender,
+  }
 }
 
 describe('buildRange', () => {
@@ -248,6 +260,67 @@ describe('DataControls', () => {
       )
       expect(values).toEqual(['ADA/USDT'])
       expect(values).not.toContain('SOL/USDT')
+    })
+  })
+
+  describe('clave API del proveedor (T5, live-feed-plan D8)', () => {
+    it('el campo es de tipo password con la key vigente', () => {
+      renderControls({ provider: 'bybit', apiKey: 'secreta' })
+
+      const input = screen.getByLabelText('Clave API') as HTMLInputElement
+      expect(input.type).toBe('password')
+      expect(input.value).toBe('secreta')
+    })
+
+    it('«Guardar clave» notifica la key recortada', () => {
+      const { onKeyChange } = renderControls()
+      const input = screen.getByLabelText('Clave API')
+
+      fireEvent.change(input, { target: { value: '  mi-key  ' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar clave' }))
+
+      expect(onKeyChange).toHaveBeenCalledWith('mi-key')
+    })
+
+    it('«Quitar» solo aparece con key y la vacía', () => {
+      const { onKeyChange } = renderControls({ apiKey: 'secreta' })
+
+      fireEvent.click(screen.getByRole('button', { name: 'Quitar' }))
+
+      expect(onKeyChange).toHaveBeenCalledWith('')
+    })
+
+    it('la pista dice si el proveedor necesita o no key (D2)', () => {
+      renderControls({ provider: 'binance' })
+      expect(screen.getByTestId('apikey-hint')).toHaveTextContent('sin clave')
+    })
+  })
+
+  describe('indicador en vivo (T5)', () => {
+    it('«En vivo» solo se muestra cuando el feed emite', () => {
+      const { rerender } = renderControls({ live: false })
+      expect(screen.queryByTestId('live-indicator')).not.toBeInTheDocument()
+
+      rerender(
+        <DataControls
+          instruments={[]}
+          catalog={[]}
+          instrument={BTC_USDT}
+          timeframe={Timeframe.HOUR}
+          provider="binance"
+          busy={false}
+          candleStore="indexeddb"
+          apiKey=""
+          live
+          onProviderChange={vi.fn()}
+          onKeyChange={vi.fn()}
+          onInstrumentChange={vi.fn()}
+          onTimeframeChange={vi.fn()}
+          onCandleStoreChange={vi.fn()}
+          onFetch={vi.fn()}
+        />,
+      )
+      expect(screen.getByTestId('live-indicator')).toHaveTextContent('En vivo')
     })
   })
 })

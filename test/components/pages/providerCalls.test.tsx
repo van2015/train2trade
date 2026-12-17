@@ -107,10 +107,10 @@ async function mountApp() {
         storage: repository,
         indexeddb: new IndexedDbCandleRepository(new IDBFactory()),
       }}
-      providers={{
+      createProviders={() => ({
         binance: fakeProvider({ pageSize: PAGE_SIZE, getCandles }),
         bybit: fakeProvider({ id: 'bybit' }),
-      }}
+      })}
       catalogRepository={new InstrumentCatalogRepository(new IDBFactory())}
       experiments={experiments}
       strategies={strategies}
