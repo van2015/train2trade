@@ -141,10 +141,12 @@ Comprobaciones al terminar:
 
 ## Git
 
-**El agente nunca realiza commits.** No ejecuta `git commit` (ni `--amend`) ni ningún comando que
-cree o reescriba el historial (`git merge`, `git rebase`, `git cherry-pick`, `git revert`…). Deja el
-árbol de trabajo como lo encuentre.
+**Solo realiza commits (u otros comandos que creen o reescriban el historial — `git merge`,
+`git rebase`, `git cherry-pick`, `git revert`, `--amend`…) cuando el usuario lo pide
+explícitamente.** Fuera de esa petición, no ejecuta `git commit` y deja el árbol de trabajo como
+lo encuentre.
 
-En su lugar, **al terminar una tarea solo sugiere un mensaje de commit** para que lo aplique quien
-gestione el repositorio. El mensaje sigue el estilo del historial existente (Conventional Commits):
-prefijo `feat:`, `fix:`, `refactor:`, `test:`, `docs:`, `chore:`…, en inglés, conciso y en imperativo.
+Si el usuario no lo pide, **al terminar una tarea solo sugiere un mensaje de commit** para que lo
+aplique quien gestione el repositorio. El mensaje sigue el estilo del historial existente
+(Conventional Commits): prefijo `feat:`, `fix:`, `refactor:`, `test:`, `docs:`, `chore:`…, en
+inglés, conciso y en imperativo.
