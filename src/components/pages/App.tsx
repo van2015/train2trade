@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { MarketDataProvider } from '@/api/marketDataProvider'
 import type { ProviderId, ProviderKeys } from '@/domain/providers/providerId'
 import type { CandleRepository, CandleStoreId } from '@/storage/candleRepository'
@@ -18,7 +18,8 @@ import { useMarketData } from '@/components/hooks/useMarketData'
 import { useStrategyCatalog } from '@/components/hooks/useStrategyCatalog'
 import { useWindows } from '@/components/hooks/useWindows'
 import { browserStorage } from '@/components/utils/browserStorage'
-import { loadChartUi } from '@/components/utils/chartUiStorage'
+import { loadPairChartUi, loadSessionChartUi } from '@/components/utils/chartUiStorage'
+import { Instrument } from '@/domain/instruments/instrument'
 
 export interface AppProps {
   /**
@@ -43,6 +44,12 @@ export interface AppProps {
  * gráfico). La coordinación entre regiones es composición de callbacks: abrir
  * el editor → pestaña Gráfico; iniciar test-forward → corta el replay y abre
  * su pestaña.
+ *
+ * Es el punto único por donde pasan los **cambios de par y de proveedor**
+ * (plan `pair-chart-state-plan.md`, D6): antes de cada uno hace `flush()` del
+ * escritor — así el último cambio del par anterior (<300 ms) se persiste en su
+ * clave— y después el efecto de hidratación (D5) carga el contenido del
+ * destino.
  */
 export function App({
   createProviders,
@@ -58,25 +65,32 @@ export function App({
     () => (uiStorage === undefined ? browserStorage() : uiStorage),
     [uiStorage],
   )
-  /** Estado persistido del gráfico (plan T7): semilla de los hooks de arranque. */
-  const [initial] = useState(() => loadChartUi(storage))
+  /** Sesión persistida (par/pestaña/perfiles/estilo): semilla de los hooks (D9). */
+  const [session] = useState(() => loadSessionChartUi(storage))
   /** Almacén de velas activo (selector en Datos); la elección se persiste. */
   const [candleStore, setCandleStore] = useState<CandleStoreId>(() => loadCandleStore(storage))
   /** Proveedor de datos activo (selector en Datos); la elección se persiste. */
   const [providerId, setProviderId] = useState<ProviderId>(() => loadProviderChoice(storage))
+  /**
+   * Contenido del par del arranque: `ui:pair-state:{par}:{proveedor}` del par
+   * restaurado por la sesión —o del par por defecto si no hay sesión (D9)—.
+   * Solo en el montaje — los cambios posteriores los hidrata el efecto de abajo.
+   */
+  const [pairInitial] = useState(() => {
+    try {
+      const instrument =
+        session === null ? Instrument.of('BTC', 'USDT') : Instrument.from(session.instrument)
+      return loadPairChartUi(storage, instrument, providerId)
+    } catch {
+      return null
+    }
+  })
   /** API keys del usuario por proveedor (plan `live-feed-plan.md`, D8). */
   const [keys, setKeys] = useState<ProviderKeys>(() => loadProviderKeys(storage))
   const handleCandleStoreChange = useCallback(
     (next: CandleStoreId) => {
       setCandleStore(next)
       saveCandleStore(storage, next)
-    },
-    [storage],
-  )
-  const handleProviderChange = useCallback(
-    (next: ProviderId) => {
-      setProviderId(next)
-      saveProviderChoice(storage, next)
     },
     [storage],
   )
@@ -113,31 +127,38 @@ export function App({
     return () => document.removeEventListener('visibilitychange', onChange)
   }, [])
 
-  const nav = useMainView(initial?.view)
+  const nav = useMainView(session?.view)
   const liveEnabled = nav.view === 'chart' && pageVisible
   const data = useMarketData({
     repository,
     provider,
     catalogRepository,
     liveEnabled,
-    initial,
+    initial: session,
+    pairInitial,
   })
   const catalog = useStrategyCatalog({ strategies, onEditingOpened: nav.openChart })
   const store = useExperimentStore({ experiments })
   const sessions = useActiveSessions({ onSessionStarted: nav.openTestForward })
-  const windows = useWindows(data.source, sessions.activeCursor, initial, nav.view)
+  const windows = useWindows(
+    data.source,
+    sessions.activeCursor,
+    pairInitial?.ranges ?? {},
+    nav.view,
+  )
 
-  useChartUiPersistence({
+  const { flush } = useChartUiPersistence({
     storage,
     pieces: {
       instrument: data.instrument,
       timeframe: data.timeframe,
       view: nav.view,
-      indicators: data.settings,
       profiles: data.drawings.profiles,
       profileSettings: data.drawings.profileSettings,
-      boxes: data.drawings.boxes,
       boxStyle: data.drawings.boxStyle,
+      providerId,
+      indicators: data.settings,
+      boxes: data.drawings.boxes,
       ranges: {
         chart: windows.chart.range,
         replay: windows.replay.range,
@@ -145,6 +166,50 @@ export function App({
       },
     },
   })
+
+  // Cambio de proveedor: mismo flujo que el de par (la clave de contenido
+  // cambia) — flush del estado anterior antes del setState (D6).
+  const handleProviderChange = useCallback(
+    (next: ProviderId) => {
+      flush()
+      setProviderId(next)
+      saveProviderChoice(storage, next)
+    },
+    [flush, storage],
+  )
+
+  // Cambio de instrumento: flush antes de sustituir el estado en memoria (D6).
+  const handleInstrumentChange = useCallback(
+    (next: Instrument) => {
+      flush()
+      data.onInstrumentChange(next)
+    },
+    [flush, data],
+  )
+
+  /**
+   * Hidratación del contenido al cambiar de par o proveedor (D5): lee la
+   * entrada del destino y la aplica — indicadores/cajas vía `onPairChange` y
+   * rangos vía `setVisibleRange` (que además pide las velas del rango, D7).
+   * El arranque va por `pairInitial`; el par se guarda en un ref para que un
+   * segundo effect (StrictMode) no re-aplique el mismo contenido.
+   */
+  const lastPairRef = useRef(`${data.instrument}:${providerId}`)
+  useEffect(() => {
+    const current = `${data.instrument}:${providerId}`
+    if (lastPairRef.current === current) return
+    lastPairRef.current = current
+    const state = loadPairChartUi(storage, data.instrument, providerId)
+    data.onPairChange(state)
+    windows.chart.setVisibleRange(state?.ranges.chart ?? {})
+    windows.replay.setVisibleRange(state?.ranges.replay ?? {})
+    windows.testforward.setVisibleRange(state?.ranges.testforward ?? {})
+    // Deps solo del par: `onPairChange`, `setVisibleRange` y `storage` tienen
+    // identidad estable (los stores de ventana sobreviven a los re-renders).
+  }, [data.instrument, providerId])
+
+  /** Slice con el cambio de instrumento interceptado (flush, D6). */
+  const dataWithFlush = { ...data, onInstrumentChange: handleInstrumentChange }
 
   return (
     <div className="app">
@@ -163,7 +228,7 @@ export function App({
           apiKey={keys[providerId] ?? ''}
           onKeyChange={handleKeyChange}
           live={liveEnabled && provider.streamCandles !== undefined}
-          data={data}
+          data={dataWithFlush}
           windows={windows}
           catalog={catalog}
           store={store}

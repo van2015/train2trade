@@ -9,9 +9,6 @@ import {
   DEFAULT_INDICATOR_SETTINGS,
   type IndicatorSettings,
 } from '@/components/utils/indicatorLines'
-import { DEFAULT_VOLUME_PROFILE_SETTINGS } from '@/components/utils/volumeProfileData'
-import { DEFAULT_BOX_STYLE } from '@/components/utils/boxDrawing'
-import type { StoredChartUi } from '@/components/utils/chartUiStorage'
 import { Candle } from '@/domain/candles/candle'
 import { Timeframe } from '@/domain/candles/timeframe'
 import { Instrument } from '@/domain/instruments/instrument'
@@ -83,13 +80,13 @@ async function renderWindow(
   kind: WindowKind,
   seed: readonly Candle[],
   getCandles = NO_FETCH,
-  initial: StoredChartUi | null = null,
+  ranges?: Partial<Record<WindowKind, TimeRange>>,
 ) {
   const repository = await seededRepository(seed)
   const rendered = renderHook(
     ({ cursor }: { cursor: number | null }) => {
       const harness = useHarness(repository, getCandles)
-      const window = useChartWindow(kind, harness.source, cursor, initial)
+      const window = useChartWindow(kind, harness.source, cursor, ranges?.[kind])
       return { window, harness }
     },
     { initialProps: { cursor: null as number | null } },
@@ -418,31 +415,11 @@ describe('useChartWindow', () => {
 })
 
 describe('rango inicial persistido', () => {
-  /** Estado persistido con el par y los rangos dados (plan D6). */
-  function chartUi(
-    rangePair: string,
-    ranges: Partial<Record<WindowKind, TimeRange>>,
-  ): StoredChartUi {
-    return {
-      v: 1,
-      instrument: 'BTC/USDT',
-      timeframe: '1h',
-      view: 'chart',
-      indicators: DEFAULT_INDICATOR_SETTINGS,
-      profiles: [],
-      profileSettings: DEFAULT_VOLUME_PROFILE_SETTINGS,
-      boxes: [],
-      boxStyle: DEFAULT_BOX_STYLE,
-      ranges,
-      rangePair,
-    }
-  }
-
   it('el rango inicial llega al snapshot y dispara la auto-carga', async () => {
     const getCandles = vi.fn(NO_FETCH)
-    const initial = chartUi('BTC/USDT:1h', { chart: { from: T0, to: T0 + 8 * HOUR } })
+    const ranges = { chart: { from: T0, to: T0 + 8 * HOUR } }
 
-    const { result } = await renderWindow('chart', series(0, 1), getCandles, initial)
+    const { result } = await renderWindow('chart', series(0, 1), getCandles, ranges)
     await act(async () => {})
 
     // R1: sin ensureData en el ctor, el eco de equivalentRanges impediría la
@@ -453,7 +430,8 @@ describe('rango inicial persistido', () => {
 
   it('la ventana que no está activa no rellena hasta que se activa', async () => {
     const getCandles = vi.fn(NO_FETCH)
-    const initial = chartUi('BTC/USDT:1h', { replay: { from: T0, to: T0 + 8 * HOUR } })
+    const ranges = { replay: { from: T0, to: T0 + 8 * HOUR } }
+    const initial = ranges.replay
     const source: MarketDataSource = {
       instrument: BTC,
       timeframe: TF,
@@ -490,10 +468,11 @@ describe('rango inicial persistido', () => {
   })
 
   it('un rango de otro par no se aplica', async () => {
+    // D8 (pair-chart-state): el guard `rangePair` desapareció — la entrada ya
+    // es del par activo por construcción; un rango ajeno no puede llegar aquí.
     const getCandles = vi.fn(NO_FETCH)
-    const initial = chartUi('ETH/USDT:1h', { chart: { from: T0, to: T0 + 8 * HOUR } })
 
-    const { result } = await renderWindow('chart', series(0, 1), getCandles, initial)
+    const { result } = await renderWindow('chart', series(0, 1), getCandles, {})
 
     expect(result.current.window.range).toEqual({})
     expect(getCandles).not.toHaveBeenCalled()
@@ -501,9 +480,9 @@ describe('rango inicial persistido', () => {
 
   it('cada ventana solo lee el rango guardado para su tipo', async () => {
     const getCandles = vi.fn(NO_FETCH)
-    const initial = chartUi('BTC/USDT:1h', { chart: { from: T0, to: T0 + HOUR } })
+    const ranges = { chart: { from: T0, to: T0 + HOUR } }
 
-    const { result } = await renderWindow('replay', series(0, 1), getCandles, initial)
+    const { result } = await renderWindow('replay', series(0, 1), getCandles, ranges)
 
     expect(result.current.window.range).toEqual({})
     expect(getCandles).not.toHaveBeenCalled()

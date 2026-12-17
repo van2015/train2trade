@@ -24,7 +24,7 @@ import {
 import type { DrawingTool } from '@/components/utils/drawingTool'
 import type { DrawingsState } from '@/components/utils/drawings'
 import { syncProfileSequence } from '@/components/utils/profileDrawing'
-import type { StoredChartUi } from '@/components/utils/chartUiStorage'
+import type { PairChartUi, SessionChartUi } from '@/components/utils/chartUiStorage'
 import { describeError } from '@/domain/errors'
 import { Candle } from '@/domain/candles/candle'
 import { Timeframe } from '@/domain/candles/timeframe'
@@ -91,6 +91,13 @@ export interface MarketDataSlice {
   onInstrumentChange: (instrument: Instrument) => void
   onTimeframeChange: (timeframe: Timeframe) => void
   onSettingsChange: (settings: IndicatorSettings) => void
+  /**
+   * Hidrata el contenido del par tras cambiar de par/proveedor (plan
+   * `pair-chart-state-plan.md`, D4/D5): sustituye indicadores y cajas por los
+   * de la entrada destino —`null` ⇒ defaults— y re-adelanta el contador de
+   * cajas. Los perfiles y el estilo no se tocan (globales, D2).
+   */
+  onPairChange: (state: PairChartUi | null) => void
   onFetch: (range: TimeRange | undefined) => Promise<void>
   onImport: (candles: readonly Candle[]) => Promise<void>
   /** Error de un panel (p. ej. el importador CSV) → mensaje en el sidebar. */
@@ -111,11 +118,16 @@ export interface UseMarketDataOptions {
    */
   liveEnabled?: boolean
   /**
-   * Estado persistido del gráfico (plan `chart-persistence-plan.md`): semilla
-   * del arranque. `null`/ausente ⇒ defaults. Las herramientas de dibujo no
-   * vienen aquí: son estado de sesión (D5).
+   * Sesión persistida (plan `chart-persistence-plan.md` + `pair-chart-state-
+   * plan.md`, D9): par/pestaña/perfiles/estilo del arranque. `null`/ausente ⇒
+   * defaults.
    */
-  initial?: StoredChartUi | null
+  initial?: SessionChartUi | null
+  /**
+   * Contenido persistido del par del arranque (indicadores/cajas/rangos, D9):
+   * `null`/ausente ⇒ defaults. El contenido posterior lo hidrata `onPairChange`.
+   */
+  pairInitial?: PairChartUi | null
 }
 
 export function useMarketData({
@@ -124,13 +136,14 @@ export function useMarketData({
   catalogRepository,
   liveEnabled = false,
   initial = null,
+  pairInitial = null,
 }: UseMarketDataOptions): MarketDataSlice {
   // Los ids restaurados adelantan los contadores (D8) antes del primer
   // `nextBoxId()`/`nextProfileId()`; una sola vez, aunque el render se repita.
   const seeded = useRef(false)
   if (!seeded.current) {
     seeded.current = true
-    syncBoxSequence((initial?.boxes ?? []).map((stored) => stored.id))
+    syncBoxSequence((pairInitial?.boxes ?? []).map((stored) => stored.id))
     syncProfileSequence((initial?.profiles ?? []).map((stored) => stored.id))
   }
 
@@ -139,7 +152,7 @@ export function useMarketData({
   const [instruments, setInstruments] = useState<readonly Instrument[]>([])
   const [catalog, setCatalog] = useState<readonly Instrument[]>([])
   const [settings, setSettings] = useState<IndicatorSettings>(
-    () => initial?.indicators ?? DEFAULT_INDICATOR_SETTINGS,
+    () => pairInitial?.indicators ?? DEFAULT_INDICATOR_SETTINGS,
   )
   const [profiles, setProfiles] = useState<readonly VolumeProfileSpec[]>(
     () => initial?.profiles ?? [],
@@ -148,7 +161,7 @@ export function useMarketData({
     () => initial?.profileSettings ?? DEFAULT_VOLUME_PROFILE_SETTINGS,
   )
   const [tool, setTool] = useState<DrawingTool | null>(null)
-  const [boxes, setBoxes] = useState<readonly ChartBox[]>(() => initial?.boxes ?? [])
+  const [boxes, setBoxes] = useState<readonly ChartBox[]>(() => pairInitial?.boxes ?? [])
   const [boxStyle, setBoxStyle] = useState<BoxStyle>(() => initial?.boxStyle ?? DEFAULT_BOX_STYLE)
   const [selectedBoxId, setSelectedBoxId] = useState<string | null>(null)
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null)
@@ -405,6 +418,23 @@ export function useMarketData({
     onSelectedProfileChange,
   }
 
+  /**
+   * Hidratación al cambiar de par/proveedor (D4/D5): el contenido nuevo
+   * sustituye al anterior en el mismo render de cambio — indicadores y cajas
+   * vienen de la entrada destino (`null` ⇒ defaults) — y el contador de cajas
+   * se re-adelanta a las ids restauradas. Perfiles y estilo no se tocan (D2).
+   */
+  const onPairChange = (state: PairChartUi | null): void => {
+    const nextBoxes = state?.boxes ?? []
+    setSettings(state?.indicators ?? DEFAULT_INDICATOR_SETTINGS)
+    setBoxes(nextBoxes)
+    // La selección apunta a una caja del par anterior: se descarta si ya no existe.
+    setSelectedBoxId((current) =>
+      current !== null && !nextBoxes.some((box) => box.id === current) ? null : current,
+    )
+    syncBoxSequence(nextBoxes.map((box) => box.id))
+  }
+
   return {
     instrument,
     timeframe,
@@ -419,6 +449,7 @@ export function useMarketData({
     onInstrumentChange: setInstrument,
     onTimeframeChange: setTimeframe,
     onSettingsChange: setSettings,
+    onPairChange,
     onFetch,
     onImport,
     onError,
@@ -446,7 +477,7 @@ function fetchStatus(outcome: FetchOutcome, instrument: Instrument, timeframe: T
 }
 
 /** Par del arranque; un valor ajeno en el estado persistido cae al default. */
-function restoredInstrument(initial: StoredChartUi | null): Instrument {
+function restoredInstrument(initial: SessionChartUi | null): Instrument {
   try {
     return Instrument.from(initial?.instrument ?? '')
   } catch {
@@ -455,7 +486,7 @@ function restoredInstrument(initial: StoredChartUi | null): Instrument {
 }
 
 /** Ídem para el timeframe (`Timeframe.from` lanza en un código desconocido). */
-function restoredTimeframe(initial: StoredChartUi | null): Timeframe {
+function restoredTimeframe(initial: SessionChartUi | null): Timeframe {
   try {
     return Timeframe.from(initial?.timeframe ?? '')
   } catch {

@@ -8,7 +8,7 @@ import {
   isCatalogFresh,
   useMarketData,
 } from '@/components/hooks/useMarketData'
-import type { StoredChartUi } from '@/components/utils/chartUiStorage'
+import type { PairChartUi, SessionChartUi } from '@/components/utils/chartUiStorage'
 import { DEFAULT_INDICATOR_SETTINGS } from '@/components/utils/indicatorLines'
 import { DEFAULT_BOX_STYLE, nextBoxId, type ChartBox } from '@/components/utils/boxDrawing'
 import { nextProfileId } from '@/components/utils/profileDrawing'
@@ -35,23 +35,26 @@ const box = (id: string): ChartBox => ({
   style: DEFAULT_BOX_STYLE,
 })
 
-const INITIAL: StoredChartUi = {
+const SESSION: SessionChartUi = {
   v: 1,
   instrument: 'ETH/USDT',
   timeframe: '15m',
   view: 'chart',
+  profiles: [{ id: 'vp3', from: FROM, to: FROM + 3_600_000 }],
+  profileSettings: { ...DEFAULT_VOLUME_PROFILE_SETTINGS, rows: 96, placement: 'right' },
+  boxStyle: { ...DEFAULT_BOX_STYLE, fill: '#00ff00' },
+}
+
+const PAIR: PairChartUi = {
+  v: 1,
   indicators: {
     sma: { enabled: false, period: 55 },
     ema: { enabled: true, period: 9 },
     rsi: { enabled: false, period: 14 },
     lowestLow: { enabled: true, period: 30 },
   },
-  profiles: [{ id: 'vp3', from: FROM, to: FROM + 3_600_000 }],
-  profileSettings: { ...DEFAULT_VOLUME_PROFILE_SETTINGS, rows: 96, placement: 'right' },
   boxes: [box('box1'), box('box7')],
-  boxStyle: { ...DEFAULT_BOX_STYLE, fill: '#00ff00' },
   ranges: {},
-  rangePair: 'ETH/USDT:15m',
 }
 
 /** Serie regular del par activo: `count` velas separadas un `timeframe`. */
@@ -134,27 +137,39 @@ describe('useMarketData', () => {
     expect(result.current.drawings.boxStyle).toEqual(DEFAULT_BOX_STYLE)
   })
 
-  it('con estado persistido restaura par, indicadores, cajas, perfiles y estilos', () => {
+  it('con estado persistido restaura la sesión y el contenido de su par', () => {
     const repository = new StorageCandleRepository(new MemoryStorage())
 
     const { result } = renderHook(() =>
-      useMarketData({ repository, provider: NO_PROVIDER, initial: INITIAL }),
+      useMarketData({
+        repository,
+        provider: NO_PROVIDER,
+        initial: SESSION,
+        pairInitial: PAIR,
+      }),
     )
 
+    // Sesión (globales): par, pestaña, perfiles y estilo.
     expect(result.current.instrument.toString()).toBe('ETH/USDT')
     expect(result.current.timeframe).toBe(Timeframe.from('15m'))
-    expect(result.current.settings).toEqual(INITIAL.indicators)
-    expect(result.current.drawings.profileSettings).toEqual(INITIAL.profileSettings)
-    expect(result.current.drawings.boxStyle).toEqual(INITIAL.boxStyle)
-    expect(result.current.drawings.boxes).toEqual(INITIAL.boxes)
-    expect(result.current.drawings.profiles).toEqual(INITIAL.profiles)
+    expect(result.current.drawings.profileSettings).toEqual(SESSION.profileSettings)
+    expect(result.current.drawings.boxStyle).toEqual(SESSION.boxStyle)
+    expect(result.current.drawings.profiles).toEqual(SESSION.profiles)
+    // Contenido del par (D2): indicadores y cajas.
+    expect(result.current.settings).toEqual(PAIR.indicators)
+    expect(result.current.drawings.boxes).toEqual(PAIR.boxes)
   })
 
   it('las herramientas de dibujo no se restauran: son estado de sesión', () => {
     const repository = new StorageCandleRepository(new MemoryStorage())
 
     const { result } = renderHook(() =>
-      useMarketData({ repository, provider: NO_PROVIDER, initial: INITIAL }),
+      useMarketData({
+        repository,
+        provider: NO_PROVIDER,
+        initial: SESSION,
+        pairInitial: PAIR,
+      }),
     )
 
     expect(result.current.drawings.tool).toBeNull()
@@ -172,10 +187,17 @@ describe('useMarketData', () => {
   it('adelanta las secuencias de ids para que no colisionen con las nuevas', () => {
     const repository = new StorageCandleRepository(new MemoryStorage())
 
-    renderHook(() => useMarketData({ repository, provider: NO_PROVIDER, initial: INITIAL }))
+    renderHook(() =>
+      useMarketData({
+        repository,
+        provider: NO_PROVIDER,
+        initial: SESSION,
+        pairInitial: PAIR,
+      }),
+    )
 
-    expect(nextBoxId()).toBe('box8')
-    expect(nextProfileId()).toBe('vp4')
+    expect(nextBoxId()).toBe('box8') // cajas del par inicial
+    expect(nextProfileId()).toBe('vp4') // perfiles de la sesión
   })
 
   it('solo hay un dibujo seleccionado a la vez (perfil y caja se excluyen)', () => {
@@ -203,7 +225,7 @@ describe('useMarketData', () => {
 
   it('un initial sin campos cae en defaults en lugar de romper', () => {
     const repository = new StorageCandleRepository(new MemoryStorage())
-    const partial = { v: 1 } as unknown as StoredChartUi
+    const partial = { v: 1 } as unknown as SessionChartUi
 
     const { result } = renderHook(() =>
       useMarketData({ repository, provider: NO_PROVIDER, initial: partial }),
@@ -214,6 +236,71 @@ describe('useMarketData', () => {
     expect(result.current.drawings.profiles).toEqual([])
     expect(result.current.instrument.toString()).toBe('BTC/USDT')
     expect(result.current.timeframe).toBe(Timeframe.HOUR)
+  })
+
+  describe('onPairChange (pair-chart-state D4/D5)', () => {
+    /** Contenido «del par destino»: otro indicador y otra caja. */
+    const DESTINY: PairChartUi = {
+      v: 1,
+      indicators: { ...DEFAULT_INDICATOR_SETTINGS, rsi: { enabled: true, period: 7 } },
+      boxes: [box('box9')],
+      ranges: { chart: { from: FROM, to: FROM + 3_600_000 } },
+    }
+
+    function renderWithPair() {
+      const repository = new StorageCandleRepository(new MemoryStorage())
+      return renderHook(() =>
+        useMarketData({
+          repository,
+          provider: NO_PROVIDER,
+          initial: SESSION,
+          pairInitial: PAIR,
+        }),
+      )
+    }
+
+    it('sustituye indicadores y cajas por los del par destino', () => {
+      const { result } = renderWithPair()
+      expect(result.current.settings).toEqual(PAIR.indicators)
+
+      act(() => result.current.onPairChange(DESTINY))
+
+      expect(result.current.settings).toEqual(DESTINY.indicators)
+      expect(result.current.drawings.boxes).toEqual(DESTINY.boxes)
+    })
+
+    it('con null vuelve a defaults sin tocar perfiles ni estilo (D2)', () => {
+      const { result } = renderWithPair()
+
+      act(() => result.current.onPairChange(null))
+
+      expect(result.current.settings).toEqual(DEFAULT_INDICATOR_SETTINGS)
+      expect(result.current.drawings.boxes).toEqual([])
+      // Globales: intactos.
+      expect(result.current.drawings.profiles).toEqual(SESSION.profiles)
+      expect(result.current.drawings.boxStyle).toEqual(SESSION.boxStyle)
+      expect(result.current.instrument.toString()).toBe('ETH/USDT')
+    })
+
+    it('re-adelanta el contador de cajas al contenido del destino', () => {
+      const { result } = renderWithPair()
+
+      // Ids altas para que el avance sea observable con independencia de la
+      // secuencia global (compartida entre tests).
+      act(() => result.current.onPairChange({ ...DESTINY, boxes: [box('box99')] }))
+
+      expect(nextBoxId()).toBe('box100')
+    })
+
+    it('deselecciona la caja si el destino no la contiene', () => {
+      const { result } = renderWithPair()
+      act(() => result.current.drawings.onSelectedBoxChange('box1'))
+      expect(result.current.drawings.selectedBoxId).toBe('box1')
+
+      act(() => result.current.onPairChange(DESTINY)) // sin box1
+
+      expect(result.current.drawings.selectedBoxId).toBeNull()
+    })
   })
 
   describe('onFetch (botón «Descargar velas»)', () => {

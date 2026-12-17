@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import type { TimeRange } from '@/api/marketDataProvider'
 import { clampRangeWidth } from '@/api/windowFetch'
 import { type MarketDataSource, type Status } from '@/components/hooks/useMarketData'
-import type { StoredChartUi } from '@/components/utils/chartUiStorage'
 import { type ChartLine, buildLines } from '@/components/utils/indicatorLines'
 import { describeFetchError, fetchMissing } from '@/components/hooks/fetchMissing'
 import { Candle } from '@/domain/candles/candle'
@@ -236,30 +235,15 @@ export function useChartWindow(
   kind: WindowKind,
   source: MarketDataSource,
   cursor: number | null,
-  initial?: StoredChartUi | null,
+  /** Rango persistido del par activo (plan `pair-chart-state-plan.md`, D7/D9). */
+  initialRange: TimeRange = {},
   active = true,
 ): ChartWindow {
-  const [store] = useState(
-    () => new WindowStore(kind, source, cursor, initialRangeFor(kind, source, initial), active),
-  )
+  const [store] = useState(() => new WindowStore(kind, source, cursor, initialRange, active))
   useEffect(() => {
     store.sync(source, cursor, active)
   })
   return store
-}
-
-/**
- * Rango persistido de esta ventana si el par coincide (D6): un rango de otro
- * activo no describe nada aquí y `sync` lo borraría al detectar el cambio.
- */
-function initialRangeFor(
-  kind: WindowKind,
-  source: MarketDataSource,
-  initial?: StoredChartUi | null,
-): TimeRange {
-  if (initial === null || initial === undefined) return {}
-  if (initial.rangePair !== `${source.instrument}:${source.timeframe}`) return {}
-  return initial.ranges?.[kind] ?? {}
 }
 
 /** Velas que la vista puede pintar: toda la serie o lo consumido por la sesión. */

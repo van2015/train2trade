@@ -7,59 +7,74 @@ import {
   type IndicatorToggle,
 } from '@/components/utils/indicatorLines'
 import {
-  DEFAULT_BOX_STYLE,
-  type BoxKind,
-  type BoxStyle,
-  type ChartBox,
-} from '@/components/utils/boxDrawing'
-import type { PositionLevels } from '@/domain/drawings/positionBox'
-import {
   DEFAULT_VOLUME_PROFILE_SETTINGS,
   type VolumeProfileMode,
   type VolumeProfilePlacement,
   type VolumeProfileSettings,
   type VolumeProfileSpec,
 } from '@/components/utils/volumeProfileData'
+import {
+  DEFAULT_BOX_STYLE,
+  type BoxKind,
+  type BoxStyle,
+  type ChartBox,
+} from '@/components/utils/boxDrawing'
+import type { PositionLevels } from '@/domain/drawings/positionBox'
 import { Timeframe, type TimeframeCode } from '@/domain/candles/timeframe'
 import { isFiniteNumber, isRecord } from '@/domain/guards'
 import { Instrument } from '@/domain/instruments/instrument'
+import type { ProviderId } from '@/domain/providers/providerId'
 
 /**
- * Estado de la vista de análisis que sobrevive a una recarga (plan
- * `chart-persistence-plan.md`, D1): ajustes de indicadores, ventanas, cajas,
- * perfiles FRVP, pestaña e instrumento. Solo viven aquí entradas del usuario;
- * velas, líneas y renders se recalculan (D5).
+ * Sesión global del usuario: lo que **sobrevive a cambiar de par o proveedor**
+ * (plan `pair-chart-state-plan.md`, D2/D3). El contenido del par —indicadores,
+ * cajas/posiciones y rangos— vive en su propia entrada (`PairChartUi`), y el
+ * parser **ignora** esos campos: un blob v1 completo se reinterpreta como
+ * sesión y su contenido se descarta (sin migración, D3).
  */
-export interface StoredChartUi {
+export interface SessionChartUi {
   /** Versión del esquema: distinta ⇒ el blob entero se descarta (§12C). */
   v: 1
   /** Par activo (`BTC/USDT`), validado con `Instrument.from`. */
   instrument: string
   timeframe: TimeframeCode
   view: MainViewId
-  indicators: IndicatorSettings
+  /** FRVP: global por especificación (D2). */
   profiles: readonly VolumeProfileSpec[]
   profileSettings: VolumeProfileSettings
-  boxes: readonly ChartBox[]
+  /** Estilo de la herramienta de caja: global (D2). */
   boxStyle: BoxStyle
-  /** Rango visible por ventana; ausente si aún no lo fijó el usuario. */
-  ranges: Partial<Record<WindowKind, TimeRange>>
-  /** Par al que pertenecen los rangos: cambiar de par los invalida (D6). */
-  rangePair: string
 }
 
-export const CHART_UI_KEY = 'ui:chart-state'
+/**
+ * Contenido del par `par:proveedor` (plan `pair-chart-state-plan.md`, D1/D2):
+ * indicadores, cajas (incluidas posiciones) y rangos por ventana.
+ */
+export interface PairChartUi {
+  /** Versión del esquema: distinta ⇒ la entrada se descarta (§12C). */
+  v: 1
+  indicators: IndicatorSettings
+  boxes: readonly ChartBox[]
+  ranges: Partial<Record<WindowKind, TimeRange>>
+}
 
-/** Piezas vivas de las que se serializa el estado (`v` y `rangePair` se derivan). */
+/** Clave de la sesión global (sin cambio respecto al blob único anterior). */
+export const CHART_UI_KEY = 'ui:chart-state'
+/** Prefijo de las entradas por par (D1): `ui:pair-state:BTC/USDT:binance`. */
+export const PAIR_UI_PREFIX = 'ui:pair-state:'
+
+/** Piezas vivas de las que se serializa el estado (`v` y la clave se derivan). */
 export interface ChartUiPieces {
   instrument: Instrument
   timeframe: Timeframe
   view: MainViewId
-  indicators: IndicatorSettings
   profiles: readonly VolumeProfileSpec[]
   profileSettings: VolumeProfileSettings
-  boxes: readonly ChartBox[]
   boxStyle: BoxStyle
+  /** Proveedor activo: forma parte de la clave del contenido (D1). */
+  providerId: ProviderId
+  indicators: IndicatorSettings
+  boxes: readonly ChartBox[]
   ranges: Partial<Record<WindowKind, TimeRange>>
 }
 
@@ -77,40 +92,53 @@ const MAIN_VIEWS = {
 const PROFILE_MODES = ['total', 'updown', 'delta'] as const satisfies readonly VolumeProfileMode[]
 const PROFILE_PLACEMENTS = ['left', 'right'] as const satisfies readonly VolumeProfilePlacement[]
 
-/**
- * Carga el estado persistido. **Tolerante** (patrón `sidebarState`, D3): sin
- * storage, JSON roto, versión desconocida o forma ajena ⇒ `null` (defaults);
- * un campo inválido se sustituye por su default sin tirar el resto.
- */ /** Estado persistido a partir de las piezas vivas; `rangePair` se deriva (D6). */
-export function buildStoredChartUi(pieces: ChartUiPieces): StoredChartUi {
+/** Clave de la entrada de contenido: `ui:pair-state:{instrumento}:{proveedor}` (D1). */
+export function pairChartKey(instrument: Instrument, provider: ProviderId): string {
+  return `${PAIR_UI_PREFIX}${instrument.toString()}:${provider}`
+}
+
+/** Sesión persistida a partir de las piezas vivas (solo campos globales). */
+export function buildSessionChartUi(pieces: ChartUiPieces): SessionChartUi {
   return {
     v: SCHEMA_VERSION,
     instrument: pieces.instrument.toString(),
     timeframe: pieces.timeframe.code,
     view: pieces.view,
-    indicators: pieces.indicators,
     profiles: pieces.profiles,
     profileSettings: pieces.profileSettings,
-    boxes: pieces.boxes,
     boxStyle: pieces.boxStyle,
-    ranges: pieces.ranges,
-    rangePair: `${pieces.instrument}:${pieces.timeframe}`,
   }
 }
 
-export function loadChartUi(storage: Storage | null): StoredChartUi | null {
+/** Contenido del par persistido a partir de las piezas vivas (D1/D2). */
+export function buildPairChartUi(pieces: ChartUiPieces): PairChartUi {
+  return {
+    v: SCHEMA_VERSION,
+    indicators: pieces.indicators,
+    boxes: pieces.boxes,
+    ranges: pieces.ranges,
+  }
+}
+
+/**
+ * Carga la sesión. **Tolerante** (patrón `sidebarState`, D3): sin storage,
+ * JSON roto, versión desconocida o forma ajena ⇒ `null` (defaults); un campo
+ * inválido se sustituye por su default sin tirar el resto. Los campos de
+ * contenido de un blob v1 se ignoran (D3).
+ */
+export function loadSessionChartUi(storage: Storage | null): SessionChartUi | null {
   if (storage === null) return null
   try {
     const raw = storage.getItem(CHART_UI_KEY)
     if (raw === null) return null
-    return parseChartUi(JSON.parse(raw))
+    return parseSessionChartUi(JSON.parse(raw))
   } catch {
     return null
   }
 }
 
-/** Escribe el estado completo; cualquier fallo (cuota, modo privado) ⇒ no-op. */
-export function saveChartUi(storage: Storage | null, state: StoredChartUi): void {
+/** Escribe la sesión; cualquier fallo (cuota, modo privado) ⇒ no-op. */
+export function saveSessionChartUi(storage: Storage | null, state: SessionChartUi): void {
   if (storage === null) return
   try {
     storage.setItem(CHART_UI_KEY, JSON.stringify(state))
@@ -119,20 +147,52 @@ export function saveChartUi(storage: Storage | null, state: StoredChartUi): void
   }
 }
 
-function parseChartUi(value: unknown): StoredChartUi | null {
+/** Carga el contenido del par; sin entrada o ilegible ⇒ `null` (defaults). */
+export function loadPairChartUi(
+  storage: Storage | null,
+  instrument: Instrument,
+  provider: ProviderId,
+): PairChartUi | null {
+  if (storage === null) return null
+  try {
+    const raw = storage.getItem(pairChartKey(instrument, provider))
+    if (raw === null) return null
+    return parsePairChartUi(JSON.parse(raw))
+  } catch {
+    return null
+  }
+}
+
+/** Escribe el contenido del par bajo su clave; cualquier fallo ⇒ no-op. */
+export function savePairChartUi(storage: Storage | null, key: string, state: PairChartUi): void {
+  if (storage === null) return
+  try {
+    storage.setItem(key, JSON.stringify(state))
+  } catch {
+    // Storage no disponible: la UI sigue funcionando con el estado en memoria.
+  }
+}
+
+function parseSessionChartUi(value: unknown): SessionChartUi | null {
   if (!isRecord(value) || value.v !== SCHEMA_VERSION) return null
   return {
     v: SCHEMA_VERSION,
     instrument: parseInstrument(value.instrument),
     timeframe: parseTimeframe(value.timeframe),
     view: parseView(value.view),
-    indicators: parseIndicatorSettings(value.indicators),
     profiles: parseProfiles(value.profiles),
     profileSettings: parseProfileSettings(value.profileSettings),
-    boxes: parseBoxes(value.boxes),
     boxStyle: parseBoxStyle(value.boxStyle),
+  }
+}
+
+function parsePairChartUi(value: unknown): PairChartUi | null {
+  if (!isRecord(value) || value.v !== SCHEMA_VERSION) return null
+  return {
+    v: SCHEMA_VERSION,
+    indicators: parseIndicatorSettings(value.indicators),
+    boxes: parseBoxes(value.boxes),
     ranges: parseRanges(value.ranges),
-    rangePair: typeof value.rangePair === 'string' ? value.rangePair : '',
   }
 }
 
@@ -237,9 +297,10 @@ function parseBoxes(value: unknown): readonly ChartBox[] {
 }
 
 /**
- * Caja validada (D8): `kind` por defecto `'box'` — un blob v1 no lo traía y un
- * valor desconocido se trata como caja normal — y una posición con niveles
- * incompletos o no finitos se descarta **solo ella**, sin tirar el resto.
+ * Caja validada (D8 del plan original): `kind` por defecto `'box'` — un blob v1
+ * no lo traía y un valor desconocido se trata como caja normal — y una posición
+ * con niveles incompletos o no finitos se descarta **solo ella**, sin tirar el
+ * resto.
  */
 function normalizeBox(value: unknown): ChartBox | null {
   if (!isRecord(value)) return null

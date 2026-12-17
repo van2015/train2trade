@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import type { TimeRange } from '@/api/marketDataProvider'
 import type { MainViewId } from '@/components/atoms/MainTabs'
 import {
   type ChartWindow,
@@ -6,7 +7,6 @@ import {
   useChartWindow,
 } from '@/components/hooks/useChartWindow'
 import type { MarketDataSource } from '@/components/hooks/useMarketData'
-import type { StoredChartUi } from '@/components/utils/chartUiStorage'
 
 /** Una ventana por vista: la identidad se conserva mientras viva la app. */
 export type Windows = Record<WindowKind, ChartWindow>
@@ -14,24 +14,25 @@ export type Windows = Record<WindowKind, ChartWindow>
 /**
  * Registry: crea una ventana por `WindowKind` compartiendo la fuente global
  * (instrumento/timeframe/settings) y el cursor de sesión activo. Cada ventana
- * siembra su rango persistido si el par coincide (D6). **Solo la ventana de la
- * vista activa autofilla**: las ocultas piden datos al abrir su pestaña (sin
- * duplicar huecos con la activa en el arranque).
+ * siembra su **rango persistido del par activo** (plan `pair-chart-state-plan-
+ * plan.md`, D7/D9 — ya no hace falta comprobar el par: la entrada es suya).
+ * **Solo la ventana de la vista activa autofilla**: las ocultas piden datos al
+ * abrir su pestaña (sin duplicar huecos con la activa en el arranque).
  */
 export function useWindows(
   source: MarketDataSource,
   cursor: number | null,
-  initial: StoredChartUi | null | undefined,
+  pairRanges: Partial<Record<WindowKind, TimeRange>>,
   view: MainViewId,
 ): Windows {
   const active = windowKindForView(view)
-  const chart = useChartWindow('chart', source, cursor, initial, active === 'chart')
-  const replay = useChartWindow('replay', source, cursor, initial, active === 'replay')
+  const chart = useChartWindow('chart', source, cursor, pairRanges.chart, active === 'chart')
+  const replay = useChartWindow('replay', source, cursor, pairRanges.replay, active === 'replay')
   const testforward = useChartWindow(
     'testforward',
     source,
     cursor,
-    initial,
+    pairRanges.testforward,
     active === 'testforward',
   )
 

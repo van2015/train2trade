@@ -4,8 +4,6 @@ import { IDBFactory } from 'fake-indexeddb'
 import { App } from '@/components/pages/App'
 import type { MarketDataProvider, TimeRange } from '@/api/marketDataProvider'
 import { DEFAULT_INDICATOR_SETTINGS } from '@/components/utils/indicatorLines'
-import { DEFAULT_VOLUME_PROFILE_SETTINGS } from '@/components/utils/volumeProfileData'
-import { DEFAULT_BOX_STYLE } from '@/components/utils/boxDrawing'
 import { Candle } from '@/domain/candles/candle'
 import { Timeframe } from '@/domain/candles/timeframe'
 import { Instrument } from '@/domain/instruments/instrument'
@@ -50,19 +48,13 @@ function candlesFor(range?: TimeRange): Candle[] {
   return Array.from({ length: total }, (_, index) => candle(from + index * HOUR, 100))
 }
 
-function chartUi(ranges: Record<string, TimeRange>) {
+/** Contenido del par `BTC/USDT:binance` con los rangos dados (D1 del plan). */
+function pairState(ranges: Record<string, TimeRange>) {
   return JSON.stringify({
     v: 1,
-    instrument: 'BTC/USDT',
-    timeframe: '1h',
-    view: 'chart',
     indicators: DEFAULT_INDICATOR_SETTINGS,
-    profiles: [],
-    profileSettings: DEFAULT_VOLUME_PROFILE_SETTINGS,
     boxes: [],
-    boxStyle: DEFAULT_BOX_STYLE,
     ranges,
-    rangePair: 'BTC/USDT:1h',
   })
 }
 
@@ -147,7 +139,10 @@ describe('llamadas al provider con datos por detrás del instante actual', () =>
   it('un rango persistido que llega hasta ahora rellena el hueco en una sola página', async () => {
     const { first } = seedRange(100)
     await seed(100)
-    uiStorage.setItem('ui:chart-state', chartUi({ chart: { from: first, to: ALIGNED_NOW } }))
+    uiStorage.setItem(
+      'ui:pair-state:BTC/USDT:binance',
+      pairState({ chart: { from: first, to: ALIGNED_NOW } }),
+    )
 
     await mountApp()
     await waitFor(() => expect(getCandles).toHaveBeenCalledTimes(1))
@@ -162,8 +157,8 @@ describe('llamadas al provider con datos por detrás del instante actual', () =>
     const { first } = seedRange(100)
     await seed(100)
     uiStorage.setItem(
-      'ui:chart-state',
-      chartUi({
+      'ui:pair-state:BTC/USDT:binance',
+      pairState({
         chart: { from: first, to: ALIGNED_NOW },
         replay: { from: first + 20 * HOUR, to: ALIGNED_NOW - 50 * HOUR },
         testforward: { from: first + 30 * HOUR, to: ALIGNED_NOW },
@@ -184,7 +179,10 @@ describe('llamadas al provider con datos por detrás del instante actual', () =>
   it('al abrir la pestaña de replay su ventana rellena su rango', async () => {
     const { first } = seedRange(100)
     await seed(100)
-    uiStorage.setItem('ui:chart-state', chartUi({ replay: { from: first, to: ALIGNED_NOW } }))
+    uiStorage.setItem(
+      'ui:pair-state:BTC/USDT:binance',
+      pairState({ replay: { from: first, to: ALIGNED_NOW } }),
+    )
 
     await mountApp()
     expect(getCandles).not.toHaveBeenCalled() // activa = gráfica, sin rango → nada

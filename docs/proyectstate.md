@@ -4,8 +4,16 @@
 > (arquitectura y fases) y [`refactors-no-realizados.md`](./refactors-no-realizados.md) (refactors aplazados).
 >
 > Última actualización: 2026-12-17 — `pnpm test && pnpm typecheck && pnpm format:check &&
-pnpm imports:check && pnpm docs:check` en verde (**1708 tests**, 124 archivos) y `pnpm build`
-> compila sin errores: **API key de usuario y feed en vivo por WebSocket** (plan
+pnpm imports:check && pnpm docs:check` en verde (**1753 tests**, 124 archivos) y `pnpm build`
+> compila sin errores: **estado del chart por par y proveedor** (plan
+> [`plans/pair-chart-state-plan.md`](./plans/pair-chart-state-plan.md)): **indicadores, cajas
+> (incluidas posiciones) y rangos se persisten por `par:proveedor`** (`ui:pair-state:BTC/USDT:
+binance`) mientras par/pestaña/perfiles FRVP/estilos siguen en la sesión global
+> (`ui:chart-state`, cuyo parser ya ignora el contenido — el blob v1 se reinterpreta como sesión,
+> **sin migración**); al cambiar de par o proveedor, **el chart se limpia y recupera lo del
+> destino** (efecto en `App` → `onPairChange` + `setVisibleRange`), y el escritor hace **flush
+> síncrono antes de cada cambio** para no perder lo de <300 ms. El guard `rangePair` quedó
+> subsumido por la clave. **API key de usuario y feed en vivo por WebSocket** (plan
 > [`plans/live-feed-plan.md`](./plans/live-feed-plan.md)): el usuario guarda su **key por
 > proveedor** (campo enmascarado en Datos, blob en `ui:provider-keys`, inyectada por el registro
 > de fábricas `PROVIDER_REGISTRY`/`createProviders`) y, con la pestaña Gráfico activa y la página
@@ -617,6 +625,11 @@ recalculan); `rangePair` se deriva del par activo y un rango de otro par se desc
 solo **lee** (nunca reescribe lo que acaba de cargar); el estado de sesión (modos armados,
 selección) no se persiste; ninguna lectura ni escritura lanza hacia la UI.
 
+> **Actualización (2026-12-17):** este plan describía **un blob global** con todo. El plan
+> [`plans/pair-chart-state-plan.md`](./plans/pair-chart-state-plan.md) **partió el esquema**:
+> indicadores/cajas/rangos viven ahora por `par:proveedor` y `rangePair` desapareció (lo subsume
+> la clave). La tolerancia, el debounce y el flush de este plan se conservan tal cual.
+
 ## Plan: redimensionado de dibujos y anclaje en el hueco (completa, 2026-11-28)
 
 Plan detallado: [`plans/drawings-resize-plan.md`](./plans/drawings-resize-plan.md) — T1…T7 con TDD.
@@ -752,6 +765,37 @@ el proveedor que las requiera.
 1 Hz (follow-ups: `series.update()` incremental e indicadores memoizados); localStorage reescribe
 la serie entera por `save` (D10 acota a 1/s, default ya es IndexedDB); keys en `localStorage`
 (límite conocido del diseño sin backend §1).
+
+## Plan: estado del chart por par y proveedor (completa, 2026-12-17)
+
+Plan detallado: [`plans/pair-chart-state-plan.md`](./plans/pair-chart-state-plan.md) — T1…T6 con
+TDD. Decisiones cerradas con el usuario (2026-12-17): **indicadores, cajas (incluidas posiciones)
+y rangos por `par:proveedor`** —clave `ui:pair-state:BTC/USDT:binance`—, y al **cambiar de par o
+proveedor el chart se limpia y recupera lo persistido del destino**. Del plan: D2 par/pestaña/
+perfiles FRVP/estilos **siguen globales** (sesión); D3 el blob v1 se reinterpreta como sesión y su
+contenido **se abandona** (sin migración); D5 la hidratación vive en un efecto de `App`; D6
+**`flush()` síncrono antes de cada cambio** de par/proveedor; D8 `rangePair` queda subsumido por
+la clave.
+
+| Módulo                                                                                                                                                                                  | Archivos                             | Tests          |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ | -------------- |
+| Esquema partido: `SessionChartUi` (sesión, ignora el contenido) + `PairChartUi` + `pairChartKey`                                                                                        | `chartUiStorage.ts`                  | reescritos +18 |
+| Escritor con dos claves + **`flush()`** (debounce/pagehide/desmonte intactos)                                                                                                           | `useChartUiPersistence.ts`           | +7             |
+| `pairInitial` (siembra indicadores/cajas) + `onPairChange` (hidrata, re-adelanta ids, descarta selección)                                                                               | `useMarketData.ts`                   | +4             |
+| Ventanas: `pairRanges` en vez de `StoredChartUi`; `initialRangeFor` y su guard `rangePair` eliminados (D8)                                                                              | `useWindows.ts`, `useChartWindow.ts` | ±4             |
+| `App`: sesión + `pairInitial`, efecto de hidratación por `[par, proveedor]`, `flush` en los dos handlers de cambio                                                                      | `App.tsx`                            | —              |
+| Aceptación E2E — cajas: cambiar ⇒ limpia / volver ⇒ reaparecen; idem indicadores; **rango del destino ⇒ sus velas**; idem por proveedor; **cambio <300 ms ⇒ flush a la clave anterior** | `App.test.tsx`                       | +5             |
+
+**Invariantes:** todo cambio de par/proveedor pasa por `App` (los dos handlers ⇒ el `flush` no
+tiene puntos ciegos); el contenido nunca se mezcla (indicators/cajas/rangos del par activo o
+defaults); sesión ≠ contenido (recargar vuelve a donde estabas, el contenido es el del par);
+tolerancia a blobs corruptos (patrón D3 original); sin migración ni poda de claves (D3/D10).
+
+**Riesgos anotados (§7):** competencia entre el rango inyectado y el `fitContent` al cambiar de
+par (fijado por el E2E; si aparece, revisar el orden «inyectar tras el `sync` de la ventana»); un
+frame con el estado anterior (hidratación post-render, inofensivo sobre chart vacío); pérdidas
+<300 ms cubiertas por el `flush` (si aparece un tercer disparador de cambio que no pase por
+`App`, se perdería — invariant de §6).
 
 ## Pendiente
 

@@ -283,11 +283,13 @@ describe('App', () => {
     expect(uiStorage.getItem('ui:sidebar-collapsed')).toBe('0')
   })
 
-  it('restaura indicadores, instrumento y pestaña tras recargar', () => {
+  it('restaura indicadores del par e instrumento y pestaña tras recargar', () => {
     const first = renderApp()
 
-    fireEvent.click(screen.getByRole('checkbox', { name: /RSI/ }))
+    // Cambiar primero a ETH: los indicadores son del par (D2), así que el
+    // RSI se activa ya sobre la entrada de ETH/USDT:binance.
     fireEvent.change(screen.getByLabelText('Instrumento'), { target: { value: 'ETH/USDT' } })
+    fireEvent.click(screen.getByRole('checkbox', { name: /RSI/ }))
     fireEvent.click(screen.getByRole('tab', { name: 'Historial' }))
 
     first.unmount()
@@ -1484,6 +1486,112 @@ describe('App', () => {
 
       expect(uiStorage.getItem('ui:provider-keys')).toBe(JSON.stringify({ binance: 'mi-key' }))
       expect(create).toHaveBeenCalledWith({ binance: 'mi-key' })
+    })
+  })
+
+  // T5 (pair-chart-state-plan): aceptación — indicadores, cajas y rangos
+  // viven por `par:proveedor`; cambiar de par/proveedor limpia y recupera.
+  describe('estado del chart por par (T5)', () => {
+    const RANGES_FROM = 1_700_002_800_000 // hora epoch alineada (como T0 en windowFetch)
+    const RANGES_TO = RANGES_FROM + 8 * 3_600_000
+
+    /** Dibuja una caja de extremo a extremo con la herramienta armada. */
+    function drawBox() {
+      // El mock de coordenadas da precio a los clics (mismo truco que los
+      // tests de cajas existentes): sin él, `coordinateToPrice` es null.
+      seriesMock.created[0]?.coordinateToPrice.mockImplementation((y) => 300 - y)
+      fireEvent.click(screen.getByRole('button', { name: 'Caja' }))
+      clickChart(RANGES_FROM)
+      clickChart(RANGES_TO)
+    }
+
+    it('las cajas viven por par: cambiar limpia, volver las recupera', async () => {
+      await seedCandles()
+      renderApp()
+      await waitForChartData()
+
+      drawBox()
+      expect(screen.getByTestId('box-list')).toHaveTextContent('Caja 1')
+
+      fireEvent.change(screen.getByLabelText('Instrumento'), { target: { value: 'ETH/USDT' } })
+      await waitFor(() => expect(screen.queryByTestId('box-list')).not.toBeInTheDocument())
+
+      fireEvent.change(screen.getByLabelText('Instrumento'), { target: { value: 'BTC/USDT' } })
+      await waitFor(() => expect(screen.getByTestId('box-list')).toHaveTextContent('Caja 1'))
+    })
+
+    it('los indicadores viven por par: cambiar limpia, volver los recupera', async () => {
+      await seedCandles()
+      renderApp()
+      await waitForChartData()
+
+      fireEvent.click(screen.getByRole('checkbox', { name: /RSI/ }))
+      expect(screen.getByRole('checkbox', { name: /RSI/ })).toBeChecked()
+
+      fireEvent.change(screen.getByLabelText('Instrumento'), { target: { value: 'ETH/USDT' } })
+      await waitFor(() => expect(screen.getByRole('checkbox', { name: /RSI/ })).not.toBeChecked())
+
+      fireEvent.change(screen.getByLabelText('Instrumento'), { target: { value: 'BTC/USDT' } })
+      await waitFor(() => expect(screen.getByRole('checkbox', { name: /RSI/ })).toBeChecked())
+    })
+
+    it('al cambiar de par se aplica el rango persistido del destino y se piden sus velas (D7)', async () => {
+      await seedCandles()
+      // Entrada del par destino con un rango concreto.
+      uiStorage.setItem(
+        'ui:pair-state:ETH/USDT:binance',
+        JSON.stringify({
+          v: 1,
+          indicators: DEFAULT_INDICATOR_SETTINGS,
+          boxes: [],
+          ranges: { chart: { from: RANGES_FROM, to: RANGES_TO } },
+        }),
+      )
+      const { fetchImpl } = renderApp()
+      await waitForChartData()
+
+      fireEvent.change(screen.getByLabelText('Instrumento'), { target: { value: 'ETH/USDT' } })
+
+      // ETH no tiene velas: el rango del destino dispara su petición (D7).
+      await waitFor(() =>
+        expect(fetchImpl).toHaveBeenCalledWith(expect.stringContaining(`startTime=${RANGES_FROM}`)),
+      )
+    })
+
+    it('las cajas viven también por proveedor', async () => {
+      await seedCandles()
+      renderApp()
+      await waitForChartData()
+
+      drawBox()
+      expect(screen.getByTestId('box-list')).toHaveTextContent('Caja 1')
+
+      fireEvent.change(screen.getByLabelText('Proveedor'), { target: { value: 'bybit' } })
+      await waitFor(() => expect(screen.queryByTestId('box-list')).not.toBeInTheDocument())
+
+      fireEvent.change(screen.getByLabelText('Proveedor'), { target: { value: 'binance' } })
+      await waitFor(() => expect(screen.getByTestId('box-list')).toHaveTextContent('Caja 1'))
+    })
+
+    it('un cambio sin esperar al debounce se persiste en la clave anterior al cambiar de par (D6)', async () => {
+      await seedCandles()
+      renderApp()
+      await waitForChartData()
+
+      drawBox()
+      // Sin esperar los 300 ms del debounce: el flush del cambio escribe ya.
+      fireEvent.change(screen.getByLabelText('Instrumento'), { target: { value: 'ETH/USDT' } })
+
+      // La entrada de BTC existe con la caja recién dibujada (el id de caja
+      // es una secuencia global: no se fija el valor, solo que haya contenido).
+      const stored = JSON.parse(uiStorage.getItem('ui:pair-state:BTC/USDT:binance') ?? 'null') as {
+        boxes?: unknown[]
+      } | null
+      expect(stored?.boxes?.length).toBeGreaterThan(0)
+
+      // Y al volver, la caja está (no dependió del timer).
+      fireEvent.change(screen.getByLabelText('Instrumento'), { target: { value: 'BTC/USDT' } })
+      await waitFor(() => expect(screen.getByTestId('box-list')).toHaveTextContent('Caja 1'))
     })
   })
 })

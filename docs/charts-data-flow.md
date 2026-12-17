@@ -44,8 +44,9 @@ flowchart TB
     end
 
     subgraph UiState["Estado persistido de la vista de análisis"]
-        Load["loadChartUi (arranque)<br/>semillas: par · indicadores · cajas · pestaña"]
-        Save["useChartUiPersistence<br/>debounce 300 ms · flush en pagehide"]
+        Load["loadSessionChartUi + loadPairChartUi (arranque)<br/>sesión: par · pestaña · perfiles<br/>par: indicadores · cajas · rangos"]
+        Save["useChartUiPersistence<br/>debounce 300 ms · flush en pagehide<br/>dos claves (sesión + par:proveedor)"]
+        Hydrate["hidratación al cambiar de par/proveedor<br/>loadPairChartUi → onPairChange + setVisibleRange"]
     end
 
     subgraph Entrada["Sidebar (escritura)"]
@@ -77,10 +78,14 @@ flowchart TB
     Slice -->|"source (instrumento · timeframe · velas · settings)"| Registry
     Slice -->|"settings · par · cajas · perfiles"| Save
     Registry -->|"range por ventana"| Save
-    Save -->|"saveChartUi"| ChartState
-    ChartState -->|"loadChartUi al montar"| Load
-    Load -->|"initial"| Estado
-    Load -->|"initial"| Registry
+    Save -->|"saveSessionChartUi + savePairChartUi"| ChartState
+    ChartState -->|"load al montar"| Load
+    Load -->|"session → initial"| Estado
+    Load -->|"pairInitial"| Estado
+    Load -->|"pairRanges"| Registry
+    DC -->|"cambio de par/proveedor (flush antes)"| Hydrate
+    Hydrate -->|"onPairChange (indicadores · cajas)"| Estado
+    Hydrate -->|"setVisibleRange por ventana"| Registry
     Plan -->|"trozos que faltan"| Binance
     CW -->|"save + reload"| Repo
     Registry -->|"una ventana por tipo"| Area
