@@ -16,6 +16,7 @@ export const CHART_COLORS = {
   rsi: '#ab47bc',
   lowestLow: '#26c6da',
   constant: '#787b86',
+  alert: '#ffeb3b',
   equity: '#7e57c2',
   vpTotal: '#2962ff',
   vpUp: '#26a69a',

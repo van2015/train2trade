@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { Candle } from '@/domain/candles/candle'
+import { PriceAlert } from '@/domain/alerts/priceAlert'
 import { CandleChart } from '@/components/organisms/CandleChart'
 import { ZOOM_QUIET_MS } from '@/components/utils/viewportGate'
 import { VolumeProfilePrimitive } from '@/components/utils/volumeProfilePrimitive'
@@ -1125,6 +1126,120 @@ describe('CandleChart', () => {
 
       expect(priceScaleMock.setVisibleRange).not.toHaveBeenCalled()
       expect(event.defaultPrevented).toBe(false)
+    })
+  })
+
+  describe('alertas de precio (plan price-alerts, D6/D8)', () => {
+    const ACTIVE = PriceAlert.of(110, 'alert1', 1_000)
+    const FIRED = PriceAlert.of(95, 'alert2', 1_000).triggered(2_000)
+
+    function renderAlerts(alerts: readonly PriceAlert[], onAlertAdd = vi.fn()) {
+      render(
+        <CandleChart
+          window={chartWindowStub({ candles: [candle(1_000)] })}
+          alerts={alerts}
+          onAlertAdd={onAlertAdd}
+        />,
+      )
+      return { onAlertAdd }
+    }
+
+    function canvas(): HTMLElement {
+      const container = document.querySelector('.candle-chart__canvas')
+      expect(container).not.toBeNull()
+      return container as HTMLElement
+    }
+
+    function rightClick(): MouseEvent {
+      const event = new MouseEvent('contextmenu', {
+        bubbles: true,
+        cancelable: true,
+        clientX: 5,
+        clientY: 100,
+      })
+      // `fireEvent` (no `dispatchEvent` crudo): envuelve en `act` para que el
+      // render del menú se aplique antes de las aserciones.
+      fireEvent(canvas(), event)
+      return event
+    }
+
+    it('el clic derecho suprime el menú nativo y abre el del precio del cursor', () => {
+      const { onAlertAdd } = renderAlerts([])
+      seriesMock.created[0]?.coordinateToPrice.mockImplementation(() => 45_000)
+
+      const event = rightClick()
+
+      expect(event.defaultPrevented).toBe(true)
+      const item = screen.getByRole('menuitem')
+      expect(item).toHaveTextContent('Añadir alerta al precio')
+
+      fireEvent.click(item)
+      expect(onAlertAdd).toHaveBeenCalledWith(45_000)
+      expect(screen.queryByTestId('alert-context-menu')).not.toBeInTheDocument()
+    })
+
+    it('sin precio bajo el cursor no se abre el menú', () => {
+      // coordinateToPrice del mock → null por defecto (fuera del rango).
+      renderAlerts([])
+
+      const event = rightClick()
+
+      expect(event.defaultPrevented).toBe(true) // el nativo sí se suprime
+      expect(screen.queryByTestId('alert-context-menu')).not.toBeInTheDocument()
+    })
+
+    it('sin onAlertAdd no se toca el menú nativo', () => {
+      render(
+        <CandleChart window={chartWindowStub({ candles: [candle(1_000)] })} alerts={[ACTIVE]} />,
+      )
+
+      const event = rightClick()
+
+      expect(event.defaultPrevented).toBe(false)
+      expect(screen.queryByTestId('alert-context-menu')).not.toBeInTheDocument()
+    })
+
+    it('pinta una línea por alerta activa y ninguna por las disparadas (D8)', () => {
+      renderAlerts([ACTIVE, FIRED])
+
+      const [candleSeries] = seriesMock.created
+      // createPriceLine: la del último cierre (price 100) + la alerta (110).
+      const alertCalls = (candleSeries?.createPriceLine.mock.calls ?? []).filter(
+        ([options]) => (options as { price: number }).price === 110,
+      )
+      expect(alertCalls).toHaveLength(1)
+      expect(alertCalls[0]?.[0]).toMatchObject({
+        price: 110,
+        lineStyle: 2, // LineStyle.Dashed
+        axisLabelVisible: true,
+        color: '#ffeb3b',
+      })
+      const withoutFired = (candleSeries?.createPriceLine.mock.calls ?? []).filter(
+        ([options]) => (options as { price: number }).price === 95,
+      )
+      expect(withoutFired).toHaveLength(0)
+    })
+
+    it('al dispararse la alerta se retira su línea', () => {
+      const { rerender } = render(
+        <CandleChart
+          window={chartWindowStub({ candles: [candle(1_000)] })}
+          alerts={[ACTIVE]}
+          onAlertAdd={vi.fn()}
+        />,
+      )
+      const [candleSeries] = seriesMock.created
+      const alertLine = candleSeries?.createPriceLine.mock.results[1]?.value // [0] = último cierre
+
+      rerender(
+        <CandleChart
+          window={chartWindowStub({ candles: [candle(1_000)] })}
+          alerts={[ACTIVE.triggered(3_000)]}
+          onAlertAdd={vi.fn()}
+        />,
+      )
+
+      expect(candleSeries?.removePriceLine).toHaveBeenCalledWith(alertLine)
     })
   })
 })

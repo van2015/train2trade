@@ -1594,4 +1594,116 @@ describe('App', () => {
       await waitFor(() => expect(screen.getByTestId('box-list')).toHaveTextContent('Caja 1'))
     })
   })
+
+  // T6 (price-alerts-plan): aceptación — clic derecho → alerta en la lista →
+  // precio que cruza → disparada con notificación; persistencia por par.
+  describe('alertas de precio (T6)', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals()
+    })
+
+    /** Abre la sección «Alertas» del sidebar (no viene abierta por defecto). */
+    function openAlerts() {
+      fireEvent.click(screen.getByRole('button', { name: 'Alertas' }))
+    }
+
+    /** Clic derecho en el chart y elige la opción del menú contextual. */
+    function addAlertFromChart() {
+      fireEvent.contextMenu(document.querySelector('.candle-chart__canvas')!, {
+        clientX: 5,
+        clientY: 100,
+      })
+      fireEvent.click(screen.getByRole('menuitem', { name: /Añadir alerta/ }))
+    }
+
+    it('el clic derecho crea una alerta que persiste por par', async () => {
+      await seedCandles()
+      renderApp()
+      await waitForChartData()
+      seriesMock.created[0]?.coordinateToPrice.mockImplementation(() => 45_000)
+      openAlerts()
+      expect(screen.getByTestId('alerts-empty')).toBeInTheDocument()
+
+      addAlertFromChart()
+
+      expect(screen.getByTestId('alert-list')).toHaveTextContent('45')
+      expect(screen.getByTestId('alert-active')).toBeInTheDocument()
+      // Persiste en la clave del par (D3).
+      expect(uiStorage.getItem('ui:alert-state:BTC/USDT:binance')).toContain('45000')
+    })
+
+    it('cambiar de par muestra las alertas del destino (D3)', async () => {
+      await seedCandles()
+      renderApp()
+      await waitForChartData()
+      seriesMock.created[0]?.coordinateToPrice.mockImplementation(() => 45_000)
+      openAlerts()
+      addAlertFromChart()
+      expect(screen.getByTestId('alert-list')).toBeInTheDocument()
+
+      fireEvent.change(screen.getByLabelText('Instrumento'), { target: { value: 'ETH/USDT' } })
+
+      await waitFor(() => expect(screen.getByTestId('alerts-empty')).toBeInTheDocument())
+
+      fireEvent.change(screen.getByLabelText('Instrumento'), { target: { value: 'BTC/USDT' } })
+
+      await waitFor(() => expect(screen.getByTestId('alert-list')).toBeInTheDocument())
+    })
+
+    it('un precio nuevo que cruza dispara: notificación + estado disparada (D5)', async () => {
+      await seedCandles()
+      const sent: string[] = []
+      vi.stubGlobal(
+        'Notification',
+        class {
+          static permission = 'granted'
+          static requestPermission = vi.fn()
+          constructor(title: string) {
+            sent.push(title)
+          }
+        },
+      )
+      // Provider que devuelve una vela reciente muy por encima de la alerta.
+      const fresh = Math.floor(Date.now() / 3_600_000) * 3_600_000
+      const provider = fakeProvider({
+        getCandles: async () => [
+          Candle.from({
+            time: fresh,
+            open: 49_000,
+            high: 51_000,
+            low: 48_000,
+            close: 50_000,
+            volume: 100,
+          }),
+        ],
+      })
+      renderApp(provider)
+      await waitForChartData()
+      // Baseline = último cierre sembrado (100); alerta en 45 000.
+      seriesMock.created[0]?.coordinateToPrice.mockImplementation(() => 45_000)
+      addAlertFromChart()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Descargar velas' }))
+
+      // Cruce 100 → 50 000 sobre 45 000: notificación y estado.
+      await waitFor(() => expect(sent).toHaveLength(1))
+      expect(sent[0]).toContain('Alerta BTC/USDT')
+      openAlerts()
+      expect(screen.getByTestId('alert-triggered')).toBeInTheDocument()
+    })
+
+    it('borrar funciona desde la lista (D10)', async () => {
+      await seedCandles()
+      renderApp()
+      await waitForChartData()
+      seriesMock.created[0]?.coordinateToPrice.mockImplementation(() => 45_000)
+      openAlerts()
+      addAlertFromChart()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Borrar' }))
+
+      expect(screen.getByTestId('alerts-empty')).toBeInTheDocument()
+      expect(uiStorage.getItem('ui:alert-state:BTC/USDT:binance')).toContain('"alerts":[]')
+    })
+  })
 })

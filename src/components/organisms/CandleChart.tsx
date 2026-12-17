@@ -3,12 +3,14 @@ import type { IChartApi, IPriceLine, ISeriesApi } from 'lightweight-charts'
 import type { TimeRange } from '@/api/marketDataProvider'
 import { equivalentRanges, type ChartWindow } from '@/components/hooks/useChartWindow'
 import { Candle } from '@/domain/candles/candle'
+import type { PriceAlert } from '@/domain/alerts/priceAlert'
 import { formatChartPrice, formatChartTime, priceFormatFor } from '@/components/utils/chartFormat'
 import { toChartTime, toCandlestickData, toVolumeData } from '@/components/utils/chartData'
 import { syncLineSeries } from '@/components/utils/lineSeries'
 import { syncLastPriceLine } from '@/components/utils/lastPriceLine'
+import { syncAlertLines } from '@/components/utils/alertLines'
 import { bindPriceScaleWheel } from '@/components/utils/priceScaleWheel'
-import { bindChartPointer } from '@/components/utils/chartPointer'
+import { bindChartPointer, type ChartPointerPoint } from '@/components/utils/chartPointer'
 import {
   bindChartViewport,
   createCandleChart,
@@ -36,6 +38,10 @@ export interface CandleChartProps {
    * su default (los handlers del puntero leen la forma ya resuelta).
    */
   drawings?: Partial<DrawingsState>
+  /** Alertas de precio del par activo (plan `price-alerts-plan.md`, D8). */
+  alerts?: readonly PriceAlert[]
+  /** Clic derecho → «Añadir alerta al precio del cursor» (D6); sin él no hay menú. */
+  onAlertAdd?: (price: number) => void
 }
 
 interface DisarmToolConfig {
@@ -75,7 +81,7 @@ function useDisarmTool({ armed, disarm, notifyOff }: DisarmToolConfig) {
  * datos nuevos no lo tocan, y el rango que reporta el propio chart ya está
  * aplicado (se conservan la escala y el hueco al panear hacia el futuro).
  */
-export function CandleChart({ window: store, drawings }: CandleChartProps) {
+export function CandleChart({ window: store, drawings, alerts, onAlertAdd }: CandleChartProps) {
   const {
     profiles = [],
     profileSettings = DEFAULT_VOLUME_PROFILE_SETTINGS,
@@ -102,6 +108,13 @@ export function CandleChart({ window: store, drawings }: CandleChartProps) {
   const lineSeriesRef = useRef(new Map<string, ISeriesApi<'Line'>>())
   /** Línea punteada del precio actual; nace con las velas y muere con el chart. */
   const lastPriceLineRef = useRef<IPriceLine | null>(null)
+  /** Líneas de precio de las alertas activas (id → línea), patrón idem. */
+  const alertLinesRef = useRef(new Map<string, IPriceLine>())
+  /** Props de alerta actuales para los handlers registrados una vez (montaje). */
+  const alertPropsRef = useRef({ alerts, onAlertAdd })
+  alertPropsRef.current = { alerts, onAlertAdd }
+  /** Menú contextual de alerta: posición (px relativos al contenedor) y precio. */
+  const [alertMenu, setAlertMenu] = useState<{ x: number; y: number; price: number } | null>(null)
   const candlesBySecondRef = useRef(new Map<number, Candle>())
   const candlesRef = useRef(candles)
   /** Rango visible: con él se calculan los extremos de un dibujo en el hueco (D5). */
@@ -259,19 +272,34 @@ export function CandleChart({ window: store, drawings }: CandleChartProps) {
 
     const unbindPointer = bindChartPointer(
       container,
-      createDrawPointerHandlers({
-        chart,
-        scale,
-        profilePrimitive,
-        boxPrimitive,
-        candlesRef,
-        rangeRef,
-        candlesBySecondRef,
-        drawingStateRef,
-        boxStateRef,
-        propsRef: drawPropsRef,
-        setHovered,
-      }),
+      (() => {
+        const handlers = createDrawPointerHandlers({
+          chart,
+          scale,
+          profilePrimitive,
+          boxPrimitive,
+          candlesRef,
+          rangeRef,
+          candlesBySecondRef,
+          drawingStateRef,
+          boxStateRef,
+          propsRef: drawPropsRef,
+          setHovered,
+        })
+        // Menú contextual de alertas (plan `price-alerts-plan.md`, D6): solo
+        // con `onAlertAdd` cableado (App siempre lo pasa); sin él se conserva
+        // el menú nativo. El precio sale de la escala con hueco (D4 del plan
+        // de dibujo): `null` fuera del rango ⇒ no hay precio que ofrecer.
+        if (alertPropsRef.current.onAlertAdd === undefined) return handlers
+        return {
+          ...handlers,
+          onContextMenu: (point: ChartPointerPoint) => {
+            const price = scale.yToPrice(point.y)
+            if (price === null) return
+            setAlertMenu({ x: point.x, y: point.y, price })
+          },
+        }
+      })(),
     )
 
     // El viewport del chart escribe la ventana (zoom persistente por pestaña),
@@ -345,6 +373,30 @@ export function CandleChart({ window: store, drawings }: CandleChartProps) {
     syncLineSeries(chart, lineSeriesRef.current, lines)
   }, [lines])
 
+  // Líneas de precio de las alertas activas (D8): se sincronizan con cada
+  // cambio de la lista — crear activas, retirar disparadas o borradas.
+  useEffect(() => {
+    const series = candleSeriesRef.current
+    if (series === null) return
+
+    alertLinesRef.current = syncAlertLines(series, alertLinesRef.current, alerts ?? [])
+  }, [alerts])
+
+  // El menú contextual se cierra con cualquier clic o Escape (D6).
+  useEffect(() => {
+    if (alertMenu === null) return
+    const close = () => setAlertMenu(null)
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') close()
+    }
+    document.addEventListener('click', close)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('click', close)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [alertMenu])
+
   const lastCandle = candles[candles.length - 1]
   const legend = hovered ?? lastCandle ?? null
 
@@ -378,6 +430,25 @@ export function CandleChart({ window: store, drawings }: CandleChartProps) {
       {candles.length === 0 && (
         <div className="candle-chart__empty" data-testid="chart-empty">
           Sin datos para mostrar. Importa un CSV o descarga velas del exchange.
+        </div>
+      )}
+      {alertMenu !== null && (
+        <div
+          className="candle-chart__context-menu"
+          style={{ left: alertMenu.x, top: alertMenu.y }}
+          data-testid="alert-context-menu"
+          role="menu"
+        >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              onAlertAdd?.(alertMenu.price)
+              setAlertMenu(null)
+            }}
+          >
+            Añadir alerta al precio {formatChartPrice(alertMenu.price)}
+          </button>
         </div>
       )}
     </div>

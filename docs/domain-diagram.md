@@ -53,6 +53,13 @@ flowchart TB
         Instrument["Instrument (internado)"]
     end
 
+    subgraph alerts["alerts/"]
+        PriceAlert["PriceAlert (VO inmutable)"]
+        CrossesAlert["crossesAlert(prev, next, price)"]
+        AlertSeq["nextAlertId() / syncAlertSequence()"]
+        InvalidAlert["InvalidPriceAlertError"]
+    end
+
     subgraph providers["providers/"]
         ProviderId["ProviderId / PROVIDER_IDS"]
         IsProviderId["isProviderId(value) / DEFAULT_PROVIDER"]
@@ -192,6 +199,7 @@ flowchart TB
     Domain --> guards
     Domain --> candles
     Domain --> instruments
+    Domain --> alerts
     Domain --> providers
     Domain --> indicators
     Domain --> volumeProfile
@@ -209,6 +217,7 @@ flowchart TB
     %% dependencias entre paquetes (quién importa de quién): discontinua
     candles -.-> errors
     instruments -.-> errors
+    alerts -.-> errors
     indicators -.-> candles
     indicators -.-> errors
     volumeProfile -.-> candles
@@ -299,6 +308,7 @@ session` y `sessionStack ↔ tradingSession` se importaban mutuamente porque los
 | `guards`        | —                                                                                                | hoja: predicados de forma (`isRecord`, `isFiniteNumber`, `isPositiveNumber`) compartidos                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `candles`       | `errors`                                                                                         |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `instruments`   | `errors`                                                                                         |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `alerts`        | `errors`                                                                                         | alertas de precio (plan `price-alerts-plan.md`): `PriceAlert` (VO inmutable, `active → triggered → rearmed`), `crossesAlert` (cruce en cualquier dirección) y la secuencia de ids (`nextAlertId`/`syncAlertSequence`, patrón `syncBoxSequence`)                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `providers`     | —                                                                                                | hoja: `ProviderId` (ids de proveedor de datos, primera semilla de `Exchange` §2), `PROVIDER_IDS`, `DEFAULT_PROVIDER`, `isProviderId`; la consumen `src/api` y `storage` sin invertir dependencias                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `indicators`    | `candles`, `errors`                                                                              | `Sma`/`Ema`/`Rsi`/`LowestLow`/`Constant`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `volumeProfile` | `candles`, `errors`                                                                              | Fixed Range Volume Profile: `buildVolumeProfile` (reparto por filas) + `computeValueArea` (value area de TV); **no** implementa `Indicator` (no es serie por vela)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
@@ -361,6 +371,35 @@ classDiagram
             +of(base, quote) Instrument
             +exchangeSymbol: string
             +equals(other: Instrument) boolean
+        }
+    }
+
+    namespace alerts {
+        class PriceAlert {
+            <<immutable>>
+            +id: string
+            +price: number
+            +status: AlertStatus
+            +createdAt: number
+            +triggeredAt: number
+            +of(price, id, now) PriceAlert
+            +from(value) PriceAlert
+            +triggered(at) PriceAlert
+            +rearmed() PriceAlert
+        }
+        class AlertStatus {
+            <<union>>
+            active
+            triggered
+        }
+        class crossesAlert {
+            <<function>>
+            +crossesAlert(prev, next, price) boolean
+        }
+        class alertSequence {
+            <<function>>
+            +nextAlertId() string
+            +syncAlertSequence(alerts) void
         }
     }
 
@@ -1331,6 +1370,7 @@ classDiagram
     class InvalidTimeframeError
     class InvalidCsvError
     class InvalidInstrumentError
+    class InvalidPriceAlertError
     class InvalidPeriodError
     class InvalidConstantError
     class InvalidPriceExprError
@@ -1364,6 +1404,7 @@ classDiagram
     DomainError <|-- InvalidTimeframeError
     DomainError <|-- InvalidCsvError
     DomainError <|-- InvalidInstrumentError
+    DomainError <|-- InvalidPriceAlertError
     DomainError <|-- InvalidPeriodError
     DomainError <|-- InvalidConstantError
     DomainError <|-- InvalidPriceExprError
@@ -1399,6 +1440,7 @@ Los 29 del dominio, por paquete:
 | --------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `candles`       | `InvalidCandlesError`, `InvalidTimeframeError`, `InvalidCsvError`                                                  |
 | `instruments`   | `InvalidInstrumentError`                                                                                           |
+| `alerts`        | `InvalidPriceAlertError`                                                                                           |
 | `indicators`    | `InvalidPeriodError`, `InvalidConstantError`                                                                       |
 | `volumeProfile` | `InvalidRowsError`, `InvalidValueAreaPctError`, `InvalidProfileRangeError`                                         |
 | `strategies`    | `InvalidPriceExprError`, `MarketContextError`, `InvalidStrategyDefinitionError`, `InvalidStrategyTransitionError`  |
@@ -1506,6 +1548,7 @@ elección de proveedor de velas, en `src/storage/`):
 | `storage/providerKeys.ts`           | `loadProviderKeys(storage)`, `saveProviderKeys(storage, keys)` — API keys del usuario por proveedor en `ui:provider-keys` (plan `live-feed-plan.md` D8; blob validado con `isProviderId`, fallo ⇒ `{}`)                                                                                                    |
 | `storage/marketDatabase.ts`         | `openMarketDatabase(factory)`, `MARKET_DB_NAME`, `CANDLES_STORE` (legado), `CANDLES_BY_PROVIDER_STORE`, `INSTRUMENTS_STORE`, `toPromise`, `transactionDone` — apertura/upgrade v2 de la base de datos de mercado (velas + catálogos; la reutilizan los repositorios y los tests para sembrar datos crudos) |
 | `providers/providerId.ts`           | `PROVIDER_IDS`, `DEFAULT_PROVIDER`, `isProviderId(value)`, `ProviderKeys` (tipo) — identidad de proveedor de datos (`ProviderId`) y sus keys, hoja consumida por `src/api` y `storage`                                                                                                                     |
+| `alerts/priceAlert.ts`              | `crossesAlert(prev, next, price)` — ¿cruzó el objetivo entre dos precios consecutivos? (cualquier dirección, D2); `nextAlertId()`/`syncAlertSequence(alerts)` — secuencia de ids al patrón `syncBoxSequence` (solo sube y se re-adelanta a las restauradas)                                                |
 | `numbers.ts`                        | `isUnitFraction(value)` — hoja compartida por `strategies`/`portfolio`/`replay`                                                                                                                                                                                                                            |
 | `guards.ts`                         | `isRecord(value)`, `isFiniteNumber(value)`, `isPositiveNumber(value)` — predicados de forma compartidos por `strategies`, `storage`, `trading` y `backtest`                                                                                                                                                |
 | `candles/normalize.ts`              | `normalizeCandles(raw)` — deduplica y ordena                                                                                                                                                                                                                                                               |
@@ -1554,7 +1597,8 @@ Tipos (alias/DTO de construcción): `CandleFields`, `CandleRange`, `CandleStoreI
 `ReplayStatus`, `ReplayLogKind`, `ReplayLogEntry`, `ReplayStep`, `TestForwardStatus`,
 `ConfirmationKind`, `Confirmation`, `TestForwardLogKind`, `TestForwardLogEntry`, `PendingTakeHost`,
 `PositionSide`, `PositionClick`, `PositionDraft`, `PositionLevels`, `LeveledBox`, `BoxLevelHandle`,
-`StrategyLevelKind`, `StrategyLevel`, `EvaluatedLevels`, `FractionProblem`.
+`StrategyLevelKind`, `StrategyLevel`, `EvaluatedLevels`, `FractionProblem`,
+`AlertStatus`, `PriceAlertFields`.
 
 > **Cambio respecto a versiones anteriores:** `TestForwardConfig` y `TestForwardRun` **ya no
 > existen** (eran del test-forward automático por split, eliminado en 2026-11-14) y

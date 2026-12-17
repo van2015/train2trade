@@ -133,6 +133,7 @@ export function App({
     repository,
     provider,
     catalogRepository,
+    alertStorage: storage,
     liveEnabled,
     initial: session,
     pairInitial,

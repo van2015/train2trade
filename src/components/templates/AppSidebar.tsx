@@ -19,6 +19,7 @@ import type { MarketDataSlice } from '@/components/hooks/useMarketData'
 import type { StrategyCatalogSlice } from '@/components/hooks/useStrategyCatalog'
 import type { CandleStoreId } from '@/storage/candleRepository'
 import type { ProviderId } from '@/domain/providers/providerId'
+import { formatChartPrice, formatChartTime } from '@/components/utils/chartFormat'
 import { type Windows, windowForView } from '@/components/hooks/useWindows'
 import { browserStorage } from '@/components/utils/browserStorage'
 import {
@@ -28,6 +29,7 @@ import {
   saveSidebarCollapsed,
 } from '@/storage/sidebarState'
 import { Button } from '@/components/atoms/Button'
+import { Hint } from '@/components/atoms/Hint'
 
 export interface AppSidebarProps {
   uiStorage?: Storage | null
@@ -118,6 +120,43 @@ function DataSection({
         onBoxStyleChange={data.drawings.onBoxStyleChange}
         onSelectedBoxChange={data.drawings.onSelectedBoxChange}
       />
+    </SidebarSection>
+  )
+}
+
+/**
+ * Alertas de precio del par activo (plan `price-alerts-plan.md`, D10): lista
+ * con precio, estado (activa / disparada + hora) y sus acciones. El recuerdo de
+ * crearlas vive en el hint de la lista vacía (el menú es del chart).
+ */
+function AlertsSection({ data, open, onToggle }: SectionShellProps & { data: MarketDataSlice }) {
+  return (
+    <SidebarSection id="alerts" title="Alertas" open={open} onToggle={onToggle}>
+      {data.alerts.length === 0 ? (
+        <Hint data-testid="alerts-empty">
+          Sin alertas. Clic derecho sobre el chart para añadir una al precio del cursor.
+        </Hint>
+      ) : (
+        <ul className="alert-list" data-testid="alert-list">
+          {data.alerts.map((alert) => (
+            <li key={alert.id} className="alert-list__item">
+              <span className="alert-list__price">{formatChartPrice(alert.price)}</span>
+              <span
+                className={`alert-list__status alert-list__status--${alert.status}`}
+                data-testid={`alert-${alert.status}`}
+              >
+                {alert.status === 'active'
+                  ? '● activa'
+                  : `✓ disparada ${formatChartTime(alert.triggeredAt ?? alert.createdAt)}`}
+              </span>
+              {alert.status === 'triggered' && (
+                <Button onClick={() => data.onAlertRearm(alert.id)}>Rearmar</Button>
+              )}
+              <Button onClick={() => data.onAlertRemove(alert.id)}>Borrar</Button>
+            </li>
+          ))}
+        </ul>
+      )}
     </SidebarSection>
   )
 }
@@ -277,6 +316,8 @@ export function AppSidebar({
           open={openSection === 'datos'}
           onToggle={handleToggleSection}
         />
+
+        <AlertsSection data={data} open={openSection === 'alerts'} onToggle={handleToggleSection} />
 
         <ExperimentsSection
           data={data}

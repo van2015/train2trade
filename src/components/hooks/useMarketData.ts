@@ -6,6 +6,8 @@ import {
   fetchMissing,
 } from '@/components/hooks/fetchMissing'
 import { useLiveFeed } from '@/components/hooks/useLiveFeed'
+import { usePriceAlerts } from '@/components/hooks/usePriceAlerts'
+import { notifyPriceAlert } from '@/components/utils/priceNotification'
 import {
   DEFAULT_INDICATOR_SETTINGS,
   type IndicatorSettings,
@@ -29,6 +31,7 @@ import { describeError } from '@/domain/errors'
 import { Candle } from '@/domain/candles/candle'
 import { Timeframe } from '@/domain/candles/timeframe'
 import { Instrument } from '@/domain/instruments/instrument'
+import type { PriceAlert } from '@/domain/alerts/priceAlert'
 import type { CandleRepository } from '@/storage/candleRepository'
 import type { InstrumentCatalogRepository } from '@/storage/instrumentCatalogRepository'
 
@@ -84,6 +87,8 @@ export interface MarketDataSlice {
   settings: IndicatorSettings
   /** Dibujos sobre el chart (perfiles, cajas, herramienta y selección). */
   drawings: DrawingsState
+  /** Alertas de precio del par activo (plan `price-alerts-plan.md`, D7). */
+  alerts: readonly PriceAlert[]
   busy: boolean
   status: Status
   /** Lo que necesitan las ventanas para exponer datos y rellenar huecos. */
@@ -91,6 +96,10 @@ export interface MarketDataSlice {
   onInstrumentChange: (instrument: Instrument) => void
   onTimeframeChange: (timeframe: Timeframe) => void
   onSettingsChange: (settings: IndicatorSettings) => void
+  /** Añade una alerta en el precio dado (clic derecho en el chart, D6). */
+  onAlertAdd: (price: number) => void
+  onAlertRemove: (id: string) => void
+  onAlertRearm: (id: string) => void
   /**
    * Hidrata el contenido del par tras cambiar de par/proveedor (plan
    * `pair-chart-state-plan.md`, D4/D5): sustituye indicadores y cajas por los
@@ -113,6 +122,11 @@ export interface UseMarketDataOptions {
    */
   catalogRepository?: InstrumentCatalogRepository
   /**
+   * Almacén de las alertas de precio (plan `price-alerts-plan.md`, D3): clave
+   * por `par:proveedor`. Ausente ⇒ alertas solo en memoria (tests).
+   */
+  alertStorage?: Storage | null
+  /**
    * Feed en vivo de la vela en curso (plan `live-feed-plan.md`, D5): solo la
    * pestaña Gráfico activa y la página visible. Ausente ⇒ apagado.
    */
@@ -134,6 +148,7 @@ export function useMarketData({
   repository,
   provider,
   catalogRepository,
+  alertStorage,
   liveEnabled = false,
   initial = null,
   pairInitial = null,
@@ -317,6 +332,17 @@ export function useMarketData({
     onError: (error) => setStatus({ kind: 'error', text: describeError(error) }),
   })
 
+  // Alertas de precio (plan `price-alerts-plan.md`, D7): se evalúan con cada
+  // precio nuevo de la serie (tick, descarga o import) y se persisten por
+  // `par:proveedor`. La notificación destruida en silencio (D5).
+  const priceAlerts = usePriceAlerts({
+    storage: alertStorage,
+    instrument,
+    providerId: provider.id,
+    candles,
+    onTriggered: (alert) => notifyPriceAlert(alert, instrument),
+  })
+
   const onFetch = async (range: TimeRange | undefined) => {
     setBusy(true)
     setStatus(null)
@@ -450,6 +476,10 @@ export function useMarketData({
     onTimeframeChange: setTimeframe,
     onSettingsChange: setSettings,
     onPairChange,
+    alerts: priceAlerts.alerts,
+    onAlertAdd: priceAlerts.addAlert,
+    onAlertRemove: priceAlerts.removeAlert,
+    onAlertRearm: priceAlerts.rearmAlert,
     onFetch,
     onImport,
     onError,

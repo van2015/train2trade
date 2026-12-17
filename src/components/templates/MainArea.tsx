@@ -59,6 +59,8 @@ export function MainArea({ data, windows, catalog, store, nav, sessions }: MainA
         window={windows.chart}
         editingSpec={catalog.editingSpec}
         drawings={data.drawings}
+        alerts={data.alerts}
+        onAlertAdd={data.onAlertAdd}
       />
 
       {nav.view === 'backtest' && (

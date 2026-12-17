@@ -4,8 +4,15 @@
 > (arquitectura y fases) y [`refactors-no-realizados.md`](./refactors-no-realizados.md) (refactors aplazados).
 >
 > Última actualización: 2026-12-17 — `pnpm test && pnpm typecheck && pnpm format:check &&
-pnpm imports:check && pnpm docs:check` en verde (**1753 tests**, 124 archivos) y `pnpm build`
-> compila sin errores: **estado del chart por par y proveedor** (plan
+pnpm imports:check && pnpm docs:check` en verde (**1795 tests**, 131 archivos) y `pnpm build`
+> compila sin errores: **alertas de precio** (plan
+> [`plans/price-alerts-plan.md`](./plans/price-alerts-plan.md)): **clic derecho en el chart →
+> menú contextual → «Añadir alerta al precio del cursor»**; las alertas viven por `par:proveedor`
+> (`ui:alert-state:…`) y se evalúan con **cada precio nuevo** de la serie (tick del feed,
+> descarga o import — la primera pasada solo fija el precio base): al cruzarlas, **notificación
+> del navegador + estado en la lista** (sección «Alertas» del sidebar, con Borrar/Rearmar) y
+> línea discontinua en el chart mientras están activas. Entidad `PriceAlert` en dominio
+> (`alerts/`, con `crossesAlert` de cruce en cualquier dirección). **Estado del chart por par y proveedor** (plan
 > [`plans/pair-chart-state-plan.md`](./plans/pair-chart-state-plan.md)): **indicadores, cajas
 > (incluidas posiciones) y rangos se persisten por `par:proveedor`** (`ui:pair-state:BTC/USDT:
 binance`) mientras par/pestaña/perfiles FRVP/estilos siguen en la sesión global
@@ -796,6 +803,37 @@ par (fijado por el E2E; si aparece, revisar el orden «inyectar tras el `sync` d
 frame con el estado anterior (hidratación post-render, inofensivo sobre chart vacío); pérdidas
 <300 ms cubiertas por el `flush` (si aparece un tercer disparador de cambio que no pase por
 `App`, se perdería — invariant de §6).
+
+## Plan: alertas de precio (completa, 2026-12-17)
+
+Plan detallado: [`plans/price-alerts-plan.md`](./plans/price-alerts-plan.md) — T1…T7 con TDD.
+Decisiones cerradas con el usuario (2026-12-17): al dispararse **notificación del navegador +
+estado en la UI**, alertas **por `par:proveedor`** (`ui:alert-state:BTC/USDT:binance`) y
+evaluación **con cada precio nuevo** (no al abrir la app). Del plan: D1 entidad en dominio;
+D2 cruce en **cualquier dirección** y **una sola vez** (`active → triggered`, con Rearmar); D6
+el menú contextual **solo** ofrece «Añadir alerta» (la gestión es de la lista); D7 el hook vive
+en `useMarketData` y la rebanada lleva alertas y callbacks; D8 línea discontinua por alerta
+activa.
+
+| Módulo                                                                                                                                                  | Archivos                                                              | Tests |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ----- |
+| Entidad `PriceAlert` (VO inmutable, `of`/`from` tolerante, `triggered`/`rearmed`) + `crossesAlert` + secuencia de ids                                   | `src/domain/alerts/priceAlert.ts`                                     | +12   |
+| Persistencia por par: clave `ui:alert-state:…`, build/load/save tolerantes                                                                              | `components/utils/alertState.ts`                                      | +7    |
+| Notificación con degradación total (sin API/permiso/constructor que lanza ⇒ silencio)                                                                   | `components/utils/priceNotification.ts`                               | +7    |
+| Hook `usePriceAlerts`: carga por par, baseline sin evaluar, disparo único, add/remove/rearm                                                             | `usePriceAlerts.ts`                                                   | +7    |
+| Menú contextual (`contextmenu` + `preventDefault`) y líneas de precio por alerta                                                                        | `chartPointer.ts`, `CandleChart.tsx`, `alertLines.ts`, styles.css     | +5    |
+| Rebanada (`alerts` + callbacks), sección «Alertas» del sidebar (`SidebarSectionId` + `alerts`) y cableado                                               | `useMarketData.ts`, `AppSidebar.tsx`, `ChartView/MainArea`, `App.tsx` | —     |
+| Aceptación E2E — clic derecho ⇒ alerta en la lista y persiste; precio que cruza ⇒ notificación + `triggered`; cambio de par ⇒ lista del destino; borrar | `App.test.tsx`                                                        | +4    |
+
+**Invariantes:** las alertas **solo leen** (sin operaciones ni toque a sesiones/backtest, sin
+look-ahead); una dispara **una sola vez** (rearmar es explícito); nada lanza hacia la UI
+(notificación, permiso y persistencia degradan en silencio); la lista es **siempre la del par
+activo**; la primera pasada/cambio de par solo fija el precio base; sin API keys, sin backend.
+
+**Riesgos anotados (§8):** `preventDefault` del menú y coordenadas del contenedor; re-disparo
+(filtrado por `status` + guard de precio nuevo, fijado en T3); `yToPrice` devuelve `null` fuera
+del rango ⇒ sin menú; notificación bloqueada de origen ⇒ solo UI; la vela en curso del feed
+cuenta como «precio más reciente» (no confundir con cierre de vela cerrada).
 
 ## Pendiente
 

@@ -3,6 +3,7 @@ import { CandleChart } from '@/components/organisms/CandleChart'
 import { StrategyPreviewChart } from '@/components/organisms/StrategyPreviewChart'
 import type { ChartWindow } from '@/components/hooks/useChartWindow'
 import type { DrawingsState } from '@/components/utils/drawings'
+import type { PriceAlert } from '@/domain/alerts/priceAlert'
 import type { StrategySpec } from '@/domain/strategies/spec'
 
 export interface ChartViewProps {
@@ -12,6 +13,9 @@ export interface ChartViewProps {
   editingSpec: StrategySpec | null
   /** Dibujos de la pestaña Gráfico (el sidebar los arma, el chart los dibuja). */
   drawings?: Partial<DrawingsState>
+  /** Alertas de precio y su callback de creación (plan `price-alerts-plan.md`). */
+  alerts?: readonly PriceAlert[]
+  onAlertAdd?: (price: number) => void
 }
 
 /**
@@ -19,7 +23,14 @@ export interface ChartViewProps {
  * estrategias abierto muestra el preview en lugar del chart normal — se
  * sustituyen, nunca conviven dos instancias de lightweight-charts.
  */
-export function ChartView({ active, window: store, editingSpec, drawings }: ChartViewProps) {
+export function ChartView({
+  active,
+  window: store,
+  editingSpec,
+  drawings,
+  alerts,
+  onAlertAdd,
+}: ChartViewProps) {
   const win = useSyncExternalStore(store.subscribe, store.getSnapshot)
   if (!active) return null
 
@@ -28,7 +39,7 @@ export function ChartView({ active, window: store, editingSpec, drawings }: Char
       {editingSpec !== null ? (
         <StrategyPreviewChart candles={win.candles} spec={editingSpec} />
       ) : (
-        <CandleChart window={store} drawings={drawings} />
+        <CandleChart window={store} drawings={drawings} alerts={alerts} onAlertAdd={onAlertAdd} />
       )}
     </div>
   )

@@ -716,6 +716,63 @@ input[aria-invalid='true'] {
   color: var(--down);
 }
 
+/* Menú contextual del clic derecho: «Añadir alerta al precio del cursor»
+   (plan price-alerts-plan.md, D6). Posición en px relativos al contenedor. */
+.candle-chart__context-menu {
+  position: absolute;
+  z-index: var(--z-overlay);
+  padding: 4px;
+  background: rgba(13, 17, 23, 0.95);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.candle-chart__context-menu button {
+  display: block;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.candle-chart__context-menu button:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* Lista de alertas en la sección del sidebar (plan price-alerts-plan.md, D10). */
+.alert-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.alert-list__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.alert-list__price {
+  font-weight: 600;
+}
+
+.alert-list__status {
+  flex: 1;
+  color: var(--text-muted);
+}
+
+.alert-list__status--active {
+  color: var(--alert, #ffeb3b);
+}
+
 .candle-chart__empty {
   position: absolute;
   z-index: var(--z-overlay);

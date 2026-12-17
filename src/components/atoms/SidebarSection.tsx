@@ -2,8 +2,9 @@ import type { ReactNode } from 'react'
 
 /** Identificadores de las secciones plegables del sidebar (plan UI, T0/Fase 3).
  *  La sección `resultados` se eliminó en la Fase 3: Historial es una pestaña.
- *  `estrategias` es la tercera sección (CRUD, §1.8 / ronda F). */
-export const SIDEBAR_SECTION_IDS = ['datos', 'experimentos', 'estrategias'] as const
+ *  `estrategias` es la tercera sección (CRUD, §1.8 / ronda F); `alerts` es la
+ *  lista de alertas de precio (plan `price-alerts-plan.md`, D10). */
+export const SIDEBAR_SECTION_IDS = ['datos', 'alerts', 'experimentos', 'estrategias'] as const
 
 export type SidebarSectionId = (typeof SIDEBAR_SECTION_IDS)[number]
 

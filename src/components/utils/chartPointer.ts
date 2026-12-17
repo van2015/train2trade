@@ -12,6 +12,13 @@ export interface ChartPointerHandlers {
   onHover(point: ChartPointerPoint | null): void
   /** Clic válido (sin arrastre) sobre el chart, con tiempo y px del punto. */
   onSelect(point: ChartPointerPoint): void
+  /**
+   * Clic derecho sobre el chart (menú contextual, plan `price-alerts-plan.md`
+   * D6): el listener hace `preventDefault` **solo** si está presente (sin
+   * handler se mantiene el menú nativo). El precio lo convierte el llamador
+   * (`scale.yToPrice(point.y)`).
+   */
+  onContextMenu?: (point: ChartPointerPoint) => void
   /** Enganche de arrastre: ausente o `null` ⇒ el puntero sigue siendo un clic. */
   grabAt?: (point: ChartPointerPoint) => ChartDragSession | null
 }
@@ -109,10 +116,19 @@ export function bindChartPointer(target: HTMLElement, handlers: ChartPointerHand
     if (point !== null) handlers.onSelect(point)
   }
 
+  const onContextMenu = (event: MouseEvent) => {
+    if (handlers.onContextMenu === undefined) return
+    // Sin handler no se toca el menú nativo; con handler, nunca aparece.
+    event.preventDefault()
+    const point = pointAt(event)
+    if (point !== null) handlers.onContextMenu(point)
+  }
+
   target.addEventListener('pointerdown', onPointerDown)
   target.addEventListener('pointermove', onPointerMove)
   target.addEventListener('pointerleave', onPointerLeave)
   target.addEventListener('click', onClick)
+  target.addEventListener('contextmenu', onContextMenu)
 
   return () => {
     // Un arrastre sin cerrar se abandona: al desmontar no hay nada que commitear.
@@ -123,5 +139,6 @@ export function bindChartPointer(target: HTMLElement, handlers: ChartPointerHand
     target.removeEventListener('pointermove', onPointerMove)
     target.removeEventListener('pointerleave', onPointerLeave)
     target.removeEventListener('click', onClick)
+    target.removeEventListener('contextmenu', onContextMenu)
   }
 }
