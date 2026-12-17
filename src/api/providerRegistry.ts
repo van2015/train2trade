@@ -1,5 +1,6 @@
 import type { MarketDataProvider } from '@/api/marketDataProvider'
 import { BinanceProvider } from '@/api/binance/binanceProvider'
+import { BitgetProvider } from '@/api/bitget/bitgetProvider'
 import { BybitProvider } from '@/api/bybit/bybitProvider'
 import type { ProviderId, ProviderKeys } from '@/domain/providers/providerId'
 
@@ -35,6 +36,11 @@ export const PROVIDER_REGISTRY: Record<ProviderId, ProviderEntry> = {
     requiresApiKey: false,
     create: (options = {}) => new BybitProvider({ apiKey: options.apiKey }),
   },
+  bitget: {
+    label: 'Bitget',
+    requiresApiKey: false,
+    create: (options = {}) => new BitgetProvider({ apiKey: options.apiKey }),
+  },
 }
 
 /**
@@ -46,5 +52,6 @@ export function createProviders(keys: ProviderKeys): Record<ProviderId, MarketDa
   return {
     binance: PROVIDER_REGISTRY.binance.create({ apiKey: keys.binance }),
     bybit: PROVIDER_REGISTRY.bybit.create({ apiKey: keys.bybit }),
+    bitget: PROVIDER_REGISTRY.bitget.create({ apiKey: keys.bitget }),
   }
 }

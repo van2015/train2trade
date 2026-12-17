@@ -760,10 +760,14 @@ la serie entera por `save` (D10 acota a 1/s, default ya es IndexedDB); keys en `
 - **Indicadores restantes**: MACD, ATR, Bollinger, VWAP (el contrato `Indicator` ya los admite;
   `buildLines` y `IndicatorPanel` solo hay que ampliarlos).
 - **Más proveedores de datos** (Kraken, CoinGecko…): la infraestructura multi-proveedor ya está
-  (ver «Multi-proveedor de datos» más abajo) — sumar uno es la clase en `src/api/{nombre}/` + su
-  entrada en el registro de `main.tsx` + `ProviderId` + tests; el catálogo por proveedor y la
-  lectura primero de precios están hechos. Pendientes asociados: detección de huecos/duplicados a
-  nivel de serie y más formatos de importación.
+  (ver «Multi-proveedor de datos» más abajo) — **Bitget se añadió el 2026-12-17** como tercera
+  prueba del procedimiento (clase en `src/api/bitget/` + entrada en `providerRegistry.ts` +
+  `ProviderId` + tests, verificando la API **y el WebSocket en vivo** antes: CORS, granularidades
+  v2, canales `candle{…}` y que este endpoint público **no admite ping** — un `{"op":"ping"}`
+  responde `event:error` y la suscripción se cortaba a los pocos segundos); sumar otro sigue
+  siendo ese mismo paso. El catálogo por proveedor y la lectura primero de precios están hechos.
+  Pendientes asociados: detección de huecos/duplicados a nivel de serie y más formatos de
+  importación.
 
 ### Transversales pendientes
 

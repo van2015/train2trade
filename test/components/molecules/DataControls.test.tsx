@@ -227,7 +227,7 @@ describe('DataControls', () => {
         within(select)
           .getAllByRole('option')
           .map((option) => option.textContent),
-      ).toEqual(['Binance', 'Bybit'])
+      ).toEqual(['Binance', 'Bybit', 'Bitget'])
     })
 
     it('notifica al cambiar el proveedor de datos', () => {

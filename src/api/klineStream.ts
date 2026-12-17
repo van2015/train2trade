@@ -10,9 +10,9 @@ const MAX_DELAY_MS = 30_000
 export interface KlineStreamOptions {
   /** Abre la conexión (se invoca también en cada reconexión). */
   connect: () => WebSocketLike
-  /** Tras abrir: enviar el `subscribe` (Bybit). Un fallo aquí reintenta. */
+  /** Tras abrir: enviar el `subscribe` (Bybit/Bitget). Un fallo aquí reintenta. */
   onOpen?: (socket: WebSocketLike) => void
-  /** Antes de cerrar en un cancelado: enviar el `unsubscribe` (Bybit). */
+  /** Antes de cerrar en un cancelado: enviar el `unsubscribe` (Bybit/Bitget). */
   onCancel?: (socket: WebSocketLike) => void
   /** Mensaje → vela en curso; `null` = mensaje ajeno. Lanza `MarketDataError` = fallo fatal. */
   parse: (data: string) => Candle | null
@@ -96,6 +96,14 @@ export function openKlineStream(options: KlineStreamOptions): () => void {
       try {
         onOpen?.(current)
       } catch {
+        // No se pudo enviar el subscribe: se corta el socket y se reintenta.
+        detach(current)
+        if (socket === current) socket = null
+        try {
+          current.close()
+        } catch {
+          // Ya cerrado.
+        }
         scheduleReconnect()
       }
     }

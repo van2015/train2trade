@@ -95,6 +95,7 @@ function renderApp(
       createProviders={() => ({
         binance: marketProvider,
         bybit: fakeProvider({ id: 'bybit' }),
+        bitget: fakeProvider({ id: 'bitget' }),
       })}
       repositories={{
         storage: repository,
@@ -1245,7 +1246,7 @@ describe('App', () => {
     ) {
       return render(
         <App
-          createProviders={() => providers}
+          createProviders={() => ({ ...providers, bitget: fakeProvider({ id: 'bitget' }) })}
           repositories={{
             storage: new StorageCandleRepository(storage),
             indexeddb: new IndexedDbCandleRepository(new IDBFactory()),
@@ -1409,6 +1410,7 @@ describe('App', () => {
       const create = vi.fn(() => ({
         binance: provider,
         bybit: fakeProvider({ id: 'bybit' }),
+        bitget: fakeProvider({ id: 'bitget' }),
       }))
       render(
         <App

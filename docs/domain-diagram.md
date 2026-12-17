@@ -1138,6 +1138,7 @@ classDiagram
             <<union>>
             binance
             bybit
+            bitget
         }
         class PROVIDER_IDS {
             <<const>>
