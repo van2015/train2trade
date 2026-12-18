@@ -3,9 +3,16 @@
 > Resumen de implementado y lo pendiente. Fuente de verdad de requisitos: [`architecture.md`](./architecture.md)
 > (arquitectura y fases) y [`refactors-no-realizados.md`](./refactors-no-realizados.md) (refactors aplazados).
 >
-> Última actualización: 2026-12-17 — `pnpm test && pnpm typecheck && pnpm format:check &&
-pnpm imports:check && pnpm docs:check` en verde (**1795 tests**, 131 archivos) y `pnpm build`
-> compila sin errores: **alertas de precio** (plan
+> Última actualización: 2026-12-18 — `pnpm test && pnpm typecheck && pnpm format:check &&
+pnpm imports:check && pnpm docs:check` en verde (**1810 tests**, 129 archivos) y `pnpm build`
+> compila sin errores: **alertas en segundo plano** (plan
+> [`plans/alerts-background-plan.md`](./plans/alerts-background-plan.md)): con **alertas
+> activas el feed WS sigue vivo** aunque la pestaña esté oculta o el foco esté en otra
+> aplicación (`enabled = liveEnabled || alertas activas`) y las alertas se evalúan **en el
+> mensaje del stream**, antes del coalescer (los timers se throttlean en2º plano, los eventos
+> de red no); el coalescer se estira a **10 s con la página oculta** (1 s a la vista) y al
+> volver a visible la ventana activa se **re-sincroniza** con `reload()` (0 llamadas de red si
+> la serie está completa). Sin alertas, el comportamiento del feed es el actual. **alertas de precio** (plan
 > [`plans/price-alerts-plan.md`](./plans/price-alerts-plan.md)): **clic derecho en el chart →
 > menú contextual → «Añadir alerta al precio del cursor»**; las alertas viven por `par:proveedor`
 > (`ui:alert-state:…`) y se evalúan con **cada precio nuevo** de la serie (tick del feed,
@@ -747,8 +754,9 @@ se actualiza a ~1 Hz, «tick del stream»), la key se aplica **según lo que el 
 (Binance/Bybit actualizan **sin key**: sus datos y su WS son públicos, D2) y alcance **solo
 Binance/Bybit** con la infra genérica (D3). Del plan: D4 el tick entra por el **camino uniforme**
 `repository.save` + `reload` (sin overlay en memoria); D5 solo con la **pestaña Gráfico activa y
-la página visible**; D6 `streamCandles?` **opcional** en el contrato; D10 **coalescer a ≤ 1
-`save+reload`/s**; D11 reconexión con backoff 1 s → 30 s.
+la página visible** (ampliado 2026-12-18: con **alertas activas** el feed corre también oculto —
+ver el plan «alertas en segundo plano»); D6 `streamCandles?` **opcional** en el contrato; D10
+**coalescer a ≤ 1 `save+reload`/s**; D11 reconexión con backoff 1 s → 30 s.
 
 | Módulo                                                                                                                                               | Archivos                                        | Tests |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ----- |
@@ -764,7 +772,8 @@ la página visible**; D6 `streamCandles?` **opcional** en el contrato; D10 **coa
 
 **Invariantes:** una sola fuente de verdad (todo tick pasa por `save + reload`, sin serie paralela);
 las sesiones y el backtest **no ven la vela en curso** (no suscriben + corte por cursor existente);
-feed solo donde se mira (pestaña Gráfico + página visible); ≤ 1 `save+reload` por segundo;
+feed solo donde se mira (pestaña Gráfico + página visible; con alertas activas, ampliado en el
+plan «alertas en segundo plano»); ≤ 1 `save+reload` por segundo;
 proveedores sin `streamCandles` no cambian (silencio); las keys no salen del navegador salvo hacia
 el proveedor que las requiera.
 
@@ -834,6 +843,35 @@ activo**; la primera pasada/cambio de par solo fija el precio base; sin API keys
 (filtrado por `status` + guard de precio nuevo, fijado en T3); `yToPrice` devuelve `null` fuera
 del rango ⇒ sin menú; notificación bloqueada de origen ⇒ solo UI; la vela en curso del feed
 cuenta como «precio más reciente» (no confundir con cierre de vela cerrada).
+
+## Plan: alertas en segundo plano — el feed no depende de la visibilidad (completa, 2026-12-18)
+
+Plan detallado: [`plans/alerts-background-plan.md`](./plans/alerts-background-plan.md) — T1…T5
+con TDD. Decisiones cerradas con el usuario (2026-12-18): el feed en2º plano **solo mientras
+haya alertas activas** (sin alertas, el D5 del plan live-feed sigue intacto) y
+**re-sincronizar la ventana al volver** de estar oculto. Del plan: D2 evaluar **en el mensaje
+del stream** (`onTick` → `usePriceAlerts.onPrice`, compartiendo `prevPriceRef` con el effect de
+la serie ⇒ sin doble disparo); D4 coalescer **estirado a 10 s** con `document.hidden`; D5
+semántica de alertas sin cambios; D6 múltiples pestañas fuera de alcance.
+
+| Módulo                                                                                                                       | Archivos            | Tests                              |
+| ---------------------------------------------------------------------------------------------------------------------------- | ------------------- | ---------------------------------- |
+| `useLiveFeed` — seam `onTick` antes del coalescer + delay 10 s con `document.hidden`                                         | `useLiveFeed.ts`    | +4                                 |
+| `usePriceAlerts` — `evaluate` compartido + `onPrice` (vía del stream), sin doble disparo                                     | `usePriceAlerts.ts` | +3                                 |
+| `useMarketData` — `enabled = liveEnabled \\                                                                                  | \\                  | alertas activas`+ cableado`onTick` | `useMarketData.ts` | +4  |
+| Aceptación E2E — oculto + alerta ⇒ mensaje que cruza notifica; sin alertas ⇒ feed cancelado; volver ⇒ `reload` sin red; 10 s | `App.test.tsx`      | +4                                 |
+
+**Invariantes:** con alertas activas los precios llegan siempre y la evaluación **no depende de
+timers** (vive en el evento de red); sin alertas **nada cambia**; **sin doble disparo** (las dos
+vías comparten `prevPriceRef` + filtro `status`); al volver: sin huecos y **sin red de más**
+(0 `fetch` si la serie está completa); sin backend, sin service worker, `domain/` y `storage/`
+intactos.
+
+**Riesgos anotados (§8):** congelación total de la pestaña (~5 min): mientras dure no corre JS
+— la notificación del toque ocurrido allí se pierde (D3 recupera la **serie**, no la
+notificación); múltiples pestañas de la app ⇒ sockets y notificaciones duplicados (follow-up
+`BroadcastChannel`); evaluación con `high`/`low` del kline descartada (falsos positivos: el
+`high` de la vela en curso incluye movimientos anteriores al `prev`).
 
 ## Pendiente
 

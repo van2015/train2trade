@@ -140,6 +140,20 @@ async function waitForChartData() {
   await waitFor(() => expect(screen.queryByTestId('chart-empty')).not.toBeInTheDocument())
 }
 
+/** Abre la sección «Alertas» del sidebar (no viene abierta por defecto). */
+function openAlerts() {
+  fireEvent.click(screen.getByRole('button', { name: 'Alertas' }))
+}
+
+/** Clic derecho en el chart y elige la opción del menú contextual. */
+function addAlertFromChart() {
+  fireEvent.contextMenu(document.querySelector('.candle-chart__canvas')!, {
+    clientX: 5,
+    clientY: 100,
+  })
+  fireEvent.click(screen.getByRole('menuitem', { name: /Añadir alerta/ }))
+}
+
 beforeEach(async () => {
   vi.clearAllMocks()
   seriesMock.created.length = 0
@@ -1602,20 +1616,6 @@ describe('App', () => {
       vi.unstubAllGlobals()
     })
 
-    /** Abre la sección «Alertas» del sidebar (no viene abierta por defecto). */
-    function openAlerts() {
-      fireEvent.click(screen.getByRole('button', { name: 'Alertas' }))
-    }
-
-    /** Clic derecho en el chart y elige la opción del menú contextual. */
-    function addAlertFromChart() {
-      fireEvent.contextMenu(document.querySelector('.candle-chart__canvas')!, {
-        clientX: 5,
-        clientY: 100,
-      })
-      fireEvent.click(screen.getByRole('menuitem', { name: /Añadir alerta/ }))
-    }
-
     it('el clic derecho crea una alerta que persiste por par', async () => {
       await seedCandles()
       renderApp()
@@ -1704,6 +1704,144 @@ describe('App', () => {
 
       expect(screen.getByTestId('alerts-empty')).toBeInTheDocument()
       expect(uiStorage.getItem('ui:alert-state:BTC/USDT:binance')).toContain('"alerts":[]')
+    })
+  })
+
+  // T4 (alerts-background-plan): aceptación — con alertas activas el feed
+  // sobrevive a la pestaña oculta y el mensaje del stream evalúa la alerta
+  // (D1/D2); sin alertas el comportamiento es el actual (D1); al volver se
+  // re-sincroniza sin llamadas de red (D3) y el coalescer se estira (D4).
+  describe('alertas en segundo plano (T4)', () => {
+    const LAST_TIME = 1_700_000_000_000 + 8 * 3_600_000
+
+    afterEach(() => {
+      vi.unstubAllGlobals()
+      vi.useRealTimers()
+      Reflect.deleteProperty(document, 'visibilityState')
+      Reflect.deleteProperty(document, 'hidden')
+    })
+
+    /** Oculta/muestra la pestaña como haría el navegador (D1/D3). */
+    function setVisibility(state: 'visible' | 'hidden'): void {
+      act(() => {
+        Object.defineProperty(document, 'visibilityState', { value: state, configurable: true })
+        Object.defineProperty(document, 'hidden', {
+          value: state === 'hidden',
+          configurable: true,
+        })
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+    }
+
+    /** Monta App con Binance real (fetch + WS falsos) y captura el registry. */
+    function renderLive() {
+      const { factory, sockets } = fakeWebSocketFactory()
+      const fetchImpl = vi.fn(async () => jsonResponse([kline(1_700_000_000_000)]))
+      const provider = new BinanceProvider({
+        fetch: fetchImpl as unknown as FetchLike,
+        webSocket: factory,
+      })
+      renderApp(provider)
+      return { sockets, fetchImpl }
+    }
+
+    /** Stub de `Notification` que registra los títulos enviados. */
+    function stubNotification(): string[] {
+      const sent: string[] = []
+      vi.stubGlobal(
+        'Notification',
+        class {
+          static permission = 'granted'
+          static requestPermission = vi.fn()
+          constructor(title: string) {
+            sent.push(title)
+          }
+        },
+      )
+      return sent
+    }
+
+    /** Monta, siembra el chart y crea una alerta activa en 45 000. */
+    async function renderWithAlert() {
+      await seedCandles()
+      const live = renderLive()
+      await waitForChartData()
+      seriesMock.created[0]?.coordinateToPrice.mockImplementation(() => 45_000)
+      openAlerts()
+      addAlertFromChart()
+      return live
+    }
+
+    it('oculto y con una alerta activa, el mensaje del stream dispara (D1/D2)', async () => {
+      const sent = stubNotification()
+      const { sockets } = await renderWithAlert()
+
+      setVisibility('hidden')
+
+      // La alerta activa mantiene la suscripción viva con la pestaña oculta (D1).
+      expect(sockets[0]?.closed).toBe(false)
+      act(() => {
+        sockets[0]?.message({
+          e: 'kline',
+          k: { t: LAST_TIME, o: '100', h: '110', l: '90', c: '50000', v: '42' },
+        })
+      })
+
+      // Evaluación en el mensaje (D2): sin esperar al coalescer ni a timers.
+      await waitFor(() => expect(sent).toHaveLength(1))
+      expect(sent[0]).toContain('Alerta BTC/USDT')
+      expect(screen.getByTestId('alert-triggered')).toBeInTheDocument()
+    })
+
+    it('oculto y sin alertas, el feed se cancela como hasta ahora (D1)', async () => {
+      await seedCandles()
+      const { sockets } = renderLive()
+      await waitForChartData()
+      expect(sockets).toHaveLength(1)
+
+      setVisibility('hidden')
+
+      await waitFor(() => expect(sockets[0]?.closed).toBe(true))
+    })
+
+    it('al volver a visible con el feed activo se re-sincroniza sin red (D3)', async () => {
+      const { sockets, fetchImpl } = await renderWithAlert()
+
+      setVisibility('hidden')
+      expect(sockets[0]?.closed).toBe(false)
+      const find = vi.spyOn(repository, 'find')
+      fetchImpl.mockClear()
+
+      setVisibility('visible')
+
+      // `reload()` relee el repositorio (señal de re-sincronización)…
+      await waitFor(() => expect(find).toHaveBeenCalled())
+      // …y sin huecos no hay nada que pedir al exchange.
+      expect(fetchImpl).not.toHaveBeenCalled()
+    })
+
+    it('oculto con alertas, el coalescer guarda a 10 s y no a 1 s (D4)', async () => {
+      const { sockets } = await renderWithAlert()
+      const save = vi.spyOn(repository, 'save')
+
+      vi.useFakeTimers()
+      setVisibility('hidden')
+      act(() => {
+        sockets[0]?.message({
+          e: 'kline',
+          k: { t: LAST_TIME, o: '100', h: '101', l: '99', c: '101', v: '42' },
+        })
+      })
+
+      await act(async () => {
+        vi.advanceTimersByTime(9_999)
+      })
+      expect(save).not.toHaveBeenCalled()
+
+      await act(async () => {
+        vi.advanceTimersByTime(1)
+      })
+      expect(save).toHaveBeenCalledTimes(1)
     })
   })
 })

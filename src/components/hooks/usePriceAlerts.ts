@@ -34,16 +34,23 @@ export interface PriceAlertsSlice {
   removeAlert(id: string): void
   /** Vuelve a `active` una disparada (D10). */
   rearmAlert(id: string): void
+  /**
+   * Evalúa un precio nuevo llegado **por el stream** (plan
+   * `alerts-background-plan.md`, D2): misma función `evaluate` que el effect
+   * de la serie — comparten `prevPriceRef`, así que no hay doble disparo.
+   */
+  onPrice(price: number): void
 }
 
 /**
- * Alertas de precio (plan `price-alerts-plan.md`, D3/D4/D7): estado, **clave
- * por `par:proveedor`** y evaluación con **cada precio nuevo** — el efecto
- * compara el último cierre con el anterior (`crossesAlert`); la primera pasada
- * (montar o cambiar de par) solo fija el precio base sin evaluar (D4). Una
- * alerta dispara una sola vez (`active → triggered`); nada lanza hacia la UI:
- * la persistencia degrada a no-op y los errores de notificación los traga
- * `priceNotification`.
+ * Alertas de precio (plan `price-alerts-plan.md`, D3/D4/D7 + `alerts-
+ * background-plan.md`, D2): estado, **clave por `par:proveedor`** y evaluación
+ * con **cada precio nuevo** por dos vías — el effect sobre la serie (imports,
+ * descargas, baseline) y `onPrice` (cada mensaje del stream, que no depende de
+ * timers en2º plano). La primera pasada (montar o cambiar de par) solo fija el
+ * precio base sin evaluar (D4). Una alerta dispara una sola vez
+ * (`active → triggered`); nada lanza hacia la UI: la persistencia degrada a
+ * no-op y los errores de notificación los traga `priceNotification`.
  */
 export function usePriceAlerts({
   storage = null,
@@ -71,29 +78,40 @@ export function usePriceAlerts({
     prevPriceRef.current = null
   }, [storage, instrument, providerId])
 
-  // Evaluación con cada precio nuevo (D4): el último cierre de la serie.
-  useEffect(() => {
-    const last = candles[candles.length - 1]
-    if (last === undefined) return
+  /**
+   * Única evaluación (plan `alerts-background-plan.md`, D2): la llaman el
+   * effect de la serie y `onPrice` (stream). Comparten `prevPriceRef` — tras un
+   * tick, el effect ve `prev === next` y no re-evalúa — y el filtro
+   * `status === 'active'` descarta las ya disparadas: sin doble disparo.
+   */
+  function evaluate(next: number): void {
     const prev = prevPriceRef.current
-    prevPriceRef.current = last.close
+    prevPriceRef.current = next
     // Primera pasada (sin baseline) o precio sin mover: no hay "precio nuevo".
-    if (prev === null || prev === last.close) return
+    if (prev === null || prev === next) return
 
     const crossed = alerts.filter(
-      (alert) => alert.status === 'active' && crossesAlert(prev, last.close, alert.price),
+      (alert) => alert.status === 'active' && crossesAlert(prev, next, alert.price),
     )
     if (crossed.length === 0) return
 
     const now = Date.now()
     const fired = new Set(crossed)
-    const next = alerts.map((alert) => (fired.has(alert) ? alert.triggered(now) : alert))
-    setAlerts(next)
-    persist(next)
+    const updated = alerts.map((alert) => (fired.has(alert) ? alert.triggered(now) : alert))
+    setAlerts(updated)
+    persist(updated)
     for (const alert of crossed) onTriggeredRef.current(alert)
-    // `alerts` en deps: tras setAlerts el effect re-corre con las ya
-    // `triggered` — el filtro las excluye, sin bucle de disparo.
-  }, [candles, alerts, instrument, providerId, storage])
+  }
+
+  // Evaluación con cada precio nuevo de la serie (D4): imports, descargas y
+  // baseline. Deps solo de `candles`: sin precio nuevo no hay nada que evaluar.
+  useEffect(() => {
+    const last = candles[candles.length - 1]
+    if (last === undefined) return
+    evaluate(last.close)
+    // `evaluate` se captura del render en que corre —alerts/par actuales—;
+    // `onPrice` se sirve de la última vía ref (ver retorno).
+  }, [candles])
 
   const addAlert = (price: number): void => {
     let alert: PriceAlert
@@ -122,5 +140,7 @@ export function usePriceAlerts({
     persist(next)
   }
 
-  return { alerts, addAlert, removeAlert, rearmAlert }
+  const onPrice = (price: number): void => evaluate(price)
+
+  return { alerts, addAlert, removeAlert, rearmAlert, onPrice }
 }

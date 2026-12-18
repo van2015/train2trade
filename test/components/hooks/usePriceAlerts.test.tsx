@@ -167,4 +167,58 @@ describe('usePriceAlerts', () => {
     rerender({ candles: series([100, 120, 100]), instrument: BTC })
     expect(onTriggered).toHaveBeenCalledTimes(2)
   })
+
+  // Plan `alerts-background-plan.md`, D2: la vía del stream comparte la
+  // lógica con el effect de la serie.
+  describe('onPrice (vía del stream, D2)', () => {
+    function setupFiredAlert() {
+      const storage = new MemoryStorage()
+      saveAlertState(
+        storage,
+        alertStateKey(BTC, 'binance'),
+        buildAlertState([PriceAlert.of(110, 'alert1', T0)]),
+      )
+      return setup(storage)
+    }
+
+    it('evalúa un tick del stream: dispara y persiste como el effect', () => {
+      const { storage, result, onTriggered } = setupFiredAlert()
+      // El effect fijó el baseline (100) en el montaje sin disparar.
+      expect(result.current.alerts[0]?.status).toBe('active')
+
+      act(() => result.current.onPrice(120))
+
+      expect(onTriggered).toHaveBeenCalledTimes(1)
+      expect(result.current.alerts[0]?.status).toBe('triggered')
+      expect(loadAlertState(storage, BTC, 'binance')?.alerts[0]?.status).toBe('triggered')
+    })
+
+    it('sin doble disparo entre el stream y el effect (comparten prevPriceRef)', () => {
+      const { result, rerender, onTriggered } = setupFiredAlert()
+
+      act(() => result.current.onPrice(120))
+      expect(onTriggered).toHaveBeenCalledTimes(1)
+
+      // El effect corre después con la serie (cierre 100): prev=120 → next=100
+      // "cruzaría" 110, pero ya está `triggered` — el filtro la excluye.
+      rerender({ candles: series([100]), instrument: BTC })
+
+      expect(onTriggered).toHaveBeenCalledTimes(1)
+
+      // Y con el mismo precio del tick no evalúa (prev === next).
+      act(() => result.current.onPrice(120))
+      expect(onTriggered).toHaveBeenCalledTimes(1)
+    })
+
+    it('una disparada no re-dispara por ninguna de las dos vías (c)', () => {
+      const { result, rerender, onTriggered } = setupFiredAlert()
+
+      act(() => result.current.onPrice(120))
+      rerender({ candles: series([100, 120, 90]), instrument: BTC })
+      act(() => result.current.onPrice(80))
+
+      expect(onTriggered).toHaveBeenCalledTimes(1)
+      expect(result.current.alerts[0]?.status).toBe('triggered')
+    })
+  })
 })

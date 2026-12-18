@@ -320,18 +320,6 @@ export function useMarketData({
     setVersion((current) => current + 1)
   }, [])
 
-  // Feed en vivo (D4/D5): el tick entra por el mismo camino que una descarga
-  // — save + reload — con el coalescer del hook (D10).
-  useLiveFeed({
-    enabled: liveEnabled,
-    provider,
-    instrument,
-    timeframe,
-    repository,
-    reload,
-    onError: (error) => setStatus({ kind: 'error', text: describeError(error) }),
-  })
-
   // Alertas de precio (plan `price-alerts-plan.md`, D7): se evalúan con cada
   // precio nuevo de la serie (tick, descarga o import) y se persisten por
   // `par:proveedor`. La notificación destruida en silencio (D5).
@@ -341,6 +329,23 @@ export function useMarketData({
     providerId: provider.id,
     candles,
     onTriggered: (alert) => notifyPriceAlert(alert, instrument),
+  })
+
+  // Feed en vivo (D4/D5): el tick entra por el mismo camino que una descarga
+  // — save + reload — con el coalescer del hook (D10). **Con alertas activas
+  // el feed corre aunque la pestaña esté oculta** (plan
+  // `alerts-background-plan.md`, D1) y `onTick` lleva cada mensaje al
+  // evaluador de alertas **antes del coalescer** (D2): los eventos de red no
+  // se throttlean en2º plano, los timers sí.
+  useLiveFeed({
+    enabled: liveEnabled || priceAlerts.alerts.some((alert) => alert.status === 'active'),
+    provider,
+    instrument,
+    timeframe,
+    repository,
+    reload,
+    onError: (error) => setStatus({ kind: 'error', text: describeError(error) }),
+    onTick: (candle) => priceAlerts.onPrice(candle.close),
   })
 
   const onFetch = async (range: TimeRange | undefined) => {

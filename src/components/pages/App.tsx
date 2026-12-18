@@ -16,7 +16,7 @@ import { useExperimentStore } from '@/components/hooks/useExperimentStore'
 import { useMainView } from '@/components/hooks/useMainView'
 import { useMarketData } from '@/components/hooks/useMarketData'
 import { useStrategyCatalog } from '@/components/hooks/useStrategyCatalog'
-import { useWindows } from '@/components/hooks/useWindows'
+import { useWindows, windowForView } from '@/components/hooks/useWindows'
 import { browserStorage } from '@/components/utils/browserStorage'
 import { loadPairChartUi, loadSessionChartUi } from '@/components/utils/chartUiStorage'
 import { Instrument } from '@/domain/instruments/instrument'
@@ -147,6 +147,30 @@ export function App({
     pairInitial?.ranges ?? {},
     nav.view,
   )
+
+  /**
+   * Re-sincronización al volver de estar oculto (plan
+   * `alerts-background-plan.md`, D3): con el feed activo, la pestaña pudo
+   * ser congelada por el navegador y dejar un hueco en la serie — `reload()`
+   * relee y rellena con el planificador (**0 llamadas si no falta nada**).
+   * Los refs se actualizan en el render (patrón del escritor) para que el
+   * listener no dependa de identidades nuevas; el effect solo actúa en la
+   * transición oculto → visible (en el montaje `prev` ya es el valor actual).
+   */
+  const feedActiveRef = useRef(false)
+  feedActiveRef.current = liveEnabled || data.alerts.some((alert) => alert.status === 'active')
+  const windowsRef = useRef(windows)
+  windowsRef.current = windows
+  const viewRef = useRef(nav.view)
+  viewRef.current = nav.view
+  const prevVisibleRef = useRef(pageVisible)
+  useEffect(() => {
+    const becameVisible = !prevVisibleRef.current && pageVisible
+    prevVisibleRef.current = pageVisible
+    if (!becameVisible || !feedActiveRef.current) return
+    const activeWindow = windowForView(viewRef.current, windowsRef.current)
+    void activeWindow.reload()
+  }, [pageVisible])
 
   const { flush } = useChartUiPersistence({
     storage,

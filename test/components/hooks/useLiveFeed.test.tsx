@@ -49,7 +49,11 @@ function streamProvider() {
 }
 
 /** Hook con repository y reload espiados. */
-function renderFeed(options: { enabled: boolean; timeframe?: Timeframe }) {
+function renderFeed(options: {
+  enabled: boolean
+  timeframe?: Timeframe
+  onTick?: (candle: Candle) => void
+}) {
   const { provider, subscriptions } = streamProvider()
   const save = vi.fn(async () => undefined)
   const reload = vi.fn()
@@ -64,10 +68,21 @@ function renderFeed(options: { enabled: boolean; timeframe?: Timeframe }) {
         repository: { save },
         reload,
         onError,
+        onTick: options.onTick,
       }),
     { initialProps: { enabled: options.enabled, timeframe: options.timeframe ?? HOUR } },
   )
   return { ...utils, subscriptions, save, reload, onError, provider }
+}
+
+/** Mascarar `document.hidden` (jsdom lo fija en false) y restaurarlo al salir. */
+function withHidden(hidden: boolean, body: () => void): void {
+  Object.defineProperty(document, 'hidden', { value: hidden, configurable: true })
+  try {
+    body()
+  } finally {
+    Object.defineProperty(document, 'hidden', { value: false, configurable: true })
+  }
 }
 
 afterEach(() => {
@@ -226,5 +241,70 @@ describe('useLiveFeed', () => {
     act(() => subscriptions[0]?.onError(new MarketDataError('red caída')))
 
     expect(onError).toHaveBeenCalledTimes(1)
+  })
+
+  // Plan `alerts-background-plan.md`: D1/D2/D4.
+  describe('onTick y coalescer con la página oculta', () => {
+    it('onTick recibe el mensaje antes del coalescer (D2)', () => {
+      vi.useFakeTimers()
+      const onTick = vi.fn()
+      const { subscriptions, save } = renderFeed({ enabled: true, onTick })
+      const tick = candle(FROM, 105)
+
+      act(() => subscriptions[0]?.onUpdate(tick))
+
+      // Sincrónico: sin avanzar timers el tick ya llegó al evaluador.
+      expect(onTick).toHaveBeenCalledWith(tick)
+      expect(save).not.toHaveBeenCalled()
+
+      act(() => {
+        vi.advanceTimersByTime(1000)
+      })
+      expect(save).toHaveBeenCalledTimes(1)
+    })
+
+    it('onTick no se invoca tras cancelar la suscripción', () => {
+      const onTick = vi.fn()
+      const { subscriptions, rerender } = renderFeed({ enabled: true, onTick })
+      const subscription = subscriptions[0]
+
+      rerender({ enabled: false, timeframe: HOUR })
+      act(() => subscription?.onUpdate(candle(FROM, 120)))
+
+      expect(subscription?.cancelled).toBe(true)
+      expect(onTick).not.toHaveBeenCalled()
+    })
+
+    it('con la página oculta el coalescer se estira a 10 s (D4)', () => {
+      vi.useFakeTimers()
+      const { subscriptions, save } = renderFeed({ enabled: true })
+
+      withHidden(true, () => {
+        act(() => subscriptions[0]?.onUpdate(candle(FROM)))
+        act(() => {
+          vi.advanceTimersByTime(9_999)
+        })
+        expect(save).not.toHaveBeenCalled()
+        act(() => {
+          vi.advanceTimersByTime(1)
+        })
+        expect(save).toHaveBeenCalledTimes(1)
+      })
+    })
+
+    it('a la vista visible el coalescer sigue en 1 s (D4)', () => {
+      vi.useFakeTimers()
+      const { subscriptions, save } = renderFeed({ enabled: true })
+
+      act(() => subscriptions[0]?.onUpdate(candle(FROM)))
+      act(() => {
+        vi.advanceTimersByTime(999)
+      })
+      expect(save).not.toHaveBeenCalled()
+      act(() => {
+        vi.advanceTimersByTime(1)
+      })
+      expect(save).toHaveBeenCalledTimes(1)
+    })
   })
 })

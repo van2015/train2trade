@@ -9,6 +9,9 @@ import {
   useMarketData,
 } from '@/components/hooks/useMarketData'
 import type { PairChartUi, SessionChartUi } from '@/components/utils/chartUiStorage'
+import { alertStateKey, buildAlertState } from '@/components/utils/alertState'
+import { PriceAlert } from '@/domain/alerts/priceAlert'
+import type { Candle } from '@/domain/candles/candle'
 import { DEFAULT_INDICATOR_SETTINGS } from '@/components/utils/indicatorLines'
 import { DEFAULT_BOX_STYLE, nextBoxId, type ChartBox } from '@/components/utils/boxDrawing'
 import { nextProfileId } from '@/components/utils/profileDrawing'
@@ -563,6 +566,97 @@ describe('useMarketData', () => {
       await waitFor(() => expect(result.current.catalog).toHaveLength(2))
       expect(result.current.instruments.map(String)).toEqual(['DOGE/USDT'])
       expect(result.current.catalog.map(String)).toEqual(['BTC/USDT', 'ADA/USDT'])
+    })
+  })
+
+  // Plan `alerts-background-plan.md`: D1 (el feed vive con alertas activas)
+  // y D2 (el mensaje del stream llega al evaluador).
+  describe('feed en vivo con alertas (D1/D2)', () => {
+    /** Proveedor fake cuyo `streamCandles` registra suscripciones. */
+    function streamProvider() {
+      const subscriptions: { onUpdate: (candle: Candle) => void; cancelled: boolean }[] = []
+      const provider = fakeProvider({
+        streamCandles: (_instrument, _timeframe, onUpdate) => {
+          const subscription = { onUpdate, cancelled: false }
+          subscriptions.push(subscription)
+          return () => {
+            subscription.cancelled = true
+          }
+        },
+      })
+      return { provider, subscriptions }
+    }
+
+    /** Almacén de alertas con una alerta activa en 110 (serie base en 100). */
+    function storageWithAlert(): MemoryStorage {
+      const storage = new MemoryStorage()
+      storage.setItem(
+        alertStateKey(BTC, 'binance'),
+        JSON.stringify(buildAlertState([PriceAlert.of(110, 'alert1', FROM)])),
+      )
+      return storage
+    }
+
+    it('con una alerta activa el feed se suscribe aunque liveEnabled sea false (D1)', async () => {
+      const repository = new StorageCandleRepository(new MemoryStorage())
+      await seed(repository, Timeframe.HOUR, 10)
+      const { provider, subscriptions } = streamProvider()
+      const alertStorage = storageWithAlert()
+
+      const { result } = renderHook(() =>
+        useMarketData({ repository, provider, alertStorage, liveEnabled: false }),
+      )
+
+      await waitFor(() => expect(subscriptions).toHaveLength(1))
+      expect(result.current.alerts.map((alert) => alert.status)).toEqual(['active'])
+    })
+
+    it('sin alertas el feed no se suscribe con liveEnabled false (comportamiento intacto)', async () => {
+      const repository = new StorageCandleRepository(new MemoryStorage())
+      await seed(repository, Timeframe.HOUR, 10)
+      const { provider, subscriptions } = streamProvider()
+      const alertStorage = new MemoryStorage()
+
+      const { result } = renderHook(() =>
+        useMarketData({ repository, provider, alertStorage, liveEnabled: false }),
+      )
+
+      await waitFor(() => expect(result.current.candles).toHaveLength(10))
+      expect(subscriptions).toHaveLength(0)
+    })
+
+    it('al quitar la única alerta se cancela la suscripción (D1)', async () => {
+      const repository = new StorageCandleRepository(new MemoryStorage())
+      await seed(repository, Timeframe.HOUR, 10)
+      const { provider, subscriptions } = streamProvider()
+      const alertStorage = storageWithAlert()
+
+      const { result } = renderHook(() =>
+        useMarketData({ repository, provider, alertStorage, liveEnabled: false }),
+      )
+      await waitFor(() => expect(subscriptions).toHaveLength(1))
+
+      act(() => result.current.onAlertRemove('alert1'))
+
+      await waitFor(() => expect(subscriptions[0]?.cancelled).toBe(true))
+    })
+
+    it('un mensaje del stream dispara la alerta sin pasar por la serie (D2)', async () => {
+      const repository = new StorageCandleRepository(new MemoryStorage())
+      await seed(repository, Timeframe.HOUR, 10)
+      const { provider, subscriptions } = streamProvider()
+      const alertStorage = storageWithAlert()
+
+      const { result } = renderHook(() =>
+        useMarketData({ repository, provider, alertStorage, liveEnabled: false }),
+      )
+      await waitFor(() => expect(result.current.candles).toHaveLength(10))
+      await waitFor(() => expect(subscriptions).toHaveLength(1))
+
+      // La serie fijó el baseline en 100; el tick cruza 110 por el stream.
+      act(() => subscriptions[0]?.onUpdate(candle(FROM + Timeframe.HOUR.ms, 120)))
+
+      expect(result.current.alerts[0]?.status).toBe('triggered')
     })
   })
 })
