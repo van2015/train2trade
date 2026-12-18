@@ -33,6 +33,29 @@ export function clampRangeWidth(
   return { from: Math.max(0, to - (max - 1) * timeframe.ms), to }
 }
 
+/**
+ * Acota un rango que **llega al presente** a la última página de datos
+ * (`[ahora − (pageSize−1)×timeframe, …]`) — plan `anchored-window-fetch-plan.md`
+ * (D1). Es el anti-puente del reporte (2026-12-18): con datos de hace días, el
+ * auto-fetch deja de caminar desde la última vela hasta hoy página a página y
+ * solo pide **la ventana desde la fecha actual**; el resto del hueco se rellena
+ * «al acercarse» (D5 revisado del plan live-feed). Un rango **histórico** (su
+ * `to` no llega a la primera vela de la página) o con algún límite sin decidir
+ * queda intacto (D3): su hueco se sigue pidiendo entero.
+ */
+export function clampToRecentWindow(
+  range: TimeRange,
+  timeframe: Timeframe,
+  pageSize: number,
+  now: number = Date.now(),
+): TimeRange {
+  const { from, to } = range
+  if (from === undefined || to === undefined) return range
+  const windowStart = now - (pageSize - 1) * timeframe.ms
+  if (to < windowStart) return range
+  return { from: Math.max(from, windowStart), to }
+}
+
 /** Rango con ambos límites decididos (el planificador trabaja sobre estos). */
 interface Span {
   from: number

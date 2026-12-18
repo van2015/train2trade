@@ -852,6 +852,71 @@ describe('App', () => {
       return chartMock.timeScaleMock.subscribeVisibleTimeRangeChange.mock.calls.at(-1)?.[0] as never
     }
 
+    // Reporte (2026-12-18): al abrir tras días sin usar, el auto-fetch puenteaba
+    // desde la última vela persistida hasta hoy, página a página (3-5 llamadas
+    // consecutivas). Decisión (plan `anchored-window-fetch-plan.md`, D1): con el
+    // rango llegando al presente solo se pide la última `pageSize` velas.
+    describe('reporte: llamadas consecutivas hasta la fecha actual (T1)', () => {
+      const step = Timeframe.MINUTE.ms
+
+      /** fetch de 1m: páginas de hasta `limit` velas con paso de 1 minuto. */
+      function minuteFetch() {
+        return async (url: string): Promise<Response> => {
+          const params = new URL(String(url)).searchParams
+          const from = Number(params.get('startTime'))
+          const to = Number(params.get('endTime'))
+          const limit = Number(params.get('limit'))
+          const total = Math.min(limit, Math.floor((to - from) / step) + 1)
+          return jsonResponse(
+            Array.from({ length: total }, (_, i) => {
+              const t = from + i * step
+              return [t, '100', '110', '90', '105', '42', t + step - 1, '0', 1, '0', '0', '0']
+            }),
+          )
+        }
+      }
+
+      it('con datos de hace2 días y el rango hasta hoy pide solo la última página', async () => {
+        const now = Date.now()
+        const lastOld = Math.floor((now - 2 * 86_400_000) / step) * step
+        const firstOld = lastOld - 999 * step
+        await repository.save(
+          Instrument.of('BTC', 'USDT'),
+          Timeframe.MINUTE,
+          Array.from({ length: 1000 }, (_, i) => candle(firstOld + i * step, 100)),
+        )
+        chartEvents.emitRangeOnFitContent = true
+        const { fetchImpl } = renderApp()
+        fetchImpl.mockImplementation(minuteFetch())
+
+        fireEvent.change(screen.getByLabelText('Timeframe'), { target: { value: '1m' } })
+        await waitFor(() =>
+          expect(seriesMock.created[0]?.setData).toHaveBeenCalledWith(
+            expect.arrayContaining([expect.objectContaining({ time: firstOld / 1000 })]),
+          ),
+        )
+        // Dejar estabilizar la carga (incluido el borde de fitContent) y aislar
+        // lo que dispare la extensión del rango hasta hoy.
+        await new Promise((resolve) => setTimeout(resolve, 300))
+        fetchImpl.mockClear()
+
+        // Lo que el chart real emite al extenderse el borde hasta el presente.
+        act(() => rangeHandler()({ from: firstOld / 1000, to: Math.floor(now / 1000) }))
+
+        await waitFor(() => expect(fetchImpl).toHaveBeenCalled(), { timeout: 8_000 })
+        await new Promise((resolve) => setTimeout(resolve, 1_500))
+
+        // Antes del fix:3 llamadas caminando [última vela → hoy]. Después:1,
+        // anclada a hoy — no a la última fecha consultada.
+        expect(fetchImpl).toHaveBeenCalledTimes(1)
+        const url = new URL(String(fetchImpl.mock.calls[0]?.[0]))
+        const start = Number(url.searchParams.get('startTime'))
+        expect(start).toBeGreaterThanOrEqual(now - 999 * step) // ventana de pageSize desde hoy
+        expect(start).toBeGreaterThan(lastOld) // no arranca en la última vela persistida
+        expect(Number(url.searchParams.get('endTime'))).toBeGreaterThanOrEqual(now - step)
+      })
+    })
+
     it('sobre un hueco descarga solo ese rango y lo refleja en el sidebar', async () => {
       await seedCandles([100, 100, 100, 90]) // 4 velas: el rango ampliado incluye el hueco
       const { fetchImpl } = renderApp()

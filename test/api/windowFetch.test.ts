@@ -3,6 +3,7 @@ import {
   MAX_WINDOW_CANDLES,
   MAX_WINDOW_REQUESTS,
   clampRangeWidth,
+  clampToRecentWindow,
   planWindowRequests,
 } from '@/api/windowFetch'
 import { Timeframe } from '@/domain/candles/timeframe'
@@ -227,5 +228,59 @@ describe('clampRangeWidth', () => {
     expect(clampRangeWidth({ to: T0 }, Timeframe.HOUR)).toEqual({ to: T0 })
     expect(clampRangeWidth({ from: T0 }, Timeframe.HOUR)).toEqual({ from: T0 })
     expect(clampRangeWidth({}, Timeframe.HOUR)).toEqual({})
+  })
+})
+
+describe('clampToRecentWindow', () => {
+  const NOW = 1_800_000_000_000
+  const MINUTE = Timeframe.MINUTE.ms
+  const DAY = 86_400_000
+
+  it('un rango que llega al presente se acota a las últimas pageSize velas (D1)', () => {
+    const clamped = clampToRecentWindow(
+      { from: NOW - 10 * DAY, to: NOW },
+      Timeframe.MINUTE,
+      1000,
+      NOW,
+    )
+
+    // La ventana desde la fecha actual:999 velas anteriores + la de ahora.
+    expect(clamped).toEqual({ from: NOW - 999 * MINUTE, to: NOW })
+  })
+
+  it('con un to dentro de la última página recorta solo el inicio', () => {
+    const range = { from: NOW - 5 * DAY, to: NOW - 100 * MINUTE }
+
+    expect(clampToRecentWindow(range, Timeframe.MINUTE, 1000, NOW)).toEqual({
+      from: NOW - 999 * MINUTE,
+      to: NOW - 100 * MINUTE,
+    })
+  })
+
+  it('un rango histórico (fuera de la última página) queda intacto (D3)', () => {
+    const viejo2023 = { from: T0, to: T0 + 99 * HOUR }
+    expect(clampToRecentWindow(viejo2023, Timeframe.HOUR, 1000, NOW)).toEqual(viejo2023)
+
+    // Termina hace más de una página: se pide entero (es lo que ve el usuario).
+    const aislado = { from: NOW - 30 * DAY, to: NOW - 1000 * MINUTE }
+    expect(clampToRecentWindow(aislado, Timeframe.MINUTE, 1000, NOW)).toEqual(aislado)
+  })
+
+  it('el umbral es exactamente la primera vela de la página', () => {
+    // `to` justo en el inicio de la ventana ⇒ llega al presente: se acota.
+    const enUmbral = { from: NOW - 3 * DAY, to: NOW - 999 * MINUTE }
+    expect(clampToRecentWindow(enUmbral, Timeframe.MINUTE, 1000, NOW)).toEqual({
+      from: NOW - 999 * MINUTE,
+      to: NOW - 999 * MINUTE,
+    })
+
+    // Un minuto más antiguo ⇒ no llega: intacto.
+    const antes = { from: NOW - 3 * DAY, to: NOW - 1000 * MINUTE }
+    expect(clampToRecentWindow(antes, Timeframe.MINUTE, 1000, NOW)).toEqual(antes)
+  })
+
+  it('un rango con un límite sin decidir no se toca', () => {
+    expect(clampToRecentWindow({ from: T0 }, Timeframe.HOUR, 1000, NOW)).toEqual({ from: T0 })
+    expect(clampToRecentWindow({}, Timeframe.HOUR, 1000, NOW)).toEqual({})
   })
 })

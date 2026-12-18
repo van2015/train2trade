@@ -4,8 +4,16 @@
 > (arquitectura y fases) y [`refactors-no-realizados.md`](./refactors-no-realizados.md) (refactors aplazados).
 >
 > Última actualización: 2026-12-18 — `pnpm test && pnpm typecheck && pnpm format:check &&
-pnpm imports:check && pnpm docs:check` en verde (**1810 tests**, 129 archivos) y `pnpm build`
-> compila sin errores: **alertas en segundo plano** (plan
+pnpm imports:check && pnpm docs:check` en verde (**1817 tests**, 129 archivos) y `pnpm build`
+> compila sin errores: **auto-fetch anclado a la ventana actual** (plan
+> [`plans/anchored-window-fetch-plan.md`](./plans/anchored-window-fetch-plan.md)): reportado
+> «llamadas consecutivas a la api hasta llegar a la fecha actual» al abrir tras días sin usar a
+> 1m — el auto-fetch puenteaba desde la **última vela persistida hasta hoy** página a página.
+> Ahora, con el rango **llegando al presente**, solo se pide **la última `pageSize` velas
+> ancladas a hoy** (`clampToRecentWindow`); los rangos **históricos** (zoom/paneos a regiones
+> viejas, datos de la sesión anterior) se siguen pidiendo **enteros** y el **botón «Descargar»
+> con fechas no cambia** — el resto del hueco se rellena «al acercarse» (D5 revisado).
+> **alertas en segundo plano** (plan
 > [`plans/alerts-background-plan.md`](./plans/alerts-background-plan.md)): con **alertas
 > activas el feed WS sigue vivo** aunque la pestaña esté oculta o el foco esté en otra
 > aplicación (`enabled = liveEnabled || alertas activas`) y las alertas se evalúan **en el
@@ -872,6 +880,33 @@ intactos.
 notificación); múltiples pestañas de la app ⇒ sockets y notificaciones duplicados (follow-up
 `BroadcastChannel`); evaluación con `high`/`low` del kline descartada (falsos positivos: el
 `high` de la vela en curso incluye movimientos anteriores al `prev`).
+
+## Plan: auto-fetch anclado a la ventana actual (completa, 2026-12-18)
+
+Plan detallado: [`plans/anchored-window-fetch-plan.md`](./plans/anchored-window-fetch-plan.md) —
+T1…T4 con TDD. Problema reportado (2026-12-18): «llamadas consecutivas a la api hasta llegar a
+la fecha actual» al abrir la app tras días sin usar con el chart a1m — reproducido con tests
+(3 llamadas caminando desde la última vela hasta hoy; hasta5 con más días de hueco).
+Decisiones cerradas con el usuario: el auto-fetch pide **solo la última página (`pageSize`)
+anclada a hoy**; el **botón «Descargar» con fechas no se toca**. Del plan: D1
+`clampToRecentWindow` acota cuando el rango **llega al presente**; D3 los rangos **históricos**
+(zoom/pan a regiones viejas, datos de la sesión anterior) se siguen pidiendo **enteros**.
+
+| Módulo                                                                                                              | Archivos                 | Tests |
+| ------------------------------------------------------------------------------------------------------------------- | ------------------------ | ----- |
+| `clampToRecentWindow`: rango que llega al presente ⇒ intersección con la última página; histórico ⇒ intacto (D1/D3) | `src/api/windowFetch.ts` | +5    |
+| `ensureData` acota antes de `fetchMissing` (el `state.range` visible no cambia)                                     | `useChartWindow.ts`      | —     |
+| E2E del reporte: datos de hace2 días + rango hasta hoy ⇒ **1 sola llamada** anclada a hoy                           | `App.test.tsx`           | +1    |
+| Regresión: hueco histórico de5000 velas ⇒ sigue en5 páginas (D3) y el caso hoy ⇒ acotado a1 (D1)                    | `providerCalls.test.tsx` | +1    |
+
+**Invariantes:** el auto-fetch **nunca puentea desde la última vela hasta hoy**; lo que no
+llega al presente se pide entero (p. ej. zoom sobre un hueco viejo); el botón «Descargar» pide
+exactamente el rango fechado del usuario; solo se limita **lo que se pide a la red** — el rango
+visible del chart no se altera; sin tocar `domain/`, `storage/` ni `planWindowRequests`.
+
+**Riesgos anotados (§8):** al hacer zoom out con el rango llegando a hoy, la parte antigua del
+hueco no se rellena hasta acercarse a ella (sub-rango que no toca el presente) o usar el botón —
+es el comportamiento pedido; el umbral «llega al presente» es `to ≥ ahora − (pageSize−1)×tf`.
 
 ## Pendiente
 

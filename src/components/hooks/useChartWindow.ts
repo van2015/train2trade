@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { TimeRange } from '@/api/marketDataProvider'
-import { clampRangeWidth } from '@/api/windowFetch'
+import { clampRangeWidth, clampToRecentWindow } from '@/api/windowFetch'
 import { type MarketDataSource, type Status } from '@/components/hooks/useMarketData'
 import { type ChartLine, buildLines } from '@/components/utils/indicatorLines'
 import { describeFetchError, fetchMissing } from '@/components/hooks/fetchMissing'
@@ -184,9 +184,13 @@ class WindowStore implements ChartWindow {
     const source = this.source
     const wanted = freshRange(clampRangeWidth(range, source.timeframe), source.candles, this.cursor)
     if (wanted === null) return
+    // Reporte (2026-12-18): con el rango llegando al presente solo se pide la
+    // última página (plan `anchored-window-fetch-plan.md`, D1) — no se puentea
+    // desde la última vela hasta hoy. El rango histórico queda intacto (D3).
+    const fetchable = clampToRecentWindow(wanted, source.timeframe, source.provider.pageSize)
 
     const generation = this.generation
-    const outcome = await fetchMissing(source, wanted, (planned) => {
+    const outcome = await fetchMissing(source, fetchable, (planned) => {
       // Sin peticiones no hay nada que cargar: `busy` ni se enciende (ni se notifica).
       if (planned > 0) this.apply({ busy: true, status: null })
     })

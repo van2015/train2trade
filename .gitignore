@@ -48,3 +48,9 @@ Thumbs.db
 # Temporary files
 tmp/
 temp/
+
+# Datos del backend de alertas (plan backend-alerts-plan.md)
+server/data/
+
+# Certificados dev de red local (scripts/genDevCerts.mjs)
+certs/

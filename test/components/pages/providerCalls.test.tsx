@@ -224,12 +224,13 @@ describe('llamadas al provider con datos por detrás del instante actual', () =>
     expect(getCandles).toHaveBeenCalledTimes(1)
   })
 
-  it('un hueco grande se pagina (≤1000 velas por página, hasta5 en paralelo)', async () => {
-    const { first } = seedRange(5000)
+  it('un hueco grande en un rango histórico se pagina (≤1000 velas por página, hasta5 en paralelo)', async () => {
     await seed(5000)
     await mountApp()
 
-    act(() => rangeHandler()?.({ from: first / 1000, to: ALIGNED_NOW / 1000 }))
+    // Región vieja sin datos (no llega al presente): D3 — se pide entero.
+    const to = ALIGNED_NOW - 6000 * HOUR
+    act(() => rangeHandler()?.({ from: (to - 4999 * HOUR) / 1000, to: to / 1000 }))
     await waitFor(() => expect(getCandles.mock.calls.length).toBeGreaterThan(0))
     await settle()
     await settle()
@@ -240,5 +241,25 @@ describe('llamadas al provider con datos por detrás del instante actual', () =>
       const bars = Math.floor(((range?.to ?? 0) - (range?.from ?? 0)) / HOUR) + 1
       expect(bars).toBeLessThanOrEqual(1000)
     }
+  })
+
+  it('un hueco grande hasta hoy se acota a la última página (anchored-window-fetch, D1)', async () => {
+    const { first } = seedRange(5000)
+    await seed(5000)
+    await mountApp()
+
+    // Mismo gesto que antes —el rango llega hasta hoy—: ya no se puentea desde
+    // la última vela (hace5000 horas) hasta la fecha actual, página a página.
+    act(() => rangeHandler()?.({ from: first / 1000, to: ALIGNED_NOW / 1000 }))
+    await waitFor(() => expect(getCandles).toHaveBeenCalledTimes(1))
+    await settle()
+
+    // Solo la ventana desde hoy (≤ pageSize velas), en una sola llamada.
+    expect(getCandles).toHaveBeenCalledTimes(1)
+    const range = getCandles.mock.calls[0]?.[2]
+    const bars = Math.floor(((range?.to ?? 0) - (range?.from ?? 0)) / HOUR) + 1
+    expect(bars).toBeLessThanOrEqual(PAGE_SIZE)
+    expect(range?.from).toBeGreaterThanOrEqual(ALIGNED_NOW - 999 * HOUR)
+    expect(range?.to).toBe(ALIGNED_NOW)
   })
 })
