@@ -3,8 +3,11 @@ import type { IChartApi, IPriceLine, ISeriesApi } from 'lightweight-charts'
 import type { TimeRange } from '@/api/marketDataProvider'
 import { equivalentRanges, type ChartWindow } from '@/components/hooks/useChartWindow'
 import { Candle } from '@/domain/candles/candle'
+import type { Timeframe } from '@/domain/candles/timeframe'
 import type { PriceAlert } from '@/domain/alerts/priceAlert'
 import { formatChartPrice, formatChartTime, priceFormatFor } from '@/components/utils/chartFormat'
+import { formatCloseCountdown, remainingToClose } from '@/components/utils/closeCountdown'
+import { CHART_COLORS } from '@/components/utils/chartColors'
 import { toChartTime, toCandlestickData, toVolumeData } from '@/components/utils/chartData'
 import { syncLineSeries } from '@/components/utils/lineSeries'
 import { syncLastPriceLine } from '@/components/utils/lastPriceLine'
@@ -42,6 +45,12 @@ export interface CandleChartProps {
   alerts?: readonly PriceAlert[]
   /** Clic derecho → «Añadir alerta al precio del cursor» (D6); sin él no hay menú. */
   onAlertAdd?: (price: number) => void
+  /**
+   * Timeframe de la vista: habilita el contador de cierre de vela junto a la
+   * etiqueta del precio (plan `candle-close-countdown-plan.md`, D1/D5) — solo
+   * lo pasa la pestaña Gráfico; replay/test-forward quedan sin contador.
+   */
+  timeframe?: Timeframe
 }
 
 interface DisarmToolConfig {
@@ -81,7 +90,13 @@ function useDisarmTool({ armed, disarm, notifyOff }: DisarmToolConfig) {
  * datos nuevos no lo tocan, y el rango que reporta el propio chart ya está
  * aplicado (se conservan la escala y el hueco al panear hacia el futuro).
  */
-export function CandleChart({ window: store, drawings, alerts, onAlertAdd }: CandleChartProps) {
+export function CandleChart({
+  window: store,
+  drawings,
+  alerts,
+  onAlertAdd,
+  timeframe,
+}: CandleChartProps) {
   const {
     profiles = [],
     profileSettings = DEFAULT_VOLUME_PROFILE_SETTINGS,
@@ -143,6 +158,16 @@ export function CandleChart({ window: store, drawings, alerts, onAlertAdd }: Can
   }
   const drawPropsRef = useRef(drawProps)
   const [hovered, setHovered] = useState<Candle | null>(null)
+  // Contador de cierre (plan `candle-close-countdown-plan.md`, D4): el tick de
+  // 1 s fuerza el recálculo del chip; solo con velas y timeframe, limpio al
+  // desmontar. El valor no se lee: cambiarlo es lo que re-renderiza.
+  const [, setCountdownTick] = useState(0)
+  const hasCandles = candles.length > 0
+  useEffect(() => {
+    if (!hasCandles || timeframe === undefined) return
+    const id = setInterval(() => setCountdownTick((value) => value + 1), 1000)
+    return () => clearInterval(id)
+  }, [hasCandles, timeframe])
 
   // Render de los perfiles: función pura de las velas expuestas + specs + ajustes
   // (sin memoria: recortar directamente equivale a calcular completo y recortar).
@@ -400,6 +425,28 @@ export function CandleChart({ window: store, drawings, alerts, onAlertAdd }: Can
   const lastCandle = candles[candles.length - 1]
   const legend = hovered ?? lastCandle ?? null
 
+  // Chip del contador de cierre (plan `candle-close-countdown-plan.md`, D1):
+  // coordenada del último cierre + ms al cierre del periodo actual de reloj
+  // (D2). `null` ⇒ oculto: sin timeframe, sin velas, sin chart aún o con el
+  // precio fuera de vista del eje.
+  let countdown: { top: number; right: number; remaining: number; bullish: boolean } | null = null
+  if (
+    timeframe !== undefined &&
+    lastCandle !== undefined &&
+    chartRef.current !== null &&
+    candleSeriesRef.current !== null
+  ) {
+    const top = candleSeriesRef.current.priceToCoordinate(lastCandle.close)
+    if (top !== null) {
+      countdown = {
+        top,
+        right: chartRef.current.priceScale('right').width() + 4,
+        remaining: remainingToClose(Date.now(), timeframe, lastCandle.time % timeframe.ms),
+        bullish: lastCandle.isBullish,
+      }
+    }
+  }
+
   return (
     <div className="candle-chart">
       <div className="candle-chart__canvas" ref={containerRef} />
@@ -425,6 +472,19 @@ export function CandleChart({ window: store, drawings, alerts, onAlertAdd }: Can
           <span>
             Volumen <b>{formatChartPrice(legend.volume)}</b>
           </span>
+        </div>
+      )}
+      {countdown !== null && (
+        <div
+          className="candle-chart__countdown"
+          data-testid="candle-close-countdown"
+          style={{
+            top: countdown.top,
+            right: countdown.right,
+            backgroundColor: countdown.bullish ? CHART_COLORS.up : CHART_COLORS.down,
+          }}
+        >
+          {formatCloseCountdown(countdown.remaining)}
         </div>
       )}
       {candles.length === 0 && (

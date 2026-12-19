@@ -716,6 +716,21 @@ input[aria-invalid='true'] {
   color: var(--down);
 }
 
+/* Contador de cierre junto a la etiqueta del precio (plan
+   candle-close-countdown-plan.md, D6): mismo color de fondo que la etiqueta
+   del eje, sin interceptar el puntero. */
+.candle-chart__countdown {
+  position: absolute;
+  z-index: var(--z-overlay);
+  transform: translateY(-50%);
+  padding: 1px 5px;
+  border-radius: 3px;
+  color: #fff;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
 /* Menú contextual del clic derecho: «Añadir alerta al precio del cursor»
    (plan price-alerts-plan.md, D6). Posición en px relativos al contenedor. */
 .candle-chart__context-menu {

@@ -3,9 +3,15 @@
 > Resumen de implementado y lo pendiente. Fuente de verdad de requisitos: [`architecture.md`](./architecture.md)
 > (arquitectura y fases) y [`refactors-no-realizados.md`](./refactors-no-realizados.md) (refactors aplazados).
 >
-> Última actualización: 2026-12-18 — `pnpm test && pnpm typecheck && pnpm format:check &&
-pnpm imports:check && pnpm docs:check` en verde (**1817 tests**, 129 archivos) y `pnpm build`
-> compila sin errores: **auto-fetch anclado a la ventana actual** (plan
+> Última actualización: 2026-12-19 — `pnpm test && pnpm typecheck && pnpm format:check &&
+pnpm imports:check && pnpm docs:check` en verde (**1833 tests**, 130 archivos) y `pnpm build`
+> compila sin errores: **contador de cierre de vela** (plan
+> [`plans/candle-close-countdown-plan.md`](./plans/candle-close-countdown-plan.md)): chip HTML
+> **junto a la etiqueta del precio actual** (eje derecho, mismo color que la etiqueta) con el
+> tiempo hasta el cierre del **periodo actual de reloj** — `mm:ss` / `H:mm:ss` / `Dd H:mm:ss`;
+> se recalcula con un tick de1 s + cambios de velas y de `win.range`, solo en la **pestaña
+> Gráfico** (`MainArea → ChartView → CandleChart` con `timeframe` opcional); replay y
+> test-forward se quedan sin contador. **auto-fetch anclado a la ventana actual** (plan
 > [`plans/anchored-window-fetch-plan.md`](./plans/anchored-window-fetch-plan.md)): reportado
 > «llamadas consecutivas a la api hasta llegar a la fecha actual» al abrir tras días sin usar a
 > 1m — el auto-fetch puenteaba desde la **última vela persistida hasta hoy** página a página.
@@ -907,6 +913,33 @@ visible del chart no se altera; sin tocar `domain/`, `storage/` ni `planWindowRe
 **Riesgos anotados (§8):** al hacer zoom out con el rango llegando a hoy, la parte antigua del
 hueco no se rellena hasta acercarse a ella (sub-rango que no toca el presente) o usar el botón —
 es el comportamiento pedido; el umbral «llega al presente» es `to ≥ ahora − (pageSize−1)×tf`.
+
+## Plan: contador de cierre de vela junto al precio actual (completa, 2026-12-19)
+
+Plan detallado: [`plans/candle-close-countdown-plan.md`](./plans/candle-close-countdown-plan.md)
+— T1…T4 con TDD. Como TradingView: chip junto a la etiqueta del precio actual con el tiempo
+hasta el cierre del **periodo actual de reloj** (rejilla del proveedor; en la frontera muestra el
+periodo completo). Del plan: D2 cierre por reloj independiente de lo fresca que esté la serie;
+D3 formatos `mm:ss` / `H:mm:ss` / `Dd H:mm:ss`; D4 recálculo con tick de1 s + cambios de velas
+y `win.range` (**sin suscripciones nuevas** al chart: el mock de rangos solo conserva un
+handler); D5 solo la pestaña Gráfico (`timeframe` opcional por prop; replay/test-forward sin
+contador); D6 chip `pointer-events: none` con el color up/down de la última vela.
+
+| Módulo                                                                                  | Archivos                        | Tests |
+| --------------------------------------------------------------------------------------- | ------------------------------- | ----- |
+| Utilidad pura: `remainingToClose` (rejilla + frontera) y `formatCloseCountdown` (D2/D3) | `closeCountdown.ts`             | +8    |
+| Chip en `CandleChart`: prop `timeframe`, tick de1 s, overlay junto al eje (D1/D4/D6)    | `CandleChart.tsx`               | +6    |
+| Cableado `MainArea → ChartView → CandleChart` del `timeframe` (D5)                      | `MainArea.tsx`, `ChartView.tsx` | —     |
+| E2E: pestaña Gráfico muestra el contador con formato de reloj; Replay no                | `App.test.tsx`                  | +2    |
+
+**Invariantes:** sin tocar `domain/` ni `storage/`; un solo `setInterval` (limpio al desmontar,
+solo con velas y `timeframe`); sin suscripciones nuevas al chart; replay/test-forward **sin
+contador** (nunca reloj de pared sobre datos históricos); el chip no intercepta el puntero.
+
+**Riesgos anotados (§8):** re-render extra cada1 s (barato, effects con deps estables no
+re-corren); timer congelado en2º plano (cosmético, invisible); serie descontada ⇒ el contador va
+al cierre del periodo de reloj (D2, como TradingView); `priceToCoordinate = null` ⇒ chip oculto
+hasta que el precio vuelva a la vista.
 
 ## Pendiente
 

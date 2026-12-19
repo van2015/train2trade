@@ -1,8 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { Candle } from '@/domain/candles/candle'
+import { Timeframe } from '@/domain/candles/timeframe'
 import { PriceAlert } from '@/domain/alerts/priceAlert'
 import { CandleChart } from '@/components/organisms/CandleChart'
+import { CHART_COLORS } from '@/components/utils/chartColors'
 import { ZOOM_QUIET_MS } from '@/components/utils/viewportGate'
 import { VolumeProfilePrimitive } from '@/components/utils/volumeProfilePrimitive'
 import { BoxDrawingPrimitive } from '@/components/utils/boxPrimitive'
@@ -1240,6 +1242,111 @@ describe('CandleChart', () => {
       )
 
       expect(candleSeries?.removePriceLine).toHaveBeenCalledWith(alertLine)
+    })
+  })
+
+  // Plan `candle-close-countdown-plan.md`: D1/D2/D3/D4/D5.
+  describe('contador de cierre de vela', () => {
+    const ALIGNED = 1_700_002_800_000 // frontera de hora (rejilla alineada)
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    /** Monta con reloj de sistema en la frontera de hora y fake timers. */
+    function renderCountdown(
+      options: { timeframe?: Timeframe | null; candles?: readonly Candle[] } = {},
+    ) {
+      vi.useFakeTimers()
+      vi.setSystemTime(ALIGNED)
+      // Por defecto hay timeframe (1h); `null` simula la vista sin contador (D5).
+      const timeframe =
+        options.timeframe === null ? undefined : (options.timeframe ?? Timeframe.HOUR)
+      const utils = render(
+        <CandleChart
+          window={chartWindowStub({ candles: options.candles ?? [candle(ALIGNED, 100)] })}
+          timeframe={timeframe}
+        />,
+      )
+      const series = seriesMock.created[0]!
+      return { ...utils, series }
+    }
+
+    it('muestra el chip junto al precio: posición, color y formato (D1/D6)', () => {
+      const { series } = renderCountdown()
+      series.priceToCoordinate.mockReturnValue(75)
+
+      // El render inicial no conocía la coordenada: el tick de1 s recalcula (D4).
+      act(() => {
+        vi.advanceTimersByTime(1000)
+      })
+
+      const chip = screen.getByTestId('candle-close-countdown')
+      // Frontera de hora del reloj −1 s ⇒59:59 (D2/D3).
+      expect(chip).toHaveTextContent('59:59')
+      expect(chip).toHaveStyle({ top: '75px', right: '74px' }) // eje del mock (70) +4
+      expect(chip).toHaveStyle({ backgroundColor: CHART_COLORS.up }) // cierre100 > apertura90
+    })
+
+    it('decrece un segundo por tick (D4)', () => {
+      const { series } = renderCountdown()
+      series.priceToCoordinate.mockReturnValue(75)
+
+      act(() => {
+        vi.advanceTimersByTime(1000)
+      })
+      expect(screen.getByTestId('candle-close-countdown')).toHaveTextContent('59:59')
+
+      act(() => {
+        vi.advanceTimersByTime(1000)
+      })
+      expect(screen.getByTestId('candle-close-countdown')).toHaveTextContent('59:58')
+    })
+
+    it('sin timeframe no aparece (D5)', () => {
+      renderCountdown({ timeframe: null })
+
+      expect(screen.queryByTestId('candle-close-countdown')).not.toBeInTheDocument()
+    })
+
+    it('sin velas no aparece', () => {
+      renderCountdown({ candles: [] })
+      act(() => {
+        vi.advanceTimersByTime(1000)
+      })
+
+      expect(screen.queryByTestId('candle-close-countdown')).not.toBeInTheDocument()
+    })
+
+    it('sin coordenada (precio fuera de vista) el chip está oculto (D1)', () => {
+      renderCountdown() // priceToCoordinate ⇒ null por defecto
+      act(() => {
+        vi.advanceTimersByTime(1000)
+      })
+
+      expect(screen.queryByTestId('candle-close-countdown')).not.toBeInTheDocument()
+    })
+
+    it('se recalcula al cambiar el rango de la ventana (D4)', () => {
+      const { series, rerender } = renderCountdown()
+      series.priceToCoordinate.mockReturnValue(75)
+      act(() => {
+        vi.advanceTimersByTime(1000)
+      })
+      expect(screen.getByTestId('candle-close-countdown')).toBeInTheDocument()
+      const before = series.priceToCoordinate.mock.calls.length
+
+      rerender(
+        <CandleChart
+          window={chartWindowStub({
+            candles: [candle(ALIGNED, 100)],
+            range: { from: 1_000, to: 5_000 },
+          })}
+          timeframe={Timeframe.HOUR}
+        />,
+      )
+
+      expect(series.priceToCoordinate.mock.calls.length).toBeGreaterThan(before)
     })
   })
 })

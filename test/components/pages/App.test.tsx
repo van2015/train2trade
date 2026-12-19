@@ -1909,4 +1909,34 @@ describe('App', () => {
       expect(save).toHaveBeenCalledTimes(1)
     })
   })
+
+  // Plan `candle-close-countdown-plan.md` (T3): el chip del cierre de vela
+  // vive solo en la pestaña Gráfico (D5).
+  describe('contador de cierre de vela (T3)', () => {
+    it('la pestaña Gráfico muestra el contador junto al precio', async () => {
+      await seedCandles()
+      renderApp()
+      await waitForChartData()
+      seriesMock.created[0]?.priceToCoordinate.mockReturnValue(75)
+
+      // El chip se recalcula con el tick de1 s (reloj real en este test).
+      await waitFor(
+        () =>
+          expect(screen.getByTestId('candle-close-countdown')).toHaveTextContent(
+            /^\d{1,2}:\d{2}(:\d{2})?$/,
+          ),
+        { timeout: 4000 },
+      )
+    })
+
+    it('en la pestaña Replay no aparece (D5)', async () => {
+      await seedCandles()
+      renderApp()
+      await waitForChartData()
+
+      fireEvent.click(screen.getByRole('tab', { name: 'Replay' }))
+
+      expect(screen.queryByTestId('candle-close-countdown')).not.toBeInTheDocument()
+    })
+  })
 })

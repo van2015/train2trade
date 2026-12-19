@@ -4,6 +4,7 @@ import { StrategyPreviewChart } from '@/components/organisms/StrategyPreviewChar
 import type { ChartWindow } from '@/components/hooks/useChartWindow'
 import type { DrawingsState } from '@/components/utils/drawings'
 import type { PriceAlert } from '@/domain/alerts/priceAlert'
+import type { Timeframe } from '@/domain/candles/timeframe'
 import type { StrategySpec } from '@/domain/strategies/spec'
 
 export interface ChartViewProps {
@@ -16,6 +17,8 @@ export interface ChartViewProps {
   /** Alertas de precio y su callback de creación (plan `price-alerts-plan.md`). */
   alerts?: readonly PriceAlert[]
   onAlertAdd?: (price: number) => void
+  /** Timeframe del par: habilita el contador de cierre en el chart (D5). */
+  timeframe?: Timeframe
 }
 
 /**
@@ -30,6 +33,7 @@ export function ChartView({
   drawings,
   alerts,
   onAlertAdd,
+  timeframe,
 }: ChartViewProps) {
   const win = useSyncExternalStore(store.subscribe, store.getSnapshot)
   if (!active) return null
@@ -39,7 +43,13 @@ export function ChartView({
       {editingSpec !== null ? (
         <StrategyPreviewChart candles={win.candles} spec={editingSpec} />
       ) : (
-        <CandleChart window={store} drawings={drawings} alerts={alerts} onAlertAdd={onAlertAdd} />
+        <CandleChart
+          window={store}
+          drawings={drawings}
+          alerts={alerts}
+          onAlertAdd={onAlertAdd}
+          timeframe={timeframe}
+        />
       )}
     </div>
   )
