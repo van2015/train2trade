@@ -92,7 +92,7 @@ export function resolveProfileWindow(
 - **Fase 2 — elegir**: primera `Timeframe` de `Timeframe.ALL` (ya está ordenado `1m…1d`) con
   `bars ≤ maxBars`, donde `bars = floor((toExclusive − 1 − from) / tf.ms) + 1` (los límites del
   periodo son `[from, toExclusive)`, inclusive→exclusivo).
-- Rango **vacío o invertido** (`toExclusive ≤ from`) ⇒ devuelve `1m` sin lanzar: el que falla下游
+- Rango **vacío o invertido** (`toExclusive ≤ from`) ⇒ devuelve `1m` sin lanzar: el que falla
   es `buildVolumeProfile` (`InvalidProfileRangeError` → `null`), igual que hoy.
 - **Desviación de TV**: no existe `30m` en el catálogo (`timeframe.ts`), así que entre `15m` y
   `1h` se salta ese paso (rangos de > ~52 días); y no hay TFs de segundos (TV usa `1S` para

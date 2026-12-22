@@ -1555,6 +1555,7 @@ elección de proveedor de velas, en `src/storage/`):
 | `indicators/indicator.ts`           | `assertPeriod(period)`, `sortedByTime(candles)`                                                                                                                                                                                                                                                            |
 | `volumeProfile/volumeProfile.ts`    | `buildVolumeProfile(candles, params)` — histograma FRVP puro (reparto por solape + POC/value area)                                                                                                                                                                                                         |
 | `volumeProfile/valueArea.ts`        | `computeValueArea(volumes, valueAreaPct)`, `indexOfMax(values)` — algoritmo de value area de TradingView                                                                                                                                                                                                   |
+| `volumeProfile/profileTimeframe.ts` | `resolveProfileWindow(from, toExclusive, maxBars?)`, `PROFILE_MAX_BARS` — temporalidad de cálculo del FRVP según la longitud del rango (plan `frvp-lower-timeframe-plan.md` D2/D3; sin TFs de segundos ni `30m` en el catálogo)                                                                            |
 | `strategies/rules.ts`               | `resolveRef(context, ref, back)` — alias o constante                                                                                                                                                                                                                                                       |
 | `strategies/priceExpr.ts`           | `series(id)`, `times(a, b)`, `formatPriceExpr(expr)`, `assertPriceExpr(expr)`, `evaluatePriceExpr(expr, context)`                                                                                                                                                                                          |
 | `strategies/levelWarning.ts`        | `levelWarning(spec, candles)` — aviso de niveles invertidos (enmienda 16)                                                                                                                                                                                                                                  |
@@ -1587,7 +1588,7 @@ Tipos (alias/DTO de construcción): `CandleFields`, `CandleRange`, `CandleStoreI
 `ConditionOp`, `SeriesClass`, `SeriesClasses`, `OperationContext`, `OperationLevels`,
 `BuiltinField`, `MarketContextData`, `StrategyDecision`, `StrategyEvent`, `StrategyTransition`,
 `Indicator`, `IndicatorValue`, `VolumeProfile`, `ProfileRow`, `VolumeProfileParams`,
-`ValueAreaBounds`, `Rule`, `OrderData`, `OrderSpec`, `FillData`, `ExecutionModel`, `MarketFillSpec`,
+`ProfileWindow`, `ValueAreaBounds`, `Rule`, `OrderData`, `OrderSpec`, `FillData`, `ExecutionModel`, `MarketFillSpec`,
 `ExecutionModelConfig`, `Account`, `Broker`, `TradeData`, `RiskConfig`, `TradingSessionConfig`, `SessionRiskConfig`, `ConfigProblem`, `BrokerDecorator`,
 `SessionStack`, `SessionLogEntry`,
 `CandleStep`, `ExecutionEvent`, `DecisionOrderRequest`, `DecisionOrderSubmission`, `BacktestConfig`,
