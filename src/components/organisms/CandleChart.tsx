@@ -155,6 +155,10 @@ export function CandleChart({
     onSelectedBoxChange,
     selectedProfileId,
     onSelectedProfileChange,
+    // Ancho de la vela ancla con la que se fija `toExclusive` al dibujar (plan
+    // `frvp-lower-timeframe-plan.md` D5): sin timeframe —renders de prueba—
+    // solo se incluye la propia vela ancla (el corte de siempre).
+    profileAnchorMs: timeframe?.ms ?? 1,
   }
   const drawPropsRef = useRef(drawProps)
   const [hovered, setHovered] = useState<Candle | null>(null)

@@ -39,8 +39,8 @@ describe('IndicatorPanel', () => {
         settings={DEFAULT_INDICATOR_SETTINGS}
         onChange={vi.fn()}
         profiles={[
-          { id: 'vp1', from: 1_000, to: 2_000 },
-          { id: 'vp2', from: 3_000, to: 4_000 },
+          { id: 'vp1', from: 1_000, to: 2_000, toExclusive: 2_001 },
+          { id: 'vp2', from: 3_000, to: 4_000, toExclusive: 4_001 },
         ]}
         selectedProfileId="vp2"
       />,
@@ -137,6 +137,7 @@ describe('IndicatorPanel · Fixed Range Volume Profile', () => {
     id: 'vp1',
     from: 1_700_000_000_000,
     to: 1_700_003_600_000,
+    toExclusive: 1_700_007_200_000,
   }
 
   function renderProfilePanel(props: Partial<Parameters<typeof IndicatorPanel>[0]> = {}) {

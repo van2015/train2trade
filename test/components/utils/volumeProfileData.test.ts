@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { Candle } from '@/domain/candles/candle'
 import {
   buildProfileRender,
   DEFAULT_VOLUME_PROFILE_SETTINGS,
@@ -10,7 +11,12 @@ function settings(patch: Partial<VolumeProfileSettings> = {}): VolumeProfileSett
   return { ...DEFAULT_VOLUME_PROFILE_SETTINGS, ...patch }
 }
 
-const SPEC = { id: 'p1', from: time(0), to: time(2) }
+/** Vela "fina" (tiempo fuera de la rejilla de minutos) para la cola del rango. */
+function fineCandle(timeMs: number, high: number): Candle {
+  return Candle.from({ time: timeMs, open: 1, high, low: 1, close: 2, volume: 5 })
+}
+
+const SPEC = { id: 'p1', from: time(0), to: time(2), toExclusive: time(3) }
 
 describe('buildProfileRender', () => {
   // Tres velas de rango disjunto sobre [0, 90] en 3 filas: volúmenes [10, 70, 20].
@@ -21,7 +27,7 @@ describe('buildProfileRender', () => {
   ]
 
   it('devuelve null si el rango no tiene velas (no lanza)', () => {
-    const spec = { id: 'p1', from: time(50), to: time(60) }
+    const spec = { id: 'p1', from: time(50), to: time(60), toExclusive: time(61) }
 
     expect(buildProfileRender(candles, spec, settings())).toBeNull()
   })
@@ -30,13 +36,39 @@ describe('buildProfileRender', () => {
     // Inicio antes de la primera vela: solo entran las velas 0 y 1 (hasta 60).
     const render = buildProfileRender(
       candles,
-      { id: 'p1', from: time(-3), to: time(1) },
+      { id: 'p1', from: time(-3), to: time(1), toExclusive: time(2) },
       settings(),
     )
 
     expect(render).not.toBeNull()
     expect(render?.maxPrice).toBe(60)
     expect(render?.from).toBe(time(-3))
+  })
+
+  describe('periodo [from, toExclusive)', () => {
+    it('incluye las velas que abren dentro de la última vela ancla (la cola)', () => {
+      // La vela fina abre a mitad del periodo de la vela ancla `time(2)`.
+      const fine = [profileCandle(0, 0, 10, 5), fineCandle(time(2) + 30_000, 500)]
+
+      const render = buildProfileRender(fine, SPEC, settings({ rows: 2 }))
+
+      expect(render?.maxPrice).toBe(500)
+    })
+
+    it('la vela que abre en toExclusive queda fuera del perfil', () => {
+      const fine = [profileCandle(0, 0, 10, 5), fineCandle(time(3), 900)]
+
+      const render = buildProfileRender(fine, SPEC, settings({ rows: 2 }))
+
+      expect(render?.maxPrice).toBe(10)
+    })
+
+    it('en la serie del propio ancla el resultado es el de siempre (to inclusive)', () => {
+      const render = buildProfileRender(candles, SPEC, settings({ rows: 3 }))
+
+      expect(render?.maxPrice).toBe(90)
+      expect(render?.bars).toHaveLength(3)
+    })
   })
 
   it('devuelve null si los ajustes son inválidos (no lanza)', () => {

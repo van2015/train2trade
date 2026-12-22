@@ -105,28 +105,55 @@ describe('syncProfileSequence', () => {
 })
 
 describe('resizeProfile', () => {
-  const profile = { id: 'p1', from: time(0), to: time(3) }
+  const profile = { id: 'p1', from: time(0), to: time(3), toExclusive: time(4) }
+  /** Ancho del ancla de los fixtures (1 min, `STEP_MS`). */
+  const ANCHOR = 60_000
 
   it('cada extremo solo mueve su lado', () => {
-    expect(resizeProfile(profile, 'to', time(5))).toEqual({ id: 'p1', from: time(0), to: time(5) })
-    expect(resizeProfile(profile, 'from', time(-2))).toEqual({
+    expect(resizeProfile(profile, 'to', time(5), ANCHOR)).toEqual({
+      id: 'p1',
+      from: time(0),
+      to: time(5),
+      toExclusive: time(6),
+    })
+    expect(resizeProfile(profile, 'from', time(-2), ANCHOR)).toEqual({
       id: 'p1',
       from: time(-2),
       to: time(3),
+      toExclusive: time(4),
     })
+  })
+
+  it('mover el extremo final re-ancla toExclusive al ancho del ancla dado', () => {
+    // El usuario redimensiona en otro timeframe: el periodo nuevo se mide con él.
+    const resized = resizeProfile(profile, 'to', time(5), 3_600_000)
+
+    expect(resized.toExclusive).toBe(time(5) + 3_600_000)
+  })
+
+  it('mover el extremo inicial conserva toExclusive (el periodo no cambia a la derecha)', () => {
+    const resized = resizeProfile(profile, 'from', time(2), 3_600_000)
+
+    expect(resized.toExclusive).toBe(time(4))
   })
 
   it('no cruza el extremo opuesto: se queda pegado', () => {
-    expect(resizeProfile(profile, 'from', time(9))).toEqual({
+    expect(resizeProfile(profile, 'from', time(9), ANCHOR)).toEqual({
       id: 'p1',
       from: time(3),
       to: time(3),
+      toExclusive: time(4),
     })
-    expect(resizeProfile(profile, 'to', time(-9))).toEqual({ id: 'p1', from: time(0), to: time(0) })
+    expect(resizeProfile(profile, 'to', time(-9), ANCHOR)).toEqual({
+      id: 'p1',
+      from: time(0),
+      to: time(0),
+      toExclusive: time(1),
+    })
   })
 
   it('conserva el id', () => {
-    expect(resizeProfile(profile, 'to', time(5)).id).toBe('p1')
+    expect(resizeProfile(profile, 'to', time(5), ANCHOR).id).toBe('p1')
   })
 })
 

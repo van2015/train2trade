@@ -24,7 +24,9 @@ const SESSION: SessionChartUi = {
   instrument: 'BTC/USDT',
   timeframe: '1h',
   view: 'backtest',
-  profiles: [{ id: 'vp1', from: 1_700_000_000_000, to: 1_700_003_600_000 }],
+  profiles: [
+    { id: 'vp1', from: 1_700_000_000_000, to: 1_700_003_600_000, toExclusive: 1_700_007_200_000 },
+  ],
   profileSettings: { ...DEFAULT_VOLUME_PROFILE_SETTINGS, rows: 48, mode: 'delta' },
   boxStyle: { ...DEFAULT_BOX_STYLE, fill: '#00ff00', fillOpacity: 0.4 },
 }
@@ -176,7 +178,21 @@ describe('chartUiStorage — sesión', () => {
       }),
     )
 
-    expect(loadSessionChartUi(storage)?.profiles).toEqual([{ id: 'vp2', from: 1, to: 2 }])
+    expect(loadSessionChartUi(storage)?.profiles).toEqual([
+      // Un blob anterior al plan no traía `toExclusive`: se ancla al TF de la sesión.
+      { id: 'vp2', from: 1, to: 2, toExclusive: 2 + 3_600_000 },
+    ])
+  })
+
+  it('un toExclusive no finito en un profile se sustituye por el mismo ancla', () => {
+    storage.setItem(
+      CHART_UI_KEY,
+      JSON.stringify({ ...SESSION, profiles: [{ id: 'vp2', from: 1, to: 2, toExclusive: 'x' }] }),
+    )
+
+    expect(loadSessionChartUi(storage)?.profiles).toEqual([
+      { id: 'vp2', from: 1, to: 2, toExclusive: 2 + 3_600_000 },
+    ])
   })
 })
 

@@ -478,7 +478,7 @@ describe('CandleChart', () => {
       const { rerender } = render(
         <CandleChart
           window={chartWindowStub({ candles })}
-          drawings={{ profiles: [{ id: 'vp1', from: 50_000, to: 60_000 }] }}
+          drawings={{ profiles: [{ id: 'vp1', from: 50_000, to: 60_000, toExclusive: 60_001 }] }}
         />,
       )
       expect(attachedPrimitive().paneViews()[0]?.renderer()).toBeNull()
@@ -486,7 +486,7 @@ describe('CandleChart', () => {
       rerender(
         <CandleChart
           window={chartWindowStub({ candles })}
-          drawings={{ profiles: [{ id: 'vp1', from: 1_000, to: 3_000 }] }}
+          drawings={{ profiles: [{ id: 'vp1', from: 1_000, to: 3_000, toExclusive: 3_001 }] }}
         />,
       )
       expect(attachedPrimitive().paneViews()[0]?.renderer()).not.toBeNull()
@@ -509,7 +509,7 @@ describe('CandleChart', () => {
       clickChart(1)
       expect(onProfilesChange).toHaveBeenCalledTimes(1)
       expect(onProfilesChange).toHaveBeenCalledWith([
-        { id: expect.stringMatching(/^vp\d+$/), from: 1_000, to: 3_000 },
+        { id: expect.stringMatching(/^vp\d+$/), from: 1_000, to: 3_000, toExclusive: 3_001 },
       ])
       expect(onToolChange).toHaveBeenCalledWith(null)
 
@@ -535,7 +535,7 @@ describe('CandleChart', () => {
       clickChart(50) // hueco derecho: sin datos → 5000 ms
 
       expect(onProfilesChange).toHaveBeenCalledWith([
-        { id: expect.stringMatching(/^vp\d+$/), from: 1_000, to: 5_000 },
+        { id: expect.stringMatching(/^vp\d+$/), from: 1_000, to: 5_000, toExclusive: 5_001 },
       ])
     })
 
@@ -575,7 +575,7 @@ describe('CandleChart', () => {
         <CandleChart
           window={chartWindowStub({ candles })}
           drawings={{
-            profiles: [{ id: 'vp1', from: 1_000, to: 3_000 }],
+            profiles: [{ id: 'vp1', from: 1_000, to: 3_000, toExclusive: 3_001 }],
             boxes: [
               { id: 'box1', from: 1_000, to: 3_000, top: 90, bottom: 60, style: DEFAULT_BOX_STYLE },
             ],
@@ -604,7 +604,7 @@ describe('CandleChart', () => {
         <CandleChart
           window={chartWindowStub({ candles })}
           drawings={{
-            profiles: [{ id: 'vp1', from: 1_000, to: 3_000 }],
+            profiles: [{ id: 'vp1', from: 1_000, to: 3_000, toExclusive: 3_001 }],
             selectedProfileId: 'vp1',
             onProfilesChange,
           }}
@@ -616,7 +616,9 @@ describe('CandleChart', () => {
       fireEvent.pointerMove(chartContainer(), { clientX: 50, clientY: 205 })
       fireEvent.pointerUp(window, { clientX: 50, clientY: 205 })
 
-      expect(onProfilesChange).toHaveBeenCalledWith([{ id: 'vp1', from: 1_000, to: 50_000 }])
+      expect(onProfilesChange).toHaveBeenCalledWith([
+        { id: 'vp1', from: 1_000, to: 50_000, toExclusive: 50_001 },
+      ])
     })
 
     it('Escape deselecciona el perfil y Supr lo borra', () => {
@@ -626,7 +628,7 @@ describe('CandleChart', () => {
         <CandleChart
           window={chartWindowStub({ candles })}
           drawings={{
-            profiles: [{ id: 'vp1', from: 1_000, to: 3_000 }],
+            profiles: [{ id: 'vp1', from: 1_000, to: 3_000, toExclusive: 3_001 }],
             selectedProfileId: 'vp1',
             onSelectedProfileChange,
             onProfilesChange,

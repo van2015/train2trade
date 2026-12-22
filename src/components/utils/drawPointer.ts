@@ -140,7 +140,10 @@ export function createDrawPointerHandlers(ctx: DrawPointerContext): ChartPointer
         if (outcome.committed === undefined) return
 
         const { from, to } = outcome.committed
-        props.onProfilesChange?.([...props.profiles, { id: nextProfileId(), from, to }])
+        props.onProfilesChange?.([
+          ...props.profiles,
+          { id: nextProfileId(), from, to, toExclusive: to + props.profileAnchorMs },
+        ])
         props.onToolChange?.(null)
         profilePrimitive.setDraft(null)
         return
@@ -222,7 +225,9 @@ export function createDrawPointerHandlers(ctx: DrawPointerContext): ChartPointer
           // D2: dentro de los datos, imán a la vela; en el hueco, tiempo libre.
           const nextAt = (p: typeof point) => {
             const time = snapToCandle(ctx.candlesRef.current, p.time * 1000)
-            return time === null ? null : resizeProfile(profile, edge, time)
+            if (time === null) return null
+            const { profileAnchorMs } = ctx.propsRef.current
+            return resizeProfile(profile, edge, time, profileAnchorMs)
           }
 
           return {
@@ -238,7 +243,11 @@ export function createDrawPointerHandlers(ctx: DrawPointerContext): ChartPointer
               const current = ctx.propsRef.current
               if (next === null || current.selectedProfileId !== profile.id) return
               if (!current.profiles.some((candidate) => candidate.id === profile.id)) return
-              if (next.from === profile.from && next.to === profile.to) return
+              const unchanged =
+                next.from === profile.from &&
+                next.to === profile.to &&
+                next.toExclusive === profile.toExclusive
+              if (unchanged) return
               current.onProfilesChange?.(
                 current.profiles.map((candidate) =>
                   candidate.id === profile.id ? next : candidate,

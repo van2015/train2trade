@@ -1196,7 +1196,14 @@ describe('App', () => {
           timeframe: '1h',
           view: 'chart',
           indicators: DEFAULT_INDICATOR_SETTINGS,
-          profiles: [{ id: 'vp9', from: 1_700_000_000_000, to: 1_700_036_000_000 }],
+          profiles: [
+            {
+              id: 'vp9',
+              from: 1_700_000_000_000,
+              to: 1_700_036_000_000,
+              toExclusive: 1_700_039_600_000,
+            },
+          ],
           profileSettings: DEFAULT_VOLUME_PROFILE_SETTINGS,
           boxes: [],
           boxStyle: DEFAULT_BOX_STYLE,

@@ -175,12 +175,13 @@ export function savePairChartUi(storage: Storage | null, key: string, state: Pai
 
 function parseSessionChartUi(value: unknown): SessionChartUi | null {
   if (!isRecord(value) || value.v !== SCHEMA_VERSION) return null
+  const timeframe = parseTimeframe(value.timeframe)
   return {
     v: SCHEMA_VERSION,
     instrument: parseInstrument(value.instrument),
-    timeframe: parseTimeframe(value.timeframe),
+    timeframe,
     view: parseView(value.view),
-    profiles: parseProfiles(value.profiles),
+    profiles: parseProfiles(value.profiles, Timeframe.from(timeframe).ms),
     profileSettings: parseProfileSettings(value.profileSettings),
     boxStyle: parseBoxStyle(value.boxStyle),
   }
@@ -232,19 +233,34 @@ function parseToggle(value: unknown): IndicatorToggle | null {
   return { enabled: value.enabled, period: value.period }
 }
 
-function parseProfiles(value: unknown): readonly VolumeProfileSpec[] {
+function parseProfiles(value: unknown, anchorMs: number): readonly VolumeProfileSpec[] {
   if (!Array.isArray(value)) return []
-  return value.filter(isProfileSpec)
+  const profiles: VolumeProfileSpec[] = []
+  for (const entry of value) {
+    const profile = normalizeProfileSpec(entry, anchorMs)
+    if (profile !== null) profiles.push(profile)
+  }
+  return profiles
 }
 
-function isProfileSpec(value: unknown): value is VolumeProfileSpec {
-  return (
-    isRecord(value) &&
-    typeof value.id === 'string' &&
-    value.id !== '' &&
-    isFiniteNumber(value.from) &&
-    isFiniteNumber(value.to)
-  )
+/**
+ * Spec validado; un blob anterior al plan `frvp-lower-timeframe-plan.md` no
+ * traía `toExclusive` (o lo traía no finito) y se ancla al TF de la sesión —
+ * mejor esfuerzo: si el perfil se dibujó en otro TF, el primer redimensionado
+ * lo re-ancla bien. Un registro inválido se descarta solo él.
+ */
+function normalizeProfileSpec(value: unknown, anchorMs: number): VolumeProfileSpec | null {
+  if (
+    !isRecord(value) ||
+    typeof value.id !== 'string' ||
+    value.id === '' ||
+    !isFiniteNumber(value.from) ||
+    !isFiniteNumber(value.to)
+  ) {
+    return null
+  }
+  const toExclusive = isFiniteNumber(value.toExclusive) ? value.toExclusive : value.to + anchorMs
+  return { id: value.id, from: value.from, to: value.to, toExclusive }
 }
 
 function parseProfileSettings(value: unknown): VolumeProfileSettings {

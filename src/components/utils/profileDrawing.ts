@@ -98,12 +98,19 @@ export function profileEdgeAt(
 /**
  * Mueve un extremo del rango; no puede cruzar el opuesto: se queda pegado
  * (arrastrar el inicio más allá del fin colapsa el rango a cero).
+ *
+ * `anchorMs` es el ancho de la vela ancla (la temporalidad con la que se
+ * snapea): al mover el extremo **final** el periodo se re-ancla con ese ancho
+ * (`toExclusive = to + anchorMs`, plan `frvp-lower-timeframe-plan.md` D5);
+ * mover el inicial no toca la derecha.
  */
 export function resizeProfile(
   profile: VolumeProfileSpec,
   edge: 'from' | 'to',
   time: number,
+  anchorMs: number,
 ): VolumeProfileSpec {
   if (edge === 'from') return { ...profile, from: Math.min(time, profile.to) }
-  return { ...profile, to: Math.max(time, profile.from) }
+  const to = Math.max(time, profile.from)
+  return { ...profile, to, toExclusive: to + anchorMs }
 }

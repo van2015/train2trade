@@ -49,7 +49,7 @@ const CANDLES = [
   profileCandle(1, 30, 60, 70),
   profileCandle(2, 60, 90, 20, false),
 ]
-const SPEC = { id: 'p1', from: time(0), to: time(2) }
+const SPEC = { id: 'p1', from: time(0), to: time(2), toExclusive: time(3) }
 
 /** Serie simulada del primitive (una instancia nueva por test). */
 let series: SeriesMock
@@ -345,7 +345,7 @@ describe('escala con hueco', () => {
     })
     const render = buildProfileRender(
       CANDLES,
-      { id: 'p1', from: time(0), to: time(5) },
+      { id: 'p1', from: time(0), to: time(5), toExclusive: time(6) },
       settings({
         rows: 3,
       }),

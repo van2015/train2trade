@@ -4,11 +4,24 @@ import { buildVolumeProfile, ProfileRow, VolumeProfile } from '@/domain/volumePr
 export type VolumeProfileMode = 'total' | 'updown' | 'delta'
 export type VolumeProfilePlacement = 'left' | 'right'
 
-/** Rango dibujado por el usuario en el gráfico (aperturas de vela, ms, inclusivas). */
+/**
+ * Rango dibujado por el usuario en el gráfico: un **periodo**
+ * `[from, toExclusive)` (ms, inicio inclusivo, fin exclusivo) cuyos extremos
+ * son aperturas de vela ancladas al snapeo (plan
+ * `frvp-lower-timeframe-plan.md`, D5).
+ *
+ * `toExclusive` se fija al crear y al mover el extremo final como
+ * `to + ancho del ancla`, de modo que la última vela ancla queda **dentro** del
+ * periodo aunque el perfil se recalcule con una temporalidad más fina (con `to`
+ * solo esas velas se caían y el histograma cambiaba al cambiar de TF).
+ */
 export interface VolumeProfileSpec {
   id: string
   from: number
+  /** Apertura de la última vela ancla (la usan la caja, los tiradores y el hit-test). */
   to: number
+  /** Fin del periodo, exclusivo. */
+  toExclusive: number
 }
 
 /** Ajustes globales del indicador (aplican a todos los rangos dibujados). */
@@ -87,7 +100,10 @@ export function buildProfileRender(
   try {
     profile = buildVolumeProfile(candles, {
       from: spec.from,
-      to: spec.to,
+      // El spec es el periodo [from, toExclusive) y el dominio trabaja con
+      // aperturas inclusivas: el último ms del periodo. Los tiempos son ms
+      // enteros, así que `time <= toExclusive - 1` ⇔ `time < toExclusive`.
+      to: spec.toExclusive - 1,
       rows: settings.rows,
       valueAreaPct: settings.valueAreaPct,
     })

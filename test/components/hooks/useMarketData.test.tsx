@@ -43,7 +43,7 @@ const SESSION: SessionChartUi = {
   instrument: 'ETH/USDT',
   timeframe: '15m',
   view: 'chart',
-  profiles: [{ id: 'vp3', from: FROM, to: FROM + 3_600_000 }],
+  profiles: [{ id: 'vp3', from: FROM, to: FROM + 3_600_000, toExclusive: FROM + 7_200_000 }],
   profileSettings: { ...DEFAULT_VOLUME_PROFILE_SETTINGS, rows: 96, placement: 'right' },
   boxStyle: { ...DEFAULT_BOX_STYLE, fill: '#00ff00' },
 }
@@ -221,7 +221,9 @@ describe('useMarketData', () => {
     const { result } = renderHook(() => useMarketData({ repository, provider: NO_PROVIDER }))
 
     act(() => result.current.drawings.onSelectedProfileChange('vp1'))
-    act(() => result.current.drawings.onProfilesChange([{ id: 'vp2', from: 1, to: 2 }]))
+    act(() =>
+      result.current.drawings.onProfilesChange([{ id: 'vp2', from: 1, to: 2, toExclusive: 3 }]),
+    )
 
     expect(result.current.drawings.selectedProfileId).toBeNull()
   })

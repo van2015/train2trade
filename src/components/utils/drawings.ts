@@ -51,6 +51,11 @@ export type DrawingCallbackKey =
  * Lo que leen los handlers del puntero (`drawPointer`): sus valores ya
  * resueltos y, como lectura opcional, los callbacks — el chart los registra
  * una vez y en un render de prueba pueden no venir.
+ *
+ * `profileAnchorMs` es el ancho de la vela ancla (ms del timeframe visible) con
+ * el que se fija `toExclusive` al crear o redimensionar un perfil; sin
+ * timeframe conocido vale `1` (solo la propia vela ancla, el corte de antes del
+ * plan `frvp-lower-timeframe-plan.md`).
  */
 export type DrawPointerProps = Required<Pick<DrawingsState, DrawingValueKey>> &
-  Partial<Pick<DrawingsState, DrawingCallbackKey>>
+  Partial<Pick<DrawingsState, DrawingCallbackKey>> & { profileAnchorMs: number }
