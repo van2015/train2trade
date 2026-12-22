@@ -17,6 +17,8 @@
 > 2. **Datos = volumen por vela repartido uniformemente en su rango `high–low`**. No se piden datos
 >    de timeframe inferior a la API (que es como calcula TV): con velas OHLCV el perfil es una
 >    aproximación que se vuelve exacta a medida que baja el timeframe de la serie.
+>    > **Revocada (2026-12-22)**: ver [`frvp-lower-timeframe-plan.md`](./frvp-lower-timeframe-plan.md)
+>    > — el perfil sí se calculará con datos de una temporalidad inferior elegida por el rango.
 >
 > Deltas de implementación respecto a este borrador (documentados en su sección): **primitive único**
 > para todos los perfiles (no uno por id), `layoutProfile` vive en el fichero del primitive, el
@@ -274,7 +276,7 @@ onSelect }) → cleanup` — con **eventos nativos**: `pointerdown`/`pointermove
 | Histograma como N `HistogramSeries`/price lines | lightweight-charts no tiene barras horizontales; serían 100 series por perfil con peor rendimiento y sin caja ni control de ancho.                            |
 | Capa DOM/canvas superpuesta al chart            | Habría que re-sincronizar coordenadas en cada pan/zoom/resize a mano; el primitive ya recibe los redibujados y las conversiones de coordenadas.               |
 | Rango elegido por fechas en el panel            | Descartado por el usuario: TV se usa **señalando en el gráfico** (dos clics).                                                                                 |
-| Pedir datos de timeframe inferior (como TV)     | Descartado por el usuario: peticiones extra, límites de `MAX_CANDLES` y paginación; con reparto uniforme por vela el resultado ya es útil (y exacto en 1m).   |
+| Pedir datos de timeframe inferior (como TV)     | **Revocada 2026-12-22** → [`frvp-lower-timeframe-plan.md`](./frvp-lower-timeframe-plan.md). Motivo original: peticiones extra, límites y paginación.          |
 | State de dibujo en `ChartWindow`                | El dibujo es interacción pura del chart (no viaja por la cadena de datos); meterlo en el store obligaría a tocar `useChartWindow`/`useWindows` sin necesidad. |
 
 ## 4. Rondas TDD (completadas)
@@ -340,7 +342,8 @@ y +1 en `App`).
 
 - **Values** (números en cada fila), **Developing POC / Developing VA**, **Extend right**.
 - Layout **Ticks Per Row** (requiere tick size del símbolo, §2.5).
-- Datos de timeframe inferior para el reparto de volumen (decisión del usuario, §0).
+- Datos de timeframe inferior para el reparto de volumen (**revocada 2026-12-22**, ver
+  [`frvp-lower-timeframe-plan.md`](./frvp-lower-timeframe-plan.md); antes: decisión del usuario §0).
 - Persistencia de perfiles/ajustes en `localStorage` (**resuelta el 2026-11-28**:
   [`chart-persistence-plan.md`](./chart-persistence-plan.md); lo mismo para los ajustes de
   indicadores).
