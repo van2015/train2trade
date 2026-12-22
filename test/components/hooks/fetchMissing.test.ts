@@ -8,6 +8,7 @@ import { StorageCandleRepository } from '@/storage/storageCandleRepository'
 import { candle } from '../../support/candles'
 import { MemoryStorage } from '../../support/memoryStorage'
 import { fakeProvider as baseFakeProvider } from '../../support/provider'
+import { fakeRepository } from '../../support/repository'
 
 const BTC = Instrument.of('BTC', 'USDT')
 const TF = Timeframe.HOUR
@@ -27,20 +28,6 @@ function candlesFor(range?: TimeRange): Candle[] {
   return Array.from({ length: Math.floor((range.to - from) / HOUR) + 1 }, (_, index) =>
     candle(from + index * HOUR, 100),
   )
-}
-
-/** Repositorio falso: `find` devuelve la serie en memoria; `save` la amplía. */
-function fakeRepository(initial: readonly Candle[] = []) {
-  const stored = [...initial]
-  return {
-    find: vi.fn(async (_instrument: Instrument, _timeframe: Timeframe) => [...stored]),
-    save: vi.fn(
-      async (_instrument: Instrument, _timeframe: Timeframe, added: readonly Candle[]) => {
-        stored.push(...added)
-      },
-    ),
-    stored,
-  }
 }
 
 /** Proveedor falso: devuelve las velas del rango pedido. */
@@ -207,6 +194,25 @@ describe('fetchMissing', () => {
     expect(repository.save).toHaveBeenCalledTimes(12)
     expect(first.loaded).toBe(12_000)
     expect(second.loaded).toBe(12_000)
+  })
+
+  it('dos repositorios distintos no comparten la página en vuelo', async () => {
+    const first = fakeRepository()
+    const second = fakeRepository()
+    const provider = fakeProvider()
+    const range = { from: T0, to: T0 + HOUR }
+
+    // La página en vuelo se guarda en su destino: otra fuente con el mismo
+    // rango la baja ella — si compartieran la promesa, el segundo repositorio
+    // se quedaría sin datos.
+    await Promise.all([
+      fetchMissing(depsOf(first, provider), range),
+      fetchMissing(depsOf(second, provider), range),
+    ])
+
+    expect(provider.getCandles).toHaveBeenCalledTimes(2)
+    expect(first.stored).toHaveLength(2)
+    expect(second.stored).toHaveLength(2)
   })
 
   it('un error de red corta el lanzamiento y conserva lo guardado (D10)', async () => {

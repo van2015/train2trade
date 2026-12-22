@@ -25,8 +25,14 @@ export interface FetchOutcome {
   error?: unknown
 }
 
-/** Peticiones en vuelo compartidas: dos pasadas no piden el mismo trozo a la vez. */
-const inFlight = new Map<string, Promise<number>>()
+/**
+ * Peticiones en vuelo compartidas: dos pasadas no piden el mismo trozo a la vez.
+ * El dedup está **alcance del repositorio** (una clave por objeto): la página
+ * en vuelo se guarda en su destino, así que dos fuentes con el mismo rango
+ * —otro repositorio, otro proveedor— no pueden compartir la promesa, o el
+ * segundo destino se quedaría sin datos.
+ */
+const inFlightByRepository = new WeakMap<object, Map<string, Promise<number>>>()
 
 /** Páginas descargadas a la vez: una pasada completa cabe en≈ 1 RTT. */
 export const MAX_PARALLEL_PAGES = 5
@@ -107,10 +113,10 @@ function clampToPresent(range: TimeRange): TimeRange | null {
 }
 
 /**
- * Descarga un trozo y lo guarda; misma clave → misma promesa compartida.
- * `onFailure` se dispara **en cuanto** falla (red o cuota), no cuando el worker
- * reanuda: así el corte de lanzamiento ocurre antes de que otro worker pida la
- * siguiente página.
+ * Descarga un trozo y lo guarda; misma clave **y mismo repositorio** → misma
+ * promesa compartida. `onFailure` se dispara **en cuanto** falla (red o cuota),
+ * no cuando el worker reanuda: así el corte de lanzamiento ocurre antes de que
+ * otro worker pida la siguiente página.
  */
 function loadPage(
   deps: FetchDeps,
@@ -118,6 +124,7 @@ function loadPage(
   onFailure: (error: unknown) => void,
 ): Promise<number> {
   const { instrument, timeframe, repository, provider } = deps
+  const inFlight = inFlightFor(repository)
   const key = `${instrument}|${timeframe}|${range.from}|${range.to}`
   const pending = inFlight.get(key)
   if (pending !== undefined) return pending
@@ -137,6 +144,15 @@ function loadPage(
     })
   inFlight.set(key, task)
   return task
+}
+
+/** Mapa de claves en vuelo de un repositorio (se crea en el primer uso). */
+function inFlightFor(repository: object): Map<string, Promise<number>> {
+  const existing = inFlightByRepository.get(repository)
+  if (existing !== undefined) return existing
+  const created = new Map<string, Promise<number>>()
+  inFlightByRepository.set(repository, created)
+  return created
 }
 
 /** Mensaje de un fallo de `fetchMissing`: la cuota se traduce a una salida accionable. */
