@@ -25,6 +25,18 @@ export interface FetchOutcome {
   error?: unknown
 }
 
+export interface FetchOptions {
+  /** Se dispara **sincrónico con el plan** (antes de la primera página). */
+  onPlanned?: (planned: number) => void
+  /**
+   * Pide el rango **entero aunque esté cubierto** (plan `force-refetch-plan.md`,
+   * D2): el planificador ve el repositorio vacío. No borra nada — el upsert
+   * del repositorio reemplaza lo existente y añade lo que falte, de modo que un
+   * fallo a mitad de pasada nunca deja el rango peor de como estaba.
+   */
+  force?: boolean
+}
+
 /**
  * Peticiones en vuelo compartidas: dos pasadas no piden el mismo trozo a la vez.
  * El dedup está **alcance del repositorio** (una clave por objeto): la página
@@ -45,14 +57,16 @@ export const MAX_PARALLEL_PAGES = 5
  * lanzamiento; las páginas ya en vuelo terminan y guardan (D10). No recarga ni
  * pone status: lo deciden los llamantes.
  *
- * `onPlanned` se dispara **sincrónicamente con el plan** (antes de la primera
- * página y sin planificar dos veces): el llamante decide así su estado —p. ej.
- * la ventana solo enciende `busy` si va a haber peticiones—.
+ * `options.onPlanned` se dispara **sincrónicamente con el plan** (antes de la
+ * primera página y sin planificar dos veces): el llamante decide así su estado
+ * —p. ej. la ventana solo enciende `busy` si va a haber peticiones—. Con
+ * `options.force` se pide el rango entero aunque esté cubierto (D2 del plan
+ * `force-refetch-plan.md`).
  */
 export async function fetchMissing(
   deps: FetchDeps,
   range: TimeRange,
-  onPlanned?: (planned: number) => void,
+  options: FetchOptions = {},
 ): Promise<FetchOutcome> {
   let planned = 0
   let loaded = 0
@@ -62,9 +76,11 @@ export async function fetchMissing(
     if (wanted === null) return { planned, loaded }
 
     const available = await deps.repository.find(deps.instrument, deps.timeframe)
-    requests = planWindowRequests(wanted, available, deps.timeframe, deps.provider.pageSize)
+    requests = planWindowRequests(wanted, available, deps.timeframe, deps.provider.pageSize, {
+      force: options.force,
+    })
     planned = requests.length
-    onPlanned?.(planned)
+    options.onPlanned?.(planned)
     if (requests.length === 0) return { planned, loaded }
   } catch (error) {
     // Repo ilegible o rango invertido: el fallo no llega suelto a la UI.

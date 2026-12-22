@@ -1,6 +1,7 @@
 # Plan: re-descarga forzada del rango de la ventana
 
-> **Estado: borrador — pendiente de implementar.**
+> **Estado: implementado (2026-12-22)** — T1…T4 completados con TDD (ver «Notas de
+> implementación» al final).
 >
 > **Objetivo:** un botón que **vuelva a pedir al proveedor el rango que la ventana está
 > mostrando**, ignorando lo que ya está almacenado, para remediar datos de velas **presentes pero
@@ -194,3 +195,34 @@ Convención: rojo → verde → `pnpm test && pnpm typecheck && pnpm format:chec
   (no debería haber bloques Mermaid nuevos).
 - Mensaje de commit sugerido (AGENTS.md §Git: no se hace commit):
   `feat: add a button to re-request the visible window range`
+
+## 10. Notas de implementación
+
+**T1…T4 completados con TDD (2026-12-22)** — `pnpm test && pnpm typecheck && pnpm format:check &&
+pnpm imports:check` en verde (**1880 tests**, 133 ficheros; **+13** de este plan).
+
+- **T1 — `fetchMissing`**: `FetchOptions { onPlanned, force }` (el 3.º parámetro dejó de ser el
+  callback) + 3 tests (force pide el rango cubierto, re-pedir no duplica —upsert con
+  `StorageCandleRepository` real—, force sigue recortando al presente).
+- **T2 — Ventana**: `ChartWindow.refresh()` → `ensureData(state.range, { force: true })`, sin
+  `clampToRecentWindow` (D4) pero con `clampRangeWidth` y `freshRange` (D1/D3), status
+  «re-descargadas» + 5 tests.
+- **T3 — UI**: botón en `DataControls` (`onRefresh`) cableado en `DataSection` desde
+  `activeWindow.refresh` (AppSidebar ya tenía la ventana activa; **`App` no cambió**) + 2 tests
+  de unidad y 1 E2E en `App.test`.
+- **T4 — Documentación**: `proyectstate.md` y este plan.
+
+Dos deltas respecto al borrador:
+
+1. **`planWindowRequests` ganó `PlanOptions.force` (D5 cambiado)**: la solución inicial
+   (`available = []` en `fetchMissing`) **perdía el offset de la rejilla de la serie** — con una
+   vela no alineada a la época (un instrumento con sesión desplazada, o el rango de una sola
+   vela del E2E) el tramo alineado quedaba vacío y **no se planificaba nada**, que es
+   precisamente el caso que el botón quiere arreglar. Ahora `force` se expresa en el
+   planificador: tramo **entero alineado con el offset de `available[0]`**, y `fetchMissing`
+   sigue leyendo el repositorio siempre.
+2. **Guard de `generation` sin test nuevo**: vive en `ensureData`, compartido con el auto-fetch
+   («cambio de par en vuelo»), cuyos tests ya lo cubren; duplicarlo no añadía señal.
+
+Detalle de E2E: el chart mock solo emite su rango visible en `fitContent` si el test enciende
+`chartEvents.emitRangeOnFitContent` — sin ese rango decidido `refresh` no tendría qué pedir.

@@ -37,6 +37,37 @@ describe('planWindowRequests', () => {
     expect(plan).toEqual([])
   })
 
+  it('force planifica el rango entero aunque esté cubierto', () => {
+    const available = [0, 1, 2, 3, 4].map(at)
+
+    const plan = planWindowRequests(
+      { from: T0, to: T0 + 4 * HOUR },
+      available,
+      Timeframe.HOUR,
+      PAGE_SIZE,
+      { force: true },
+    )
+
+    expect(plan).toEqual([{ from: T0, to: T0 + 4 * HOUR }])
+  })
+
+  it('force alinea a la rejilla de la serie, no a la de la época', () => {
+    // Vela desplazada 30 min de la época: con offset 0 no habría ningún punto
+    // de rejilla dentro del rango y no se planificaría nada.
+    const shifted = T0 + 30 * 60_000
+    const available = [candle(shifted, 100)]
+
+    const plan = planWindowRequests(
+      { from: shifted, to: shifted },
+      available,
+      Timeframe.HOUR,
+      PAGE_SIZE,
+      { force: true },
+    )
+
+    expect(plan).toEqual([{ from: shifted, to: shifted + 1 }])
+  })
+
   it('devuelve [] cuando no hay rango decidido', () => {
     expect(planWindowRequests({}, [at(0)], Timeframe.HOUR, PAGE_SIZE)).toEqual([])
   })

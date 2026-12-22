@@ -17,6 +17,7 @@ function renderControls(overrides: Partial<DataControlsProps> = {}) {
   const onProviderChange = vi.fn()
   const onKeyChange = vi.fn()
   const onFetch = vi.fn()
+  const onRefresh = vi.fn()
   const utils = render(
     <DataControls
       instruments={[]}
@@ -34,6 +35,7 @@ function renderControls(overrides: Partial<DataControlsProps> = {}) {
       onTimeframeChange={onTimeframeChange}
       onCandleStoreChange={onCandleStoreChange}
       onFetch={onFetch}
+      onRefresh={onRefresh}
       {...overrides}
     />,
   )
@@ -44,6 +46,7 @@ function renderControls(overrides: Partial<DataControlsProps> = {}) {
     onProviderChange,
     onKeyChange,
     onFetch,
+    onRefresh,
     rerender: utils.rerender,
   }
 }
@@ -197,6 +200,21 @@ describe('DataControls', () => {
     expect(screen.getByRole('button', { name: 'Descargando…' })).toBeDisabled()
   })
 
+  it('re-descarga el rango visible al pulsar su botón', () => {
+    const { onRefresh } = renderControls()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Re-descargar rango visible' }))
+
+    expect(onRefresh).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('deshabilita también la re-descarga mientras hay una descarga en curso', () => {
+    renderControls({ busy: true })
+
+    expect(screen.getByRole('button', { name: 'Re-descargar rango visible' })).toBeDisabled()
+  })
+
   it('ofrece los dos proveedores de almacenamiento con el activo seleccionado', () => {
     renderControls({ candleStore: 'storage' })
 
@@ -314,6 +332,7 @@ describe('DataControls', () => {
           live
           onProviderChange={vi.fn()}
           onKeyChange={vi.fn()}
+          onRefresh={vi.fn()}
           onInstrumentChange={vi.fn()}
           onTimeframeChange={vi.fn()}
           onCandleStoreChange={vi.fn()}

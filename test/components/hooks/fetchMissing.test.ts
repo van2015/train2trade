@@ -70,6 +70,33 @@ describe('fetchMissing', () => {
     expect(repository.save).not.toHaveBeenCalled()
   })
 
+  it('force vuelve a pedir el rango aunque esté cubierto', async () => {
+    const repository = fakeRepository([0, 1, 2, 3, 4].map(at))
+    const provider = fakeProvider()
+
+    const outcome = await fetchMissing(
+      depsOf(repository, provider),
+      { from: T0, to: T0 + 4 * HOUR },
+      { force: true },
+    )
+
+    expect(outcome).toEqual({ planned: 1, loaded: 5 })
+    expect(provider.getCandles).toHaveBeenCalledWith(BTC, TF, { from: T0, to: T0 + 4 * HOUR })
+  })
+
+  it('re-pedir con force no duplica velas (upsert del repositorio)', async () => {
+    const repository = new StorageCandleRepository(new MemoryStorage())
+    await repository.save(BTC, TF, [0, 1, 2, 3, 4].map(at))
+    const provider = fakeProvider()
+    const range = { from: T0, to: T0 + 4 * HOUR }
+
+    await fetchMissing(depsOf(repository, provider), range, { force: true })
+    await fetchMissing(depsOf(repository, provider), range, { force: true })
+
+    expect(provider.getCandles).toHaveBeenCalledTimes(2)
+    expect(await repository.count(BTC, TF)).toBe(5)
+  })
+
   it('trocea el rango pedido en páginas de ≤ pageSize y las guarda todas', async () => {
     const repository = fakeRepository()
     const provider = fakeProvider()
@@ -284,7 +311,7 @@ describe('fetchMissing', () => {
     await fetchMissing(
       depsOf(repository, provider),
       { from: T0, to: T0 + 11_999 * HOUR },
-      onPlanned,
+      { onPlanned },
     )
 
     expect(onPlanned).toHaveBeenCalledWith(12)
@@ -327,6 +354,22 @@ describe('fetchMissing', () => {
     // caso (reloj justo en la hora) cabe también la vela del presente (11).
     expect(outcome.loaded).toBeGreaterThanOrEqual(10)
     expect(outcome.loaded).toBeLessThanOrEqual(11)
+  })
+
+  it('force sigue recortando el extremo al presente (D8)', async () => {
+    const now = Date.now()
+    const repository = fakeRepository()
+    const provider = fakeProvider()
+
+    const outcome = await fetchMissing(
+      depsOf(repository, provider),
+      { from: now - 10 * HOUR, to: now + 5 * HOUR },
+      { force: true },
+    )
+
+    const [first] = provider.getCandles.mock.calls
+    expect(first?.[2]?.to ?? Infinity).toBeLessThanOrEqual(now)
+    expect(outcome.planned).toBeGreaterThan(0)
   })
 })
 

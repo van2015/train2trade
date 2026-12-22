@@ -412,6 +412,91 @@ describe('useChartWindow', () => {
       await waitFor(() => expect(result.current.window.candles).toHaveLength(6))
     })
   })
+
+  describe('refresh (re-descarga forzada, plan force-refetch)', () => {
+    const RANGE: TimeRange = { from: T0, to: T0 + 4 * HOUR }
+
+    it('vuelve a pedir el rango visible aunque esté cubierto', async () => {
+      const getCandles = vi.fn<MarketDataProvider['getCandles']>(NO_FETCH)
+      const { result } = await renderWindow('chart', series(0, 1, 2, 3, 4), getCandles)
+      await act(async () => {
+        result.current.window.setVisibleRange(RANGE)
+      })
+
+      await act(async () => {
+        await result.current.window.refresh()
+      })
+
+      expect(getCandles).toHaveBeenCalledWith(BTC, TF, RANGE)
+      expect(result.current.window.busy).toBe(false)
+    })
+
+    it('un rango que llega al presente se pide entero (sin recorte a la última página)', async () => {
+      const now = Date.now()
+      const getCandles = vi.fn<MarketDataProvider['getCandles']>(NO_FETCH)
+      const { result } = await renderWindow('chart', [], getCandles)
+      await act(async () => {
+        // 1500 velas: más que una página (1000) — el auto-fetch solo pediría
+        // la última, el refresh debe pedir las 1500.
+        result.current.window.setVisibleRange({ from: now - 1_500 * HOUR, to: now })
+      })
+
+      await act(async () => {
+        await result.current.window.refresh()
+      })
+
+      const firsts = getCandles.mock.calls.map(([, , range]) => range?.from ?? Infinity)
+      expect(Math.min(...firsts)).toBeLessThanOrEqual(now - 1_400 * HOUR)
+    })
+
+    it('respeta el cursor de sesión: nada más allá de lo expuesto (§7B)', async () => {
+      const getCandles = vi.fn<MarketDataProvider['getCandles']>(NO_FETCH)
+      const { result, rerender } = await renderWindow('chart', series(0, 1, 2, 3, 4), getCandles)
+      rerender({ cursor: 3 })
+      await waitFor(() => expect(result.current.window.candles).toHaveLength(3))
+      await act(async () => {
+        result.current.window.setVisibleRange(RANGE)
+      })
+
+      await act(async () => {
+        await result.current.window.refresh()
+      })
+
+      expect(getCandles).toHaveBeenCalled()
+      for (const [, , range] of getCandles.mock.calls) {
+        expect(range?.to ?? Infinity).toBeLessThanOrEqual(T0 + 2 * HOUR)
+      }
+    })
+
+    it('informa el status «re-descargadas» por el mismo canal', async () => {
+      const getCandles = vi.fn<MarketDataProvider['getCandles']>(NO_FETCH)
+      const { result } = await renderWindow('chart', series(0, 1, 2, 3, 4), getCandles)
+      await act(async () => {
+        result.current.window.setVisibleRange(RANGE)
+      })
+
+      await act(async () => {
+        await result.current.window.refresh()
+      })
+
+      expect(result.current.window.status).toMatchObject({
+        kind: 'success',
+        text: expect.stringContaining('re-descargadas'),
+      })
+      expect(result.current.harness.statuses.at(-1)).toEqual(result.current.window.status)
+    })
+
+    it('sin rango decidido no pide nada', async () => {
+      const getCandles = vi.fn<MarketDataProvider['getCandles']>(NO_FETCH)
+      const { result } = await renderWindow('chart', [], getCandles)
+
+      await act(async () => {
+        await result.current.window.refresh()
+      })
+
+      expect(getCandles).not.toHaveBeenCalled()
+    })
+  })
 })
 
 describe('rango inicial persistido', () => {

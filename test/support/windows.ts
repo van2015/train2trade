@@ -13,6 +13,7 @@ export interface WindowStubOptions {
   status?: Status
   setVisibleRange?: (range: TimeRange) => void
   reload?: () => Promise<void>
+  refresh?: () => Promise<void>
 }
 
 /** Ventana inmutable para tests de componentes: snapshot estable, sin suscriptores. */
@@ -28,6 +29,7 @@ export function chartWindowStub(options: WindowStubOptions = {}): ChartWindow {
     getSnapshot: () => snapshot,
     setVisibleRange: options.setVisibleRange ?? (() => {}),
     reload: options.reload ?? (async () => {}),
+    refresh: options.refresh ?? (async () => {}),
   }
   return snapshot
 }

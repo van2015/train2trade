@@ -550,6 +550,22 @@ describe('App', () => {
     expect(url.searchParams.get('endTime')).toBe('1706742000000')
   })
 
+  it('re-descarga el rango visible con su botón (force-refetch)', async () => {
+    // El chart emite su rango visible al hacer fitContent con las velas: sin
+    // eso la ventana no tiene rango decidido y `refresh` no tendría qué pedir.
+    chartEvents.emitRangeOnFitContent = true
+    const { fetchImpl } = renderApp()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Descargar velas' }))
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('descargadas'))
+
+    const before = fetchImpl.mock.calls.length
+    fireEvent.click(screen.getByRole('button', { name: 'Re-descargar rango visible' }))
+
+    await waitFor(() => expect(fetchImpl.mock.calls.length).toBeGreaterThan(before))
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('re-descargadas'))
+  })
+
   it('muestra el error del exchange sin romper la pantalla', async () => {
     const failing: MarketDataProvider = fakeProvider({
       getCandles: vi.fn(async () => {

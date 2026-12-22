@@ -56,6 +56,11 @@ export interface DataControlsProps {
   onTimeframeChange: (timeframe: Timeframe) => void
   onCandleStoreChange: (store: CandleStoreId) => void
   onFetch: (range: TimeRange | undefined) => void
+  /**
+   * Re-descarga **forzada** del rango de la ventana activa (plan
+   * `force-refetch-plan.md`, D7): pide ese rango aunque esté cubierto.
+   */
+  onRefresh: () => void
 }
 
 /**
@@ -79,6 +84,7 @@ export function DataControls({
   onTimeframeChange,
   onCandleStoreChange,
   onFetch,
+  onRefresh,
 }: DataControlsProps) {
   const [text, setText] = useState(instrument.toString())
   const [instrumentError, setInstrumentError] = useState<string | null>(null)
@@ -246,9 +252,15 @@ export function DataControls({
         )}
       </fieldset>
 
-      <Button disabled={busy} onClick={handleFetch}>
-        {busy ? 'Descargando…' : 'Descargar velas'}
-      </Button>
+      <div className="field__row">
+        <Button disabled={busy} onClick={handleFetch}>
+          {busy ? 'Descargando…' : 'Descargar velas'}
+        </Button>
+        {/* D7: el rango de la ventana, no el del panel (sus fechas son por días). */}
+        <Button disabled={busy} onClick={onRefresh}>
+          Re-descargar rango visible
+        </Button>
+      </div>
     </section>
   )
 }

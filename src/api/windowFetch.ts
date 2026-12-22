@@ -62,6 +62,17 @@ interface Span {
   to: number
 }
 
+export interface PlanOptions {
+  /**
+   * Planifica el rango **entero aunque esté cubierto** (plan
+   * `force-refetch-plan.md`, D2): los huecos se sustituyen por el tramo
+   * alineado completo. El offset de la rejilla sigue saliendo de la serie
+   * almacenada — con `available` vacío una vela no alineada a la época no
+   * planificaría nada (el hueco quedaría fuera de la rejilla).
+   */
+  force?: boolean
+}
+
 /**
  * Rango deseado + velas ya disponibles → trozos a pedir al proveedor, **todos**
  * los huecos y cada trozo ≤ `pageSize` (una petición = una página; el tope lo
@@ -83,12 +94,25 @@ export function planWindowRequests(
   available: readonly Candle[],
   timeframe: Timeframe,
   pageSize: number,
+  options: PlanOptions = {},
 ): TimeRange[] {
   const wanted = resolveRange(range, timeframe)
   if (wanted === null) return []
 
-  const gaps = uncoveredSpans(wanted, available, timeframe)
+  const gaps =
+    options.force === true
+      ? fullSpan(wanted, available, timeframe)
+      : uncoveredSpans(wanted, available, timeframe)
   return mergeIfPathological(gaps).flatMap((gap) => splitIntoRequests(gap, timeframe, pageSize))
+}
+
+/** Tramo alineado **entero** del rango deseado (offset de la serie); sin puntos de rejilla → `[]`. */
+function fullSpan(wanted: Span, available: readonly Candle[], timeframe: Timeframe): Span[] {
+  const step = timeframe.ms
+  const first = available[0]
+  const offset = first === undefined ? 0 : first.time % step
+  const span = alignedSpan(wanted, step, offset)
+  return span === null ? [] : [span]
 }
 
 /** Más huecos que el umbral (D9) → un solo tramo; si no, hueco a hueco. */
@@ -136,9 +160,8 @@ function uncoveredSpans(wanted: Span, available: readonly Candle[], timeframe: T
     .sort((a, b) => a.time - b.time)
 
   if (inside.length === 0) {
-    const from = alignUp(wanted.from, step, offset)
-    const to = alignDown(wanted.to, step, offset)
-    return from > to ? [] : [{ from, to }]
+    const span = alignedSpan(wanted, step, offset)
+    return span === null ? [] : [span]
   }
 
   const gaps: Span[] = []
@@ -177,10 +200,17 @@ function alignUp(x: number, step: number, offset: number): number {
   return rest === 0 ? x : x + (step - rest)
 }
 
-/** Último punto de rejilla ≤ `x`. */
+/** Último punto de rejilla ≤ `x` (offset de la serie; 0 = múltiplo de `step`). */
 function alignDown(x: number, step: number, offset: number): number {
   const rest = (((x - offset) % step) + step) % step
   return x - rest
+}
+
+/** Tramo del rango con los bordes en la rejilla; sin puntos de rejilla dentro → `null`. */
+function alignedSpan(wanted: Span, step: number, offset: number): Span | null {
+  const from = alignUp(wanted.from, step, offset)
+  const to = alignDown(wanted.to, step, offset)
+  return from > to ? null : { from, to }
 }
 
 /** Velo que cubre un rango alineado al timeframe (ambos límites inclusivos). */

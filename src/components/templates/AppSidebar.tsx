@@ -65,6 +65,7 @@ function DataSection({
   apiKey,
   onKeyChange,
   live,
+  onRefresh,
   open,
   onToggle,
 }: SectionShellProps & {
@@ -77,6 +78,8 @@ function DataSection({
   apiKey: string
   onKeyChange: (key: string) => void
   live: boolean
+  /** Re-descarga forzada del rango de la ventana activa (plan force-refetch). */
+  onRefresh: () => void
 }) {
   return (
     <SidebarSection id="datos" title="Datos" open={open} onToggle={onToggle}>
@@ -96,6 +99,7 @@ function DataSection({
         onTimeframeChange={data.onTimeframeChange}
         onCandleStoreChange={onCandleStoreChange}
         onFetch={data.onFetch}
+        onRefresh={onRefresh}
       />
 
       <CsvImportPanel
@@ -313,6 +317,7 @@ export function AppSidebar({
           apiKey={apiKey}
           onKeyChange={onKeyChange}
           live={live}
+          onRefresh={activeWindow.refresh}
           open={openSection === 'datos'}
           onToggle={handleToggleSection}
         />

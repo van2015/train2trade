@@ -45,6 +45,12 @@ export interface ChartWindow {
   setVisibleRange(range: TimeRange): void
   /** Recarga manual (reintentar): relee el repositorio y rellena los huecos. */
   reload(): Promise<void>
+  /**
+   * Re-descarga **forzada** del rango visible: pide el rango entero aunque esté
+   * cubierto (plan `force-refetch-plan.md`, D1/D2) para remediar datos
+   * presentes pero incompletos. No borra nada: el upsert renueva.
+   */
+  refresh(): Promise<void>
 }
 
 interface WindowState {
@@ -140,6 +146,16 @@ class WindowStore implements ChartWindow {
   }
 
   /**
+   * Re-descarga forzada del rango visible (plan `force-refetch-plan.md`, D1):
+   * pide `state.range` entero ignorando la cobertura. Mantiene el ancho de
+   * ventana (D1) y el recorte anti-futuro al cursor (D3), pero **no** el de
+   * «última página» (D4): aquí se pide el rango visible completo.
+   */
+  refresh = async (): Promise<void> => {
+    await this.ensureData(this.state.range, { force: true })
+  }
+
+  /**
    * Adopta la fuente global (par, velas, indicadores), el cursor de sesión y
    * el estado activo. Al pasar a activa (cambio de pestaña) rellena lo que
    * falte de su rango: las ocultas no autofillan, solo lo que se abre.
@@ -179,20 +195,30 @@ class WindowStore implements ChartWindow {
    * Rellena los huecos del rango deseado con `fetchMissing` (huecos = rango −
    * repositorio; sin techo de recuento). El ancho lo acota el viewport (D2, ya
    * hecho al entrar) y el recorte anti-futuro sigue mandando sobre él (§7B/§2.3).
+   *
+   * Con `options.force` se pide el rango **entero** aunque esté cubierto (plan
+   * `force-refetch-plan.md`, D2) y se omite el recorte a la última página (D4),
+   * que es una optimización del auto-fetch hacia el presente.
    */
-  private async ensureData(range: TimeRange): Promise<void> {
+  private async ensureData(range: TimeRange, options: { force?: boolean } = {}): Promise<void> {
     const source = this.source
     const wanted = freshRange(clampRangeWidth(range, source.timeframe), source.candles, this.cursor)
     if (wanted === null) return
     // Reporte (2026-12-18): con el rango llegando al presente solo se pide la
     // última página (plan `anchored-window-fetch-plan.md`, D1) — no se puentea
     // desde la última vela hasta hoy. El rango histórico queda intacto (D3).
-    const fetchable = clampToRecentWindow(wanted, source.timeframe, source.provider.pageSize)
+    const fetchable =
+      options.force === true
+        ? wanted
+        : clampToRecentWindow(wanted, source.timeframe, source.provider.pageSize)
 
     const generation = this.generation
-    const outcome = await fetchMissing(source, fetchable, (planned) => {
-      // Sin peticiones no hay nada que cargar: `busy` ni se enciende (ni se notifica).
-      if (planned > 0) this.apply({ busy: true, status: null })
+    const outcome = await fetchMissing(source, fetchable, {
+      force: options.force,
+      onPlanned: (planned) => {
+        // Sin peticiones no hay nada que cargar: `busy` ni se enciende (ni se notifica).
+        if (planned > 0) this.apply({ busy: true, status: null })
+      },
     })
     // Cambio de par en vuelo: el resultado de esta pasada ya no significa nada.
     if (generation !== this.generation) return
@@ -202,11 +228,12 @@ class WindowStore implements ChartWindow {
 
     if (outcome.error === undefined && outcome.planned === 0) return // nada que notificar
 
+    const verb = options.force === true ? 're-descargadas' : 'cargadas'
     const status: Status =
       outcome.error === undefined
         ? {
             kind: 'success',
-            text: `${outcome.loaded} velas cargadas de ${source.instrument} (${source.timeframe})`,
+            text: `${outcome.loaded} velas ${verb} de ${source.instrument} (${source.timeframe})`,
           }
         : { kind: 'error', text: describeFetchError(outcome.error, outcome.loaded) }
     this.apply(outcome.planned > 0 ? { busy: false, status } : { status })
@@ -231,6 +258,7 @@ class WindowStore implements ChartWindow {
       getSnapshot: this.getSnapshot,
       setVisibleRange: this.setVisibleRange,
       reload: this.reload,
+      refresh: this.refresh,
     }
   }
 }

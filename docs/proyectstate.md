@@ -968,6 +968,29 @@ secuencial entre perfiles (≤ 5 páginas en vuelo); los specs persistidos antig
 cargar (T3). `src/domain/**` cambió → [`domain-diagram.md`](./domain-diagram.md) §5 lleva
 `resolveProfileWindow`, `PROFILE_MAX_BARS` y `ProfileWindow`.
 
+## Plan: re-descarga forzada del rango de la ventana (completa, 2026-12-22)
+
+Plan detallado: [`plans/force-refetch-plan.md`](./plans/force-refetch-plan.md) — T1…T4 con TDD.
+Los dos caminos de descarga existentes (botón «Descargar velas» y auto-fetch de la ventana) son
+**por huecos**: `planWindowRequests` solo pide lo que falta, así que un dato **presente pero
+incompleto o malo** (barra en curso guardada como cerrada, cierre provisional, cortes de red)
+nunca se corrige. Este plan añade el botón **«Re-descargar rango visible»**, que vuelve a pedir el
+rango de la ventana activa **ignorando la cobertura y sin borrar nada**: el upsert del
+repositorio renueva (D2).
+
+| Módulo                                                                                                             | Archivos                                 | Tests |
+| ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------- | ----- |
+| `fetchMissing(deps, range, { onPlanned, force })` — `force` ignora la cobertura                                    | `src/components/hooks/fetchMissing.ts`   | +3    |
+| `planWindowRequests(…, { force })` — tramo **entero alineado a la rejilla de la serie**                            | `src/api/windowFetch.ts`                 | +2    |
+| `ChartWindow.refresh()` → `ensureData(range, { force })` — sin recorte a la última página, status «re-descargadas» | `src/components/hooks/useChartWindow.ts` | +5    |
+| Botón «Re-descargar rango visible» cableado con `activeWindow.refresh`                                             | `DataControls.tsx`, `AppSidebar.tsx`     | +3    |
+
+**Invariantes:** nunca se borran datos locales (solo upsert); anti-futuro intacto (cursor de
+sesión + `now`); ≤ `MAX_WINDOW_CANDLES` (5000) velas por refresh ⇒ ≤ 5 páginas con dedup por
+repositorio; el botón actual y el auto-fetch **siguen siendo por huecos** (solo se añadió la
+opción `force`); sin cambios en `src/domain/**` ni `src/storage/**` ⇒
+[`domain-diagram.md`](./domain-diagram.md) intacto.
+
 ## Pendiente
 
 ### Inmediato (siguiente paso natural)
