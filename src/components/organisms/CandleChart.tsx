@@ -51,6 +51,12 @@ export interface CandleChartProps {
    * lo pasa la pestaña Gráfico; replay/test-forward quedan sin contador.
    */
   timeframe?: Timeframe
+  /**
+   * Series finas de los perfiles FRVP (plan `frvp-lower-timeframe-plan.md`,
+   * T5): `specId → serie de su temporalidad de cálculo`. Sin entrada para un
+   * perfil se pintan las velas de la ventana (fallback D7).
+   */
+  profileSeries?: ReadonlyMap<string, readonly Candle[]>
 }
 
 interface DisarmToolConfig {
@@ -96,6 +102,7 @@ export function CandleChart({
   alerts,
   onAlertAdd,
   timeframe,
+  profileSeries,
 }: CandleChartProps) {
   const {
     profiles = [],
@@ -175,12 +182,16 @@ export function CandleChart({
 
   // Render de los perfiles: función pura de las velas expuestas + specs + ajustes
   // (sin memoria: recortar directamente equivale a calcular completo y recortar).
+  // Cada perfil usa su **serie fina** si la hay (plan frvp-lower-timeframe) y,
+  // si no, las velas de la ventana (fallback D7).
   const renders = useMemo(
     () =>
       profiles
-        .map((spec) => buildProfileRender(candles, spec, profileSettings))
+        .map((spec) =>
+          buildProfileRender(profileSeries?.get(spec.id) ?? candles, spec, profileSettings),
+        )
         .filter((render): render is ProfileRender => render !== null),
-    [candles, profiles, profileSettings],
+    [candles, profileSeries, profiles, profileSettings],
   )
 
   useEffect(() => {

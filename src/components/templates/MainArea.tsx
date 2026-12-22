@@ -62,6 +62,7 @@ export function MainArea({ data, windows, catalog, store, nav, sessions }: MainA
         alerts={data.alerts}
         onAlertAdd={data.onAlertAdd}
         timeframe={timeframe}
+        source={data.source}
       />
 
       {nav.view === 'backtest' && (

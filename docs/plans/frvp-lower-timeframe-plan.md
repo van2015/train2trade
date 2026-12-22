@@ -1,7 +1,7 @@
 # Plan: FRVP con datos de temporalidad inferior (perfil invariante al cambiar de temporalidad)
 
-> **Estado: en curso (2026-12-22)** — T1…T4 completados con TDD (ver «Notas de implementación»
-> al final); pendiente T5 (plumbing `MainArea → ChartView → CandleChart`) y T6 (documentación).
+> **Estado: implementado (2026-12-22)** — T1…T6 completados con TDD (ver «Notas de
+> implementación» al final).
 >
 > **Objetivo:** que el Fixed Range Volume Profile se calcule con velas de una **temporalidad de
 > cálculo elegida por el rango dibujado** (como hace TradingView), en vez de con las velas de la
@@ -345,8 +345,8 @@ expuesta, ahora)`.
 
 ## 10. Notas de implementación
 
-**T1…T4 completados con TDD (2026-12-22)** — `pnpm test && pnpm typecheck && pnpm format:check &&
-pnpm imports:check` en verde (**1861 tests**, 132 ficheros; **+37** de este plan hasta T4).
+**T1…T6 completados con TDD (2026-12-22)** — `pnpm test && pnpm typecheck && pnpm format:check &&
+pnpm imports:check` en verde (**1867 tests**, 133 ficheros; **+34** de este plan).
 
 - **T1 — Dominio**: `src/domain/volumeProfile/profileTimeframe.ts` (`resolveProfileWindow`,
   `PROFILE_MAX_BARS`, `ProfileWindow`) + 13 tests.
@@ -357,6 +357,13 @@ pnpm imports:check` en verde (**1861 tests**, 132 ficheros; **+37** de este plan
   con T2: sin esto los perfiles guardados habrían dejado de pintar).
 - **T4 — Hook**: `src/components/hooks/useProfileSeries.ts` + 8 tests; `fakeRepository` extraído a
   `test/support/repository.ts` (compartido con `fetchMissing`).
+- **T5 — Plumbing**: `MainArea → ChartView → CandleChart` con `source` (prop requerida) y
+  `profileSeries`; el hook corre siempre (reglas de hooks) pero solo `enabled` en la pestaña
+  Gráfico activa, sin editor abierto y con perfiles (D8). Tests: descarga desde `ChartView` (+3) y
+  en `CandleChart` la serie fina manda, el fallback a la ventana y **el test de la invariante**
+  (cambiar `timeframe` no cambia el render).
+- **T6 — Documentación**: `proyectstate.md` (sección nueva), este plan en «implementado» y
+  `domain-diagram.md` §5 (ya actualizado en T1); `frvp-plan.md` marcado como revocado en §0/§3/§7.
 
 Dos deltas respecto al borrador, ambos salidos con TDD:
 

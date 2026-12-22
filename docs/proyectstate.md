@@ -941,6 +941,33 @@ re-corren); timer congelado en2º plano (cosmético, invisible); serie descontad
 al cierre del periodo de reloj (D2, como TradingView); `priceToCoordinate = null` ⇒ chip oculto
 hasta que el precio vuelva a la vista.
 
+## Plan: FRVP con datos de temporalidad inferior (completa, 2026-12-22)
+
+Plan detallado: [`plans/frvp-lower-timeframe-plan.md`](./plans/frvp-lower-timeframe-plan.md)
+— T1…T6 con TDD. **Revoca** la decisión §0 D2 de [`plans/frvp-plan.md`](./plans/frvp-plan.md)
+(no pedir datos de TF inferior): el perfil se calcula ahora con una **temporalidad de cálculo
+elegida por el rango** — regla de TradingView, `1m, 5m, 15m, 1h, 4h, 1d`, primera con ≤ 5000
+velas—, descargada bajo demanda. Con eso el **histograma no cambia al cambiar de temporalidad**
+y deja de "emborronarse" en TF altos (una vela de 4h solo sabe su `high`/`low` y su volumen
+total).
+
+| Módulo                                                                                                            | Archivos                                                                                          | Tests |
+| ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ----- |
+| `resolveProfileWindow` — TF de cálculo solo según el rango + recorte a `PROFILE_MAX_BARS` (5000)                  | `src/domain/volumeProfile/profileTimeframe.ts`                                                    | +13   |
+| Spec como **periodo** `[from, toExclusive)` — creación, resize re-anclado y normalización de blobs legados        | `volumeProfileData.ts`, `profileDrawing.ts`, `drawPointer.ts`, `drawings.ts`, `chartUiStorage.ts` | +6    |
+| `useProfileSeries` — descarga con `fetchMissing` (solo huecos) + lectura, recorte anti-futuro, clave estable      | `src/components/hooks/useProfileSeries.ts`                                                        | +8    |
+| `fetchMissing` — dedup de páginas **por repositorio** (fix: dos fuentes con el mismo rango compartían la promesa) | `src/components/hooks/fetchMissing.ts`                                                            | +1    |
+| Cableado `MainArea → ChartView → CandleChart` (`source`, `profileSeries`) + invariante en el chart                | `MainArea.tsx`, `ChartView.tsx`, `CandleChart.tsx`                                                | +6    |
+
+**Invariantes:** la temporalidad de cálculo es función **solo del rango** — ni
+`resolveProfileWindow` ni el hook reciben el TF visible (D2); anti-futuro: no se pide ni se pinta
+más allá del **fin del periodo de la última vela expuesta** (D6, recorte con su anchura: cortar en
+la apertura reintroduciría el corte del borde derecho); sin datos finos se pinta con las velas de
+la ventana (D7, como TV cuando no hay datos más finos); la descarga no llama `reload()` (D9) y va
+secuencial entre perfiles (≤ 5 páginas en vuelo); los specs persistidos antiguos se normalizan al
+cargar (T3). `src/domain/**` cambió → [`domain-diagram.md`](./domain-diagram.md) §5 lleva
+`resolveProfileWindow`, `PROFILE_MAX_BARS` y `ProfileWindow`.
+
 ## Pendiente
 
 ### Inmediato (siguiente paso natural)

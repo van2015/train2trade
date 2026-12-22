@@ -12,6 +12,7 @@ import { DEFAULT_BOX_STYLE, createPositionBox, type ChartBox } from '@/component
 import { createChart } from 'lightweight-charts'
 import type { ChartLine } from '@/components/utils/indicatorLines'
 import type { DrawingsState } from '@/components/utils/drawings'
+import type { ProfileRender, VolumeProfileSpec } from '@/components/utils/volumeProfileData'
 import { chartWindowStub } from '../../support/windows'
 import {
   chartMock,
@@ -687,6 +688,64 @@ describe('CandleChart', () => {
 
       // Sin el reset, el ancla de 1_000 seguiría viva y este clic cerraría el rango.
       expect(onProfilesChange).not.toHaveBeenCalled()
+    })
+
+    describe('serie fina (plan frvp-lower-timeframe)', () => {
+      const SPEC: VolumeProfileSpec = { id: 'vp1', from: 1_000, to: 3_000, toExclusive: 3_001 }
+      /** Vela fina fuera de la rejilla del chart: su máximo (999) la delata. */
+      const FINE = [
+        Candle.from({ time: 1_500, open: 90, high: 999, low: 80, close: 100, volume: 42 }),
+        Candle.from({ time: 2_500, open: 90, high: 110, low: 80, close: 100, volume: 42 }),
+      ]
+
+      beforeEach(() => {
+        vi.spyOn(VolumeProfilePrimitive.prototype, 'setRenders')
+      })
+
+      /** Última lista de renders enviada al primitive. */
+      function profileRenders(): readonly ProfileRender[] {
+        return vi.mocked(VolumeProfilePrimitive.prototype.setRenders).mock.calls.at(-1)?.[0] ?? []
+      }
+
+      it('con serie fina se pinta con esa serie', () => {
+        render(
+          <CandleChart
+            window={chartWindowStub({ candles })}
+            drawings={{ profiles: [SPEC] }}
+            profileSeries={new Map([['vp1', FINE]])}
+          />,
+        )
+
+        expect(profileRenders()[0]?.maxPrice).toBe(999)
+      })
+
+      it('sin serie fina se sigue pintando con las velas de la ventana (fallback D7)', () => {
+        render(
+          <CandleChart window={chartWindowStub({ candles })} drawings={{ profiles: [SPEC] }} />,
+        )
+
+        expect(profileRenders()[0]?.maxPrice).toBe(110)
+      })
+
+      it('cambiar la temporalidad visible no cambia el render (invariante D2)', () => {
+        const series = new Map([['vp1', FINE]])
+        const chart = (timeframe: Timeframe) => (
+          <CandleChart
+            window={chartWindowStub({ candles })}
+            drawings={{ profiles: [SPEC] }}
+            profileSeries={series}
+            timeframe={timeframe}
+          />
+        )
+
+        const { rerender } = render(chart(Timeframe.HOUR))
+        const hourly = profileRenders()
+
+        rerender(chart(Timeframe.DAY))
+
+        expect(profileRenders()).toEqual(hourly)
+        expect(profileRenders()[0]?.maxPrice).toBe(999)
+      })
     })
   })
 
