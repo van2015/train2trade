@@ -1,6 +1,7 @@
 # Plan: FRVP con datos de temporalidad inferior (perfil invariante al cambiar de temporalidad)
 
-> **Estado: borrador — pendiente de implementar.**
+> **Estado: en curso (2026-12-22)** — T1…T4 completados con TDD (ver «Notas de implementación»
+> al final); pendiente T5 (plumbing `MainArea → ChartView → CandleChart`) y T6 (documentación).
 >
 > **Objetivo:** que el Fixed Range Volume Profile se calcule con velas de una **temporalidad de
 > cálculo elegida por el rango dibujado** (como hace TradingView), en vez de con las velas de la
@@ -49,19 +50,19 @@ es el mismo en un gráfico de 5m y en uno de 4h.
 
 ## 2. Decisiones
 
-| #   | Decisión               | Elección                                                                                                                                                                                                                                               | Origen                  |
-| --- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------- |
-| D1  | Fuente de datos        | Velas de una **temporalidad de cálculo** (`calcTf`) descargadas **bajo demanda** al proveedor activo, para el rango dibujado. El binning y el dominio **no cambian**: solo cambia qué serie se les pasa                                                | Plan                    |
-| D2  | Elección de `calcTf`   | `resolveProfileWindow(from, toExclusive)`: primera de `Timeframe.ALL` (`1m, 5m, 15m, 1h, 4h, 1d`) con **≤ 5000 velas** en el rango. **Solo función del rango**: ni el hook ni el dominio reciben el TF visible ⇒ invariante estructural                | TV / usuario (opción 1) |
-| D3  | Tope de velas          | `PROFILE_MAX_BARS = 5000` (el mismo que TV y que `MAX_WINDOW_CANDLES`). Si ni `1d` cabe (rango > ~13,7 años) se **recorta el inicio** conservando el final (regla de `clampRangeWidth`)                                                                | Plan                    |
-| D4  | Almacenamiento         | **Repositorio de velas existente**, claveado por la `calcTf` (`repository.save/find(instrument, calcTf, …)`): reutiliza `fetchMissing` (huecos, paginación ≤ 5000 velas, dedup en vuelo, paralelismo acotado) y persiste entre sesiones                | Usuario                 |
-| D5  | Semántica del rango    | El spec pasa a ser un **periodo** `[from, toExclusive)`; `toExclusive = to + ancla` se guarda al crear y al redimensionar el borde derecho. `from` sigue siendo la apertura de la primera vela (no cambia)                                             | Plan                    |
-| D6  | Anti-futuro (§12B)     | El extremo se recorta a `min(toExclusive, última vela expuesta + 1)`; `fetchMissing` ya recorta además a `Date.now()`. En sesión con cursor el perfil no pide ni pinta más allá del cursor                                                             | Plan                    |
-| D7  | Fallback               | Sin datos de `calcTf` (fetch fallido, proveedor sin ese histórico, rango en el hueco) → **se pinta con las velas expuestas del gráfico** (el comportamiento actual), como TV cuando no hay datos finos. Pintado progresivo: primero grueso, luego fino | Plan                    |
-| D8  | Dónde vive la descarga | Hook `useProfileSeries` llamado en **`ChartView`** (tiene la ventana y `drawings`); prop nueva `source` que le pasa `MainArea` desde `data.source`                                                                                                     | Plan                    |
-| D9  | Sin `reload()`         | La descarga de un perfil **no** recarga la ventana (evita bucles y auto-fetch fantasma): el chart se entera por su propio camino cuando navega al rango                                                                                                | Plan                    |
-| D10 | Status / busy          | **Silencioso**: un fallo de descarga degrada a D7 sin tocar `status` (un status por perfil sería ruido). Documentado como conocido                                                                                                                     | Plan                    |
-| D11 | Caja y tiradores       | La geometría sigue usando `from`/`to` (aperturas ancla, siempre presentes en los datos). `toExclusive` **solo selecciona datos** — `timeToX(toExclusive)` devolvería `null` si esa vela aún no está cargada y tumbaría la caja                         | Plan                    |
+| #   | Decisión               | Elección                                                                                                                                                                                                                                                                                                                             | Origen                  |
+| --- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------- |
+| D1  | Fuente de datos        | Velas de una **temporalidad de cálculo** (`calcTf`) descargadas **bajo demanda** al proveedor activo, para el rango dibujado. El binning y el dominio **no cambian**: solo cambia qué serie se les pasa                                                                                                                              | Plan                    |
+| D2  | Elección de `calcTf`   | `resolveProfileWindow(from, toExclusive)`: primera de `Timeframe.ALL` (`1m, 5m, 15m, 1h, 4h, 1d`) con **≤ 5000 velas** en el rango. **Solo función del rango**: ni el hook ni el dominio reciben el TF visible ⇒ invariante estructural                                                                                              | TV / usuario (opción 1) |
+| D3  | Tope de velas          | `PROFILE_MAX_BARS = 5000` (el mismo que TV y que `MAX_WINDOW_CANDLES`). Si ni `1d` cabe (rango > ~13,7 años) se **recorta el inicio** conservando el final (regla de `clampRangeWidth`)                                                                                                                                              | Plan                    |
+| D4  | Almacenamiento         | **Repositorio de velas existente**, claveado por la `calcTf` (`repository.save/find(instrument, calcTf, …)`): reutiliza `fetchMissing` (huecos, paginación ≤ 5000 velas, dedup en vuelo, paralelismo acotado) y persiste entre sesiones                                                                                              | Usuario                 |
+| D5  | Semántica del rango    | El spec pasa a ser un **periodo** `[from, toExclusive)`; `toExclusive = to + ancla` se guarda al crear y al redimensionar el borde derecho. `from` sigue siendo la apertura de la primera vela (no cambia)                                                                                                                           | Plan                    |
+| D6  | Anti-futuro (§12B)     | El extremo se recorta a `min(toExclusive, fin del periodo de la última vela expuesta)` — **no** a su apertura +1: eso dejaría fuera la cola de la última vela visible y reintroduciría el corte del borde derecho. `fetchMissing` recorta además a `Date.now()`. En sesión con cursor el perfil no pide ni pinta más allá del cursor | T4                      |
+| D7  | Fallback               | Sin datos de `calcTf` (fetch fallido, proveedor sin ese histórico, rango en el hueco) → **se pinta con las velas expuestas del gráfico** (el comportamiento actual), como TV cuando no hay datos finos. Pintado progresivo: primero grueso, luego fino                                                                               | Plan                    |
+| D8  | Dónde vive la descarga | Hook `useProfileSeries` llamado en **`ChartView`** (tiene la ventana y `drawings`); prop nueva `source` que le pasa `MainArea` desde `data.source`                                                                                                                                                                                   | Plan                    |
+| D9  | Sin `reload()`         | La descarga de un perfil **no** recarga la ventana (evita bucles y auto-fetch fantasma): el chart se entera por su propio camino cuando navega al rango                                                                                                                                                                              | Plan                    |
+| D10 | Status / busy          | **Silencioso**: un fallo de descarga degrada a D7 sin tocar `status` (un status por perfil sería ruido). Documentado como conocido                                                                                                                                                                                                   | Plan                    |
+| D11 | Caja y tiradores       | La geometría sigue usando `from`/`to` (aperturas ancla, siempre presentes en los datos). `toExclusive` **solo selecciona datos** — `timeToX(toExclusive)` devolvería `null` si esa vela aún no está cargada y tumbaría la caja                                                                                                       | Plan                    |
 
 ## 3. Diseño
 
@@ -168,8 +169,10 @@ export function useProfileSeries(deps: ProfileSeriesDeps): ReadonlyMap<string, r
 Por cada spec, en un `useEffect` con **clave serializada** (no identidad del array, para que los
 ticks del feed en vivo no re-disparen nada):
 
-1. **Recorte temporal (D6)**: `end = min(spec.toExclusive, exposedEnd + 1)`; si `end ≤ from` o
-   no hay velas expuestas ⇒ sin serie (fallback D7). `fetchMissing` recorta además a `now`.
+1. **Recorte temporal (D6)**: `end = min(spec.toExclusive, exposedEnd + step)`, con `step` = el
+   hueco positivo menor de la serie expuesta (su anchura de vela; tolerante a huecos). Si
+   `end ≤ from` o no hay velas expuestas ⇒ sin serie (fallback D7). `fetchMissing` recorta
+   además a `now`.
 2. **`resolveProfileWindow(spec.from, end)`** → `{ from, toExclusive, timeframe }` (D2/D3).
 3. **`fetchMissing({ instrument, timeframe: calcTf, repository, provider }, { from, to: end − 1 })`**
    — lee el repositorio, planifica solo los huecos y baja las páginas que falten (≤ 5000 velas ⇒
@@ -339,3 +342,31 @@ expuesta, ahora)`.
 - `pnpm format` (Markdown incluido) y los cuatro comandos de AGENTS.md en verde.
 - Mensaje de commit sugerido (AGENTS.md §Git: no se hace commit):
   `feat: calculate fixed range volume profiles with lower-timeframe data`
+
+## 10. Notas de implementación
+
+**T1…T4 completados con TDD (2026-12-22)** — `pnpm test && pnpm typecheck && pnpm format:check &&
+pnpm imports:check` en verde (**1861 tests**, 132 ficheros; **+37** de este plan hasta T4).
+
+- **T1 — Dominio**: `src/domain/volumeProfile/profileTimeframe.ts` (`resolveProfileWindow`,
+  `PROFILE_MAX_BARS`, `ProfileWindow`) + 13 tests.
+- **T2 — Spec y render**: `VolumeProfileSpec.toExclusive`, `buildProfileRender` con
+  `to: toExclusive − 1`, `resizeProfile` con `anchorMs`, `DrawPointerProps.profileAnchorMs`
+  (`timeframe?.ms ?? 1` en `CandleChart`) + tests de cola/corte/re-anclaje.
+- **T3 — Persistencia**: `chartUiStorage` normaliza specs legados con el TF de la sesión (junto
+  con T2: sin esto los perfiles guardados habrían dejado de pintar).
+- **T4 — Hook**: `src/components/hooks/useProfileSeries.ts` + 8 tests; `fakeRepository` extraído a
+  `test/support/repository.ts` (compartido con `fetchMissing`).
+
+Dos deltas respecto al borrador, ambos salidos con TDD:
+
+1. **Recorte anti-futuro (D6)**: era `exposedEnd + 1` y **cortaba la cola de la última vela
+   expuesta** — exactamente el fallo del borde derecho que `toExclusive` viene a arreglar: con un
+   perfil que toca el precio actual, el histograma volvía a depender del TF visible. Ahora el
+   periodo se corta en el **fin del periodo de la última vela expuesta** (su anchura = hueco
+   positivo menor de la serie, tolerante a huecos).
+2. **`fetchMissing`: dedup con alcance por repositorio** (`WeakMap<repo, Map<clave, promesa>>`):
+   la clave era solo `instrumento|tf|from|to`, así que dos fuentes con el mismo rango compartían
+   la página en vuelo y **el segundo repositorio se quedaba sin datos** (lo descubrió el test de
+   granularidad de T4; en producción solo hay un repo, pero un cambio de proveedor en vuelo
+   podía dispararlo). Test de regresión en `fetchMissing.test.ts`.
