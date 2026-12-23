@@ -103,6 +103,7 @@ async function mountApp() {
         binance: fakeProvider({ pageSize: PAGE_SIZE, getCandles }),
         bybit: fakeProvider({ id: 'bybit' }),
         bitget: fakeProvider({ id: 'bitget' }),
+        simplefx: fakeProvider({ id: 'simplefx' }),
       })}
       catalogRepository={new InstrumentCatalogRepository(new IDBFactory())}
       experiments={experiments}

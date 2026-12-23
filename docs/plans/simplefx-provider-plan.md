@@ -1,6 +1,7 @@
 # Plan: proveedor SimpleFX
 
-> **Estado: borrador — pendiente de implementar.**
+> **Estado: implementado (2026-12-23)** — T1…T4 completados con TDD (ver «Notas de
+> implementación» al final).
 >
 > **Objetivo:** añadir **`simplefx`** como cuarto `MarketDataProvider` (velas REST + catálogo de
 > instrumentos), sin API key y **sin feed en vivo**.
@@ -180,3 +181,27 @@ Convención: rojo → verde → `pnpm test && pnpm typecheck && pnpm format:chec
 - `pnpm format` (Markdown incluido) y los cuatro comandos de AGENTS.md en verde; `pnpm docs:check`.
 - Mensaje de commit sugerido (AGENTS.md §Git: no se hace commit):
   `feat: add SimpleFX as market data provider`
+
+## 10. Notas de implementación
+
+**T1…T4 completados con TDD (2026-12-23)** — `pnpm test && pnpm typecheck && pnpm format:check &&
+pnpm imports:check` en verde (**1910 tests**, 134 ficheros; **+18** de este plan).
+
+- **T1 — Proveedor** (`test/api/simplefx/simplefxProvider.test.ts`,17 tests): URL y parámetros,
+  los seis `cPeriod`, rango en segundos (y extremo suelto), `time`→ms/`size`→volume, `data: []` sin
+  lanzar, envoltorio/`code`, filas inválidas, HTTP y red vía `getJson`, catálogo (derivación y
+  descarte) y JSON ilegible.
+- **T2 — Identidad/registro**: `providerId.test` (+`simplefx` en las dos listas) y
+  `providerRegistry.test` (genérico: cubre solo y fallaría si `createProviders` no lo añade).
+- **T3 — UI**: selector con `['Binance','Bybit','Bitget','SimpleFX']` y **E2E** en `App.test`:
+  elegir SimpleFX → catálogo derivado de `instruments.json` (`BTCUSD` + `USD` → `BTC/USD`) y
+  descarga contra `https://candles-core.simplefx.com/api/v3/candles`, con estado «descargadas».
+- **T4 — Documentación**: `proyectstate.md` y este plan.
+
+Dos deltas respecto al borrador:
+
+1. **No se envía `limit`**: el borrador (T1) preveía `candleLimitForRange(...)`, pero la API solo
+   admite `symbol`, `cPeriod`, `timeFrom` y `timeTo` ⇒ el tope lo impone ella (`countLimit` = 10000) y el troceado sigue siendo de `windowFetch` con `pageSize`. Comentario en el código.
+2. **Churn de `createProviders` mayor del previsto**: los dobles de test tipados como
+   `Record<ProviderId, MarketDataProvider>` exigían el cuarto id en **cuatro** sitios
+   (`App.test.tsx` ×3 y `providerCalls.test.tsx`), no solo en los que preveía §3.4.

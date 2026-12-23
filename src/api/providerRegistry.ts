@@ -1,6 +1,7 @@
 import type { MarketDataProvider } from '@/api/marketDataProvider'
 import { BinanceProvider } from '@/api/binance/binanceProvider'
 import { BitgetProvider } from '@/api/bitget/bitgetProvider'
+import { SimpleFXProvider } from '@/api/simplefx/simplefxProvider'
 import { BybitProvider } from '@/api/bybit/bybitProvider'
 import type { ProviderId, ProviderKeys } from '@/domain/providers/providerId'
 
@@ -41,6 +42,13 @@ export const PROVIDER_REGISTRY: Record<ProviderId, ProviderEntry> = {
     requiresApiKey: false,
     create: (options = {}) => new BitgetProvider({ apiKey: options.apiKey }),
   },
+  simplefx: {
+    label: 'SimpleFX',
+    // Datos públicos (`security: []` en la spec, verificado en vivo): la key
+    // se acepta y no se usa (plan `simplefx-provider-plan.md`, D2).
+    requiresApiKey: false,
+    create: (options = {}) => new SimpleFXProvider({ apiKey: options.apiKey }),
+  },
 }
 
 /**
@@ -53,5 +61,6 @@ export function createProviders(keys: ProviderKeys): Record<ProviderId, MarketDa
     binance: PROVIDER_REGISTRY.binance.create({ apiKey: keys.binance }),
     bybit: PROVIDER_REGISTRY.bybit.create({ apiKey: keys.bybit }),
     bitget: PROVIDER_REGISTRY.bitget.create({ apiKey: keys.bitget }),
+    simplefx: PROVIDER_REGISTRY.simplefx.create({ apiKey: keys.simplefx }),
   }
 }

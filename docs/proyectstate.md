@@ -1018,6 +1018,32 @@ explícito; sin cambios en `src/domain/**`, `src/api/**` ni `src/storage/**` ⇒
 **Residuo documentado (§8):** alertas, log de sesión y el readout de test-forward no tienen el
 timeframe a mano y quedan en el navegador.
 
+## Plan: proveedor SimpleFX (completa, 2026-12-23)
+
+Plan detallado: [`plans/simplefx-provider-plan.md`](./plans/simplefx-provider-plan.md) — T1…T4
+con TDD. Cuarto `MarketDataProvider` (**forex/CFD/crypto**) contra la API pública v3, con tres
+particularidades verificadas en vivo (2026-12-23): **sin API key** para datos (`security: []` en
+la spec), **hosts partidos** —velas en `candles-core.simplefx.com` porque la spec cita
+`rest.simplefx.com`, que da 404; catálogo en `simplefx.com/utils/instruments.json`— y **sin feed
+en vivo** (el único WS público emite quotes bid/ask, no velas).
+
+| Módulo                                                                                                                                                                     | Archivos                                                            | Tests |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ----- |
+| `SimpleFXProvider` — velas (`symbol`, `cPeriod` en segundos, `timeFrom/timeTo` en segundos, `time`→ms, `size`→volume) y catálogo (`symbol`+`priceCurrency` → `Instrument`) | `src/api/simplefx/simplefxProvider.ts`                              | +17   |
+| Identidad y registro: `ProviderId`/`PROVIDER_IDS`, entrada `requiresApiKey: false`, `createProviders`                                                                      | `src/domain/providers/providerId.ts`, `src/api/providerRegistry.ts` | —     |
+| UI: selector con «SimpleFX» y E2E (catálogo derivado + descarga contra `candles-core`)                                                                                     | `DataControls.test.tsx`, `App.test.tsx`                             | +1    |
+| Dobles de `createProviders` ampliados al4º id                                                                                                                              | `App.test.tsx`, `providerCalls.test.tsx`                            | —     |
+
+**Invariantes:** el contrato `MarketDataProvider` no cambió (`streamCandles` sigue opcional ⇒
+proveedor sin feed en vivo, comportamiento ya soportado); los límites los impone la API
+(`countLimit` = 10000 ⇒ `pageSize`) y el troceado lo decide `windowFetch`; las filas pasan por
+`normalizeCandles` (mismo descarte y orden que el resto); **sin cambios en `storage/`** y solo se
+ampliaron valores en `domain/providers/providerId.ts` ⇒ `domain-diagram.md` sin cambios.
+
+**Aviso:** `size` es **volumen de broker CFD** (unidades/contratos), no volumen spot del exchange:
+coherente en sí, no comparable entre proveedores. Solo 113 de 1042 instrumentos son representables
+como `BASE/QUOTE` (los stocks/CFDs con punto se descartan).
+
 ## Pendiente
 
 ### Inmediato (siguiente paso natural)

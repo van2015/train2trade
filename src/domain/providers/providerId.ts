@@ -3,10 +3,10 @@
  * `Exchange` de §2 (sin clase `Exchange` todavía). La consumen `src/api` (ids
  * de `MarketDataProvider`) y `src/storage` (claves de velas y catálogo).
  */
-export type ProviderId = 'binance' | 'bybit' | 'bitget'
+export type ProviderId = 'binance' | 'bybit' | 'bitget' | 'simplefx'
 
 /** Proveedores disponibles, en el orden en que los ofrece la UI. */
-export const PROVIDER_IDS: readonly ProviderId[] = ['binance', 'bybit', 'bitget']
+export const PROVIDER_IDS: readonly ProviderId[] = ['binance', 'bybit', 'bitget', 'simplefx']
 
 /** Proveedor por defecto: arranque y cualquier valor persistido desconocido. */
 export const DEFAULT_PROVIDER: ProviderId = 'binance'

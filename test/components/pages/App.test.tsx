@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { App } from '@/components/pages/App'
 import { BinanceProvider } from '@/api/binance/binanceProvider'
 import { BybitProvider } from '@/api/bybit/bybitProvider'
+import { SimpleFXProvider } from '@/api/simplefx/simplefxProvider'
 import type { FetchLike } from '@/api/http'
 import type { MarketDataProvider } from '@/api/marketDataProvider'
 import { Candle } from '@/domain/candles/candle'
@@ -96,6 +97,7 @@ function renderApp(
         binance: marketProvider,
         bybit: fakeProvider({ id: 'bybit' }),
         bitget: fakeProvider({ id: 'bitget' }),
+        simplefx: fakeProvider({ id: 'simplefx' }),
       })}
       repositories={{
         storage: repository,
@@ -1345,12 +1347,20 @@ describe('App', () => {
     /** Registra App con un catálogo compartido entre montajes (misma fábrica). */
     function renderWithCatalog(
       catalogRepository: InstrumentCatalogRepository,
-      providers: { binance: MarketDataProvider; bybit: MarketDataProvider },
+      providers: {
+        binance: MarketDataProvider
+        bybit: MarketDataProvider
+        simplefx?: MarketDataProvider
+      },
       storage: MemoryStorage,
     ) {
       return render(
         <App
-          createProviders={() => ({ ...providers, bitget: fakeProvider({ id: 'bitget' }) })}
+          createProviders={() => ({
+            ...providers,
+            bitget: fakeProvider({ id: 'bitget' }),
+            simplefx: providers.simplefx ?? fakeProvider({ id: 'simplefx' }),
+          })}
           repositories={{
             storage: new StorageCandleRepository(storage),
             indexeddb: new IndexedDbCandleRepository(new IDBFactory()),
@@ -1400,6 +1410,47 @@ describe('App', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Descargar velas' }))
 
       await waitFor(() => expect(bybitCandles).toHaveBeenCalledTimes(1))
+    })
+
+    it('elegir SimpleFX descarga contra candles-core (datos sin API key)', async () => {
+      const sfxFetch = vi.fn(async (url: string) =>
+        String(url).includes('instruments.json')
+          ? jsonResponse({ '1': { symbol: 'BTCUSD', priceCurrency: 'USD' } })
+          : jsonResponse({
+              data: [{ time: 1_700_000_000, open: 100, high: 110, low: 90, close: 105, size: 42 }],
+              code: 200,
+              message: 'OK',
+            }),
+      )
+      const catalogRepository = new InstrumentCatalogRepository(new IDBFactory())
+      const storage = new MemoryStorage()
+      storage.setItem('ui:candle-store', 'storage')
+      renderWithCatalog(
+        catalogRepository,
+        {
+          binance: fakeProvider({ listInstruments: async () => [] }),
+          bybit: fakeProvider({ id: 'bybit', listInstruments: async () => [] }),
+          simplefx: new SimpleFXProvider({ fetch: sfxFetch }),
+        },
+        storage,
+      )
+
+      fireEvent.change(screen.getByLabelText('Proveedor'), { target: { value: 'simplefx' } })
+
+      // Catálogo derivado de `instruments.json` (BTCUSD + USD → BTC/USD), sin clave.
+      await waitFor(() => expect(suggestions()).toContain('BTC/USD'))
+
+      fireEvent.change(screen.getByLabelText('Instrumento'), { target: { value: 'BTC/USD' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Descargar velas' }))
+
+      await waitFor(() =>
+        expect(
+          sfxFetch.mock.calls.some(([url]) =>
+            String(url).startsWith('https://candles-core.simplefx.com/api/v3/candles'),
+          ),
+        ).toBe(true),
+      )
+      await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('descargadas'))
     })
 
     it('las velas de Binance no se ven desde Bybit (serie por proveedor)', async () => {
@@ -1515,6 +1566,7 @@ describe('App', () => {
         binance: provider,
         bybit: fakeProvider({ id: 'bybit' }),
         bitget: fakeProvider({ id: 'bitget' }),
+        simplefx: fakeProvider({ id: 'simplefx' }),
       }))
       render(
         <App

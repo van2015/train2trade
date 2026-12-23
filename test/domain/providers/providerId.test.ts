@@ -22,12 +22,12 @@ describe('providerId', () => {
   })
 
   it('PROVIDER_IDS lista exactamente los ids del tipo y contiene el default', () => {
-    expect([...PROVIDER_IDS].sort()).toEqual(['binance', 'bitget', 'bybit'])
+    expect([...PROVIDER_IDS].sort()).toEqual(['binance', 'bitget', 'bybit', 'simplefx'])
     expect(isProviderId(DEFAULT_PROVIDER)).toBe(true)
   })
 
   it('el default es un ProviderId válido', () => {
-    const all: ProviderId[] = ['binance', 'bitget', 'bybit']
+    const all: ProviderId[] = ['binance', 'bitget', 'bybit', 'simplefx']
     expect(all).toContain(DEFAULT_PROVIDER)
   })
 })
