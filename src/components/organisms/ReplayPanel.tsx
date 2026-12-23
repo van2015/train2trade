@@ -201,7 +201,7 @@ export function ReplayPanel({ candles, timeframe, strategy, onProgress }: Replay
 
           <p className="replay-progress" data-testid="replay-progress">
             {cursor} / {candles.length} velas
-            {cursor > 0 ? <> · {formatChartTime(lastCandle.time)}</> : null}
+            {cursor > 0 ? <> · {formatChartTime(lastCandle.time, timeframe)}</> : null}
           </p>
 
           <SessionReadout

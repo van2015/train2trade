@@ -111,6 +111,7 @@ function DataSection({
 
       <IndicatorPanel
         settings={data.settings}
+        timeframe={data.timeframe}
         onChange={data.onSettingsChange}
         profiles={data.drawings.profiles}
         profileSettings={data.drawings.profileSettings}

@@ -1,6 +1,7 @@
 # Plan: horas del chart en el huso del navegador
 
-> **Estado: borrador — pendiente de implementar.**
+> **Estado: implementado (2026-12-23)** — T1…T4 completados con TDD (ver «Notas de
+> implementación» al final).
 >
 > **Objetivo:** mostrar las horas en el **huso del navegador** en toda la UI de presentación
 > (eje del chart, etiqueta del crosshair, leyenda y listas/tablas), **sin tocar la capa de
@@ -159,3 +160,33 @@ Convención: rojo → verde → `pnpm test && pnpm typecheck && pnpm format:chec
 - `pnpm format` (Markdown incluido) y los cuatro comandos de AGENTS.md en verde; `pnpm docs:check`.
 - Mensaje de commit sugerido (AGENTS.md §Git: no se hace commit):
   `feat: display chart times in the browser timezone`
+
+## 10. Notas de implementación
+
+**T1…T4 completados con TDD (2026-12-23)** — `pnpm test && pnpm typecheck && pnpm format:check &&
+pnpm imports:check` en verde (**1892 tests**, 133 ficheros; **+12** de este plan).
+
+- **T1 — Formato**: `formatChartTime(ms, timeframe?)`, `formatCrosshairTime` y `formatAxisTick`
+  en `chartFormat.ts` (+8 tests, con `withTz` flippeando `Asia/Tokyo` y `America/New_York`) y
+  `TZ=UTC` en `vitest.config.ts` (`test.env`) para que las aserciones existentes no cambien.
+- **T2 — Chart**: `tickMarkFormatter` + `localization.timeFormatter` en `createCandleChart`, con
+  `crosshairTimeFormatter(timeframe)` re-aplicado por `applyOptions` en un effect con
+  `[timeframe]`; la leyenda pasa el `timeframe` (+2 tests).
+- **T3 — Call sites**: prop `timeframe` hasta `ProfileSettingsPanel` (desde `data.timeframe`),
+  y `ReplayPanel`/`BacktestResults`/`ExperimentHistoryPanel` pasan el suyo (+2 tests con el huso
+  flippeado, que prueban la regla de verdad).
+- **T4 — Documentación**: `proyectstate.md` y este plan.
+
+Tres detalles que resuelven dudas del borrador:
+
+1. **Etiqueta del crosshair**: en intradía muestra **solo la hora local** (`HH:mm`) y en `1d` la
+   fecha UTC (`YYYY-MM-DD`) — misma división de trabajo que la leyenda (que sí lleva fecha y
+   hora completa) y sin ensuciar el eje.
+2. **`TickMarkType` en el mock**: el formatter del eje importa el enum en runtime, así que
+   `test/support/lightweightChartsMock.ts` exporta la réplica con los mismos valores `0…4` (patrón
+   ya usado con `ColorType`/`CrosshairMode`).
+3. **`test/support/timezone.ts`** centraliza el flip de `process.env.TZ` (`withTz` + `restoreTz`)
+   para que ningún test lo deje puesto; lo comparten `chartFormat.test` e `IndicatorPanel.test`.
+
+Residuo (§8, confirmado al implementar): `TestForwardSessionView`, `SessionLog` y la lista de
+alertas no tienen el timeframe a mano y quedan en el navegador.

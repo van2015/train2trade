@@ -18,6 +18,7 @@ import {
   bindChartViewport,
   createCandleChart,
   createChartScale,
+  crosshairTimeFormatter,
 } from '@/components/utils/chartSetup'
 import { createDrawPointerHandlers } from '@/components/utils/drawPointer'
 import { type DrawingsState, type DrawPointerProps } from '@/components/utils/drawings'
@@ -371,6 +372,17 @@ export function CandleChart({
     }
   }, [])
 
+  /**
+   * Etiqueta de hora del crosshair (plan `local-timezone-plan.md`, D4): la
+   * regla depende del timeframe (UTC en `1d`), así que se re-aplica al
+   * cambiarlo — la creación del chart solo conoce el TF del montaje.
+   */
+  useEffect(() => {
+    chartRef.current?.applyOptions({
+      localization: { timeFormatter: crosshairTimeFormatter(timeframe) },
+    })
+  }, [timeframe])
+
   useEffect(() => {
     candlesBySecondRef.current = new Map(
       candles.map((candle) => [toChartTime(candle.time), candle]),
@@ -468,7 +480,9 @@ export function CandleChart({
       <DrawingToolbar tool={tool} onToolChange={onToolChange} />
       {legend !== null && (
         <div className="candle-chart__legend" data-testid="chart-legend">
-          <span className="candle-chart__legend-time">{formatChartTime(legend.time)}</span>
+          <span className="candle-chart__legend-time">
+            {formatChartTime(legend.time, timeframe)}
+          </span>
           <span>
             Apertura <b>{formatChartPrice(legend.open)}</b>
           </span>

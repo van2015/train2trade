@@ -137,3 +137,5 @@ export const ColorType = { Solid: 'solid', VerticalGradient: 'gradient' }
 export const CrosshairMode = { Normal: 0, Magnet: 1 }
 export const LineStyle = { Solid: 0, Dotted: 1, Dashed: 2 }
 export const PriceLineSource = { LastBar: 0, LastValue: 1 }
+// Mismos valores que el enum real (`typings.d.ts`): el formatter del eje compara con él.
+export const TickMarkType = { Year: 0, Month: 1, DayOfMonth: 2, Time: 3, TimeWithSeconds: 4 }

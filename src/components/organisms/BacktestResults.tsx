@@ -32,13 +32,14 @@ export function BacktestResults({ experiment }: BacktestResultsProps) {
   }
 
   const result = experiment.result
+  const timeframe = experiment.timeframe
 
   return (
     <section className="backtest-results" aria-label="Resultados del backtest">
       <p className="backtest-summary" data-testid="backtest-summary">
-        {experiment.strategyId} · {formatChartTime(experiment.period.from)} →{' '}
-        {formatChartTime(experiment.period.to)} · {tradesSummary(result.trades)} · equity final{' '}
-        {formatChartPrice(result.finalEquity)}
+        {experiment.strategyId} · {formatChartTime(experiment.period.from, timeframe)} →{' '}
+        {formatChartTime(experiment.period.to, timeframe)} · {tradesSummary(result.trades)} · equity
+        final {formatChartPrice(result.finalEquity)}
       </p>
 
       <div className="backtest-results__grid">
@@ -72,8 +73,8 @@ export function BacktestResults({ experiment }: BacktestResultsProps) {
             <tbody>
               {result.trades.map((trade, index) => (
                 <tr key={`${trade.entryTime}-${index}`}>
-                  <td>{formatChartTime(trade.entryTime)}</td>
-                  <td>{formatChartTime(trade.exitTime)}</td>
+                  <td>{formatChartTime(trade.entryTime, timeframe)}</td>
+                  <td>{formatChartTime(trade.exitTime, timeframe)}</td>
                   <td>{formatChartPrice(trade.pnl)}</td>
                   <td className={trade.win ? 'is-up' : 'is-down'}>
                     {trade.win ? 'Ganancia' : 'Pérdida'}

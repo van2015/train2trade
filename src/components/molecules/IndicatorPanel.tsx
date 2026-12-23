@@ -6,6 +6,7 @@ import {
 import { DEFAULT_BOX_STYLE, type BoxStyle, type ChartBox } from '@/components/utils/boxDrawing'
 import { type IndicatorSettings, type IndicatorToggle } from '@/components/utils/indicatorLines'
 import { clampInt } from '@/components/utils/numberInput'
+import type { Timeframe } from '@/domain/candles/timeframe'
 import { BoxPanel } from '@/components/molecules/BoxPanel'
 import { ProfileSettingsPanel } from '@/components/molecules/ProfileSettingsPanel'
 
@@ -25,6 +26,8 @@ export interface IndicatorPanelProps {
   selectedBoxId?: string | null
   /** Perfil seleccionado en el gráfico (se resalta en la lista). */
   selectedProfileId?: string | null
+  /** Timeframe del par (para formatear las horas de los rangos, D5). */
+  timeframe?: Timeframe
   onBoxesChange?: (boxes: ChartBox[]) => void
   onBoxStyleChange?: (style: BoxStyle) => void
   onSelectedBoxChange?: (id: string | null) => void
@@ -62,6 +65,7 @@ export function IndicatorPanel({
   boxStyle = DEFAULT_BOX_STYLE,
   selectedBoxId = null,
   selectedProfileId = null,
+  timeframe,
   onProfilesChange,
   onProfileSettingsChange,
   onBoxesChange,
@@ -110,6 +114,7 @@ export function IndicatorPanel({
         profiles={profiles}
         selectedProfileId={selectedProfileId}
         settings={profileSettings}
+        timeframe={timeframe}
         onProfilesChange={onProfilesChange}
         onSettingsChange={onProfileSettingsChange}
       />

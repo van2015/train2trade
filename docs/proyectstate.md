@@ -991,6 +991,33 @@ repositorio; el botón actual y el auto-fetch **siguen siendo por huecos** (solo
 opción `force`); sin cambios en `src/domain/**` ni `src/storage/**` ⇒
 [`domain-diagram.md`](./domain-diagram.md) intacto.
 
+## Plan: horas del chart en el huso del navegador (completa, 2026-12-23)
+
+Plan detallado: [`plans/local-timezone-plan.md`](./plans/local-timezone-plan.md) — T1…T4 con TDD.
+Toda la UI de presentación pasa a leer las horas en el **huso del navegador**, con una sola
+regla en `chartFormat.ts`: **sin timeframe ⇒ navegador; con timeframe ⇒ UTC solo en `1d`** (las
+velas diarias abren a 00:00 UTC y en local se leerían un día antes). El eje va más allá y decide
+**por tipo de tick**: fechas en UTC (el día del exchange, sin días fantasma) y horas en el
+navegador. **La capa de datos no se toca**: epoch ms en UTC, `buildRange` (fechas del panel) y
+las peticiones intactas.
+
+| Módulo                                                                                             | Archivos                                                                                                           | Tests |
+| -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ----- |
+| `formatChartTime(ms, timeframe?)`, `formatCrosshairTime`, `formatAxisTick` (regla D2/D3)           | `src/components/utils/chartFormat.ts`                                                                              | +8    |
+| Eje (`tickMarkFormatter`) y crosshair (`localization.timeFormatter`, re-aplicado al cambiar de TF) | `chartSetup.ts`, `CandleChart.tsx`                                                                                 | +2    |
+| Call sites con su TF: leyenda, lista de perfiles (prop nueva), replay, backtest, historial         | `IndicatorPanel`, `ProfileSettingsPanel`, `AppSidebar`, `ReplayPanel`, `BacktestResults`, `ExperimentHistoryPanel` | +2    |
+| Tests deterministas: `TZ=UTC` en Vitest + helper `withTz`                                          | `vitest.config.ts`, `test/support/timezone.ts`                                                                     | —     |
+| Mock: `TickMarkType` (el formatter del eje importa el enum en runtime)                             | `test/support/lightweightChartsMock.ts`                                                                            | —     |
+
+**Invariantes:** datos intactos (epoch ms UTC en dominio/API/storage y `buildRange` en UTC);
+forma del string idéntica (`YYYY-MM-DD HH:mm`, solo cambia el desfase); la regla vive en un solo
+sitio (`chartFormat.ts`); tests deterministas con `TZ=UTC` y desfase probado con un huso
+explícito; sin cambios en `src/domain/**`, `src/api/**` ni `src/storage/**` ⇒
+[`domain-diagram.md`](./domain-diagram.md) intacto.
+
+**Residuo documentado (§8):** alertas, log de sesión y el readout de test-forward no tienen el
+timeframe a mano y quedan en el navegador.
+
 ## Pendiente
 
 ### Inmediato (siguiente paso natural)

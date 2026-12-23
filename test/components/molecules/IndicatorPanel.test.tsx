@@ -11,6 +11,8 @@ import {
   type VolumeProfileSpec,
 } from '@/components/utils/volumeProfileData'
 import { DEFAULT_BOX_STYLE, createPositionBox, type ChartBox } from '@/components/utils/boxDrawing'
+import { Timeframe } from '@/domain/candles/timeframe'
+import { withTz } from '../../support/timezone'
 
 function renderPanel(settings: IndicatorSettings = DEFAULT_INDICATOR_SETTINGS) {
   const onChange = vi.fn()
@@ -176,6 +178,26 @@ describe('IndicatorPanel · Fixed Range Volume Profile', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Borrar rango' }))
     expect(onProfilesChange).toHaveBeenCalledWith([])
+  })
+
+  it('con timeframe 1d los rangos se muestran en UTC aunque el navegador esté en otro huso (D5)', () => {
+    withTz('Asia/Tokyo', () => {
+      renderProfilePanel({ timeframe: Timeframe.DAY })
+
+      expect(screen.getByTestId('profile-list')).toHaveTextContent(
+        '2023-11-14 22:13 → 2023-11-14 23:13',
+      )
+    })
+  })
+
+  it('con timeframe intradía los rangos se muestran en el huso del navegador (D5)', () => {
+    withTz('Asia/Tokyo', () => {
+      renderProfilePanel({ timeframe: Timeframe.HOUR })
+
+      expect(screen.getByTestId('profile-list')).toHaveTextContent(
+        '2023-11-15 07:13 → 2023-11-15 08:13',
+      )
+    })
   })
 
   it('sin rangos muestra el estado vacío', () => {

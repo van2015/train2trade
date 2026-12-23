@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { compareExperiments, ComparisonField, rankBy } from '@/domain/backtest/compare'
 import { ExperimentSnapshot } from '@/domain/backtest/experiment'
 import { Metrics } from '@/domain/backtest/metrics'
+import { Timeframe } from '@/domain/candles/timeframe'
 import { formatMetric, METRIC_ROWS } from '@/components/utils/backtestForm'
 import { formatChartTime } from '@/components/utils/chartFormat'
 import { Field } from '@/components/atoms/Field'
@@ -26,8 +27,13 @@ const FIELD_LABELS: Record<ComparisonField, string> = {
   risk: 'Riesgo',
 }
 
-function periodText(period: { from: number; to: number }): string {
-  return `${formatChartTime(period.from)} → ${formatChartTime(period.to)}`
+function periodText(period: { from: number; to: number }, timeframe?: Timeframe): string {
+  return `${formatChartTime(period.from, timeframe)} → ${formatChartTime(period.to, timeframe)}`
+}
+
+/** Código de TF del snapshot → `Timeframe`; desconocido ⇒ huso del navegador (D5). */
+function timeframeOf(code: string): Timeframe | undefined {
+  return Timeframe.isCode(code) ? Timeframe.from(code) : undefined
 }
 
 /**
@@ -95,7 +101,7 @@ export function ExperimentHistoryPanel({
                   <td>{snapshot.strategyId}</td>
                   <td>{snapshot.instrument ?? '—'}</td>
                   <td>{snapshot.timeframe}</td>
-                  <td>{periodText(snapshot.period)}</td>
+                  <td>{periodText(snapshot.period, timeframeOf(snapshot.timeframe))}</td>
                   <td>{formatMetric(snapshot.metrics.roi, 'percent')}</td>
                 </tr>
               ))}

@@ -12,6 +12,9 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'jsdom',
+    // Huso fijo para que las pruebas de formato de hora no dependan de la
+    // máquina (plan local-timezone-plan.md, D6): local = UTC en los tests.
+    env: { TZ: 'UTC' },
     setupFiles: ['./test/setup.ts'],
     include: ['test/**/*.test.{ts,tsx}', 'src/**/*.test.{ts,tsx}'],
   },

@@ -75,6 +75,41 @@ describe('CandleChart', () => {
     expect(chartMock.addSeries.mock.calls[1]?.[1]).toMatchObject({ priceScaleId: '' })
   })
 
+  describe('huso de las horas (plan local-timezone)', () => {
+    /** Opciones con las que se creó el chart (`DeepPartial` de LWC aplana las funciones). */
+    function chartTimeOptions(): {
+      timeScale?: { tickMarkFormatter?: (time: number, type: number, locale: string) => string }
+      localization?: { timeFormatter?: (time: number) => string }
+    } {
+      const options = vi.mocked(createChart).mock.calls[0]?.[1]
+      return (options ?? {}) as never
+    }
+
+    it('formatea el eje por tipo de tick: fecha en UTC y hora en el navegador', () => {
+      render(<CandleChart window={chartWindowStub()} />)
+
+      const tick = chartTimeOptions().timeScale?.tickMarkFormatter
+      // Con TZ=UTC en los tests (vitest.config) aquí se prueba el cableado
+      // (D3); el desfase real lo cubre chartFormat.test con un TZ explícito.
+      expect(tick?.(1_700_000_000, 3, 'en')).toBe('22:13') // Time
+      expect(tick?.(1_700_000_000, 2, 'en')).toBe('14') // DayOfMonth (UTC)
+      expect(tick?.(1_700_000_000, 0, 'en')).toBe('2023') // Year (UTC)
+    })
+
+    it('la etiqueta del crosshair cambia con el timeframe (UTC en 1d)', () => {
+      const { rerender } = render(<CandleChart window={chartWindowStub()} />)
+
+      expect(chartTimeOptions().localization?.timeFormatter?.(1_700_000_000)).toBe('22:13')
+
+      rerender(<CandleChart window={chartWindowStub()} timeframe={Timeframe.DAY} />)
+
+      const applied = vi.mocked(chartMock.applyOptions).mock.calls.at(-1)?.[0] as {
+        localization?: { timeFormatter?: (time: number) => string }
+      }
+      expect(applied.localization?.timeFormatter?.(1_700_000_000)).toBe('2023-11-14')
+    })
+  })
+
   it('pasa los datos de velas y volumen a sus series y hace fitContent', () => {
     const candles = [candle(1_000), candle(2_000, 120)]
     render(<CandleChart window={chartWindowStub({ candles })} />)

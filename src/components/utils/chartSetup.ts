@@ -6,10 +6,15 @@ import {
   createChart,
   type IChartApi,
   type ISeriesApi,
+  type Time,
+  type TickMarkType,
+  type TimeFormatterFn,
 } from 'lightweight-charts'
 import type { TimeRange } from '@/api/marketDataProvider'
 import type { Candle } from '@/domain/candles/candle'
+import type { Timeframe } from '@/domain/candles/timeframe'
 import { CHART_COLORS } from '@/components/utils/chartColors'
+import { formatAxisTick, formatCrosshairTime } from '@/components/utils/chartFormat'
 import { toChartTime } from '@/components/utils/chartData'
 import { bindViewportGate } from '@/components/utils/viewportGate'
 import { createGapScale, type GapScale } from '@/components/utils/chartTimeScale'
@@ -34,6 +39,16 @@ export interface ChartSeed {
 }
 
 /**
+ * Etiqueta de hora del crosshair según el timeframe (plan
+ * `local-timezone-plan.md`, D4): la hora **local** en intradía y la fecha
+ * **UTC** en `1d`. El chart se crea sin TF, así que `CandleChart` la vuelve a
+ * aplicar con `applyOptions` cuando cambia.
+ */
+export function crosshairTimeFormatter(timeframe?: Timeframe): TimeFormatterFn<Time> {
+  return (time) => (typeof time === 'number' ? formatCrosshairTime(time * 1000, timeframe) : '')
+}
+
+/**
  * Crea el chart con sus series (velas + volumen) y adjunta los primitivos de
  * perfiles y cajas; el montaje del componente los guarda en sus refs.
  */
@@ -50,7 +65,18 @@ export function createCandleChart(container: HTMLElement, seed: ChartSeed): Cand
       horzLines: { color: CHART_COLORS.grid },
     },
     rightPriceScale: { borderColor: CHART_COLORS.border },
-    timeScale: { borderColor: CHART_COLORS.border, timeVisible: true, secondsVisible: false },
+    timeScale: {
+      borderColor: CHART_COLORS.border,
+      timeVisible: true,
+      secondsVisible: false,
+      // D3 (plan local-timezone): fecha en UTC —el día del exchange— y hora
+      // en el huso del navegador.
+      tickMarkFormatter: (time: Time, tickMarkType: TickMarkType, locale: string) =>
+        typeof time === 'number' ? formatAxisTick(time * 1000, tickMarkType, locale) : null,
+    },
+    // D4: la etiqueta del crosshair depende del timeframe; `CandleChart` la
+    // re-aplica al cambiarlo (`crosshairTimeFormatter`).
+    localization: { timeFormatter: crosshairTimeFormatter() },
     crosshair: { mode: CrosshairMode.Normal },
     handleScale: true,
     handleScroll: true,

@@ -3,6 +3,7 @@ import { Field } from '@/components/atoms/Field'
 import { Hint } from '@/components/atoms/Hint'
 import { formatChartTime } from '@/components/utils/chartFormat'
 import { clampInt } from '@/components/utils/numberInput'
+import type { Timeframe } from '@/domain/candles/timeframe'
 import {
   type VolumeProfileMode,
   type VolumeProfilePlacement,
@@ -15,6 +16,8 @@ export interface ProfileSettingsPanelProps {
   /** Perfil seleccionado en el gráfico (se resalta en la lista). */
   selectedProfileId?: string | null
   settings: VolumeProfileSettings
+  /** Timeframe del par: los rangos son aperturas de vela (UTC en `1d`, D5). */
+  timeframe?: Timeframe
   onProfilesChange?: (profiles: VolumeProfileSpec[]) => void
   onSettingsChange?: (settings: VolumeProfileSettings) => void
 }
@@ -24,6 +27,7 @@ export function ProfileSettingsPanel({
   profiles,
   selectedProfileId = null,
   settings,
+  timeframe,
   onProfilesChange,
   onSettingsChange,
 }: ProfileSettingsPanelProps) {
@@ -51,7 +55,8 @@ export function ProfileSettingsPanel({
               }
             >
               <span>
-                {formatChartTime(profile.from)} → {formatChartTime(profile.to)}
+                {formatChartTime(profile.from, timeframe)} →{' '}
+                {formatChartTime(profile.to, timeframe)}
               </span>
               <Button
                 variant="ghost"
