@@ -46,7 +46,7 @@ describe('SimpleFXProvider', () => {
 
   describe('getCandles', () => {
     it('pide velas con symbol y cPeriod en segundos, sin rango', async () => {
-      const fetchImpl = vi.fn(async () => ok([]))
+      const fetchImpl = vi.fn(async () => ok([row(1_700_000_000)]))
 
       await providerWith(fetchImpl).getCandles(BTC_USD, Timeframe.HOUR)
 
@@ -71,7 +71,7 @@ describe('SimpleFXProvider', () => {
       }
 
       for (const timeframe of Timeframe.ALL) {
-        const fetchImpl = vi.fn(async () => ok([]))
+        const fetchImpl = vi.fn(async () => ok([row(1_700_000_000)]))
         await providerWith(fetchImpl).getCandles(BTC_USD, timeframe)
 
         expect(new URL(urlOf(fetchImpl)).searchParams.get('cPeriod')).toBe(
@@ -81,7 +81,7 @@ describe('SimpleFXProvider', () => {
     })
 
     it('pasa el rango en epoch seconds (la API no trabaja en ms)', async () => {
-      const fetchImpl = vi.fn(async () => ok([]))
+      const fetchImpl = vi.fn(async () => ok([row(1_700_000_000)]))
 
       await providerWith(fetchImpl).getCandles(BTC_USD, Timeframe.HOUR, {
         from: 1_700_000_000_000,
@@ -94,7 +94,7 @@ describe('SimpleFXProvider', () => {
     })
 
     it('con un solo extremo del rango manda solo ese parámetro', async () => {
-      const fetchImpl = vi.fn(async () => ok([]))
+      const fetchImpl = vi.fn(async () => ok([row(1_700_000_000)]))
 
       await providerWith(fetchImpl).getCandles(BTC_USD, Timeframe.HOUR, {
         from: 1_700_000_000_000,
@@ -185,18 +185,18 @@ describe('SimpleFXProvider', () => {
       expect(new URL(urlOf(fetchImpl)).origin).toBe('https://catalog.test')
     })
 
-    it('descarta los símbolos que no terminan en su monizada (stocks con punto)', async () => {
+    it('descarta los symbols sin priceCurrency o con la quote vacía (no derivables)', async () => {
       const fetchImpl = vi.fn(async () =>
         jsonResponse({
-          '1': { symbol: 'BAC.US', priceCurrency: 'USD' },
-          '2': { symbol: 'BTCUSD', priceCurrency: 'USD' },
-          '3': { symbol: 'BTCUSD' }, // sin priceCurrency: no se puede derivar
+          '1': { symbol: 'BTCUSD' }, // sin priceCurrency
+          '2': { symbol: 'XAUUSD', priceCurrency: '' }, // quote vacía
+          '3': { symbol: 'EURUSD', priceCurrency: 'USD' },
         }),
       )
 
       const instruments = await providerWith(fetchImpl).listInstruments()
 
-      expect(instruments.map(String)).toEqual(['BTC/USD'])
+      expect(instruments.map(String)).toEqual(['EUR/USD'])
     })
 
     it('una respuesta que no es un objeto → MarketDataError', async () => {
@@ -216,6 +216,140 @@ describe('SimpleFXProvider', () => {
 
       await expect(providerWith(fetchImpl).listInstruments()).rejects.toThrow(
         'La respuesta del exchange no es JSON válido',
+      )
+    })
+  })
+
+  describe('catálogo completo (acciones, índices y el resto)', () => {
+    it('codifica quitando el sufijo de mercado cuando el symbol no termina en la quote', async () => {
+      const fetchImpl = vi.fn(async () =>
+        jsonResponse({
+          '1': { symbol: 'BAC.US', priceCurrency: 'USD' },
+          '2': { symbol: 'US30', priceCurrency: 'USD' },
+          '3': { symbol: 'UK100', priceCurrency: 'GBP' },
+          '4': { symbol: 'AAPL.US', priceCurrency: 'USD' },
+          '5': { symbol: 'OIL', priceCurrency: 'USD' },
+        }),
+      )
+
+      const instruments = await providerWith(fetchImpl).listInstruments()
+
+      expect(instruments.map(String)).toEqual([
+        'BAC/USD',
+        'US30/USD',
+        'UK100/GBP',
+        'AAPL/USD',
+        'OIL/USD',
+      ])
+    })
+
+    it('una colisión de codificación la gana la forma canónica (regla A)', async () => {
+      // `A.US` (acción) y `AUSD` (par) codifican ambos a `A/USD`.
+      const fetchImpl = vi.fn(async (url: string) => {
+        const target = String(url)
+        if (target.includes('instruments.json')) {
+          return jsonResponse({
+            '1': { symbol: 'A.US', priceCurrency: 'USD' },
+            '2': { symbol: 'AUSD', priceCurrency: 'USD' },
+          })
+        }
+        return target.includes('symbol=A.US') ? ok([row(1_700_000_000)]) : ok([])
+      })
+      const provider = providerWith(fetchImpl)
+
+      expect((await provider.listInstruments()).map(String)).toEqual(['A/USD'])
+      // Gana `AUSD` (que es además el form directo): no se reintenta con la acción.
+      await expect(provider.getCandles(Instrument.of('A', 'USD'), Timeframe.HOUR)).resolves.toEqual(
+        [],
+      )
+    })
+  })
+
+  describe('resolución del symbol (mapa del catálogo)', () => {
+    const CATALOG = { '1': { symbol: 'BAC.US', priceCurrency: 'USD' } }
+
+    it('los pares se resuelven con base + quote sin tocar el catálogo', async () => {
+      const fetchImpl = vi.fn(async () => ok([row(1_700_000_000)]))
+
+      const candles = await providerWith(fetchImpl).getCandles(BTC_USD, Timeframe.HOUR)
+
+      expect(candles).toHaveLength(1)
+      expect(fetchImpl).toHaveBeenCalledTimes(1)
+      expect(new URL(urlOf(fetchImpl)).searchParams.get('symbol')).toBe('BTCUSD')
+    })
+
+    it('con la respuesta vacía carga el catálogo y reintenta con el symbol del mapa', async () => {
+      const fetchImpl = vi.fn(async (url: string) => {
+        const target = String(url)
+        if (target.includes('instruments.json')) return jsonResponse(CATALOG)
+        if (target.includes('symbol=BACUSD')) return ok([]) // ese par no existe
+        return ok([row(1_700_000_000)]) // `BAC.US` sí
+      })
+
+      const candles = await providerWith(fetchImpl).getCandles(
+        Instrument.of('BAC', 'USD'),
+        Timeframe.HOUR,
+      )
+
+      expect(candles).toHaveLength(1)
+      const symbols = vi
+        .mocked(fetchImpl)
+        .mock.calls.map(([url]) => new URL(String(url)).searchParams.get('symbol'))
+        .filter((symbol) => symbol !== null)
+      expect(symbols).toEqual(['BACUSD', 'BAC.US'])
+    })
+
+    it('el catálogo se pide una sola vez por instancia', async () => {
+      const fetchImpl = vi.fn(async (url: string) =>
+        String(url).includes('instruments.json') ? jsonResponse(CATALOG) : ok([]),
+      )
+      const provider = providerWith(fetchImpl)
+
+      await provider.listInstruments()
+      await provider.getCandles(Instrument.of('BAC', 'USD'), Timeframe.HOUR)
+      await provider.getCandles(Instrument.of('NOSY', 'USD'), Timeframe.HOUR) // sin clave
+
+      const catalogCalls = vi
+        .mocked(fetchImpl)
+        .mock.calls.filter(([url]) => String(url).includes('instruments.json'))
+      expect(catalogCalls).toHaveLength(1)
+    })
+
+    it('si el catálogo falla, la descarga sigue con el fallback (sin lanzar)', async () => {
+      const fetchImpl = vi.fn(async (url: string) =>
+        String(url).includes('instruments.json')
+          ? jsonResponse({ code: 500, message: 'boom' }, 500)
+          : ok([]),
+      )
+
+      await expect(
+        providerWith(fetchImpl).getCandles(Instrument.of('BAC', 'USD'), Timeframe.HOUR),
+      ).resolves.toEqual([])
+    })
+  })
+
+  describe('URL por entorno (proxy same-origin)', () => {
+    it('usa VITE_SIMPLEFX_BASE_URL como baseUrl por defecto', async () => {
+      vi.stubEnv('VITE_SIMPLEFX_BASE_URL', '/sfx')
+      try {
+        const fetchImpl = vi.fn(async (_url: string) => ok([row(1_700_000_000)]))
+
+        await new SimpleFXProvider({ fetch: fetchImpl }).getCandles(BTC_USD, Timeframe.HOUR)
+
+        const url = new URL(String(vi.mocked(fetchImpl).mock.calls[0]?.[0]), 'https://app.test')
+        expect(url.pathname).toBe('/sfx/api/v3/candles')
+      } finally {
+        vi.unstubAllEnvs()
+      }
+    })
+
+    it('sin la variable usa el host directo (el baseUrl explícito sigue mandando)', async () => {
+      const fetchImpl = vi.fn(async (_url: string) => ok([row(1_700_000_000)]))
+
+      await new SimpleFXProvider({ fetch: fetchImpl }).getCandles(BTC_USD, Timeframe.HOUR)
+
+      expect(new URL(String(vi.mocked(fetchImpl).mock.calls[0]?.[0])).origin).toBe(
+        'https://candles-core.simplefx.com',
       )
     })
   })

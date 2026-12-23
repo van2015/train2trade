@@ -50,6 +50,51 @@ pnpm build         # typecheck + build de producción
 
 Convención completa para agentes (imports, gates al terminar una tarea, git): [`AGENTS.md`](AGENTS.md).
 
+## Despliegue
+
+La app es estática (`pnpm build` → `dist/`), pero **las velas de SimpleFX necesitan un proxy**: su
+CORS solo permite `http://localhost:*` y dominios SimpleFX (verificado el 2026-12-23), así que en
+producción se piden contra el **mismo origen** bajo `/sfx`. `.env.production` fija
+`VITE_SIMPLEFX_BASE_URL=/sfx`; en desarrollo la variable queda vacía y se usa el host directo (que
+localhost sí está permitido).
+
+El proxy debe reenviar `/sfx/*` a `https://candles-core.simplefx.com/*` **quitando el prefijo**:
+
+```nginx
+# nginx
+location /sfx/ {
+  proxy_pass https://candles-core.simplefx.com/;   # la barra final quita /sfx
+  proxy_set_header Host candles-core.simplefx.com;
+}
+```
+
+```yaml
+# Traefik (p. ej. Dokploy)
+http:
+  routers:
+    sfx:
+      rule: 'PathPrefix(`/sfx`)'
+      middlewares: [sfx-strip]
+      service: sfx
+  middlewares:
+    sfx-strip:
+      stripPrefix:
+        prefixes: ['/sfx']
+  services:
+    sfx:
+      loadBalancer:
+        servers:
+          - url: 'https://candles-core.simplefx.com'
+```
+
+Notas:
+
+- Solo las **velas** necesitan proxy: el catálogo (`simplefx.com/utils/instruments.json`) envía
+  `Access-Control-Allow-Origin: *`.
+- Vite inyecta `VITE_*` **en tiempo de build**: la variable debe estar disponible en esa fase (o
+  usar el `.env.production` committeado, que es el valor por defecto). Para buildear sin proxy en
+  local: `VITE_SIMPLEFX_BASE_URL= pnpm build`.
+
 ## Documentación
 
 | Documento                                                            | Contenido                                                                |

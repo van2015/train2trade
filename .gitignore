@@ -25,6 +25,8 @@ yarn-error.log*
 .env
 .env.*
 !.env.example
+# Sin secretos: solo VITE_SIMPLEFX_BASE_URL (proxy same-origin del despliegue)
+!.env.production
 
 # Editor directories and files
 .vscode/*

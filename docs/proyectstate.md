@@ -1044,6 +1044,36 @@ ampliaron valores en `domain/providers/providerId.ts` ⇒ `domain-diagram.md` si
 coherente en sí, no comparable entre proveedores. Solo 113 de 1042 instrumentos son representables
 como `BASE/QUOTE` (los stocks/CFDs con punto se descartan).
 
+## Plan: SimpleFX — catálogo completo y URL de velas configurable (completa, 2026-12-23)
+
+Plan detallado: [`plans/simplefx-catalog-cors-plan.md`](./plans/simplefx-catalog-cors-plan.md) —
+T1…T4 con TDD. Dos arreglos sobre el proveedor SimpleFX:
+
+- **Catálogo completo**: de **113 a 1041 instrumentos** (acciones, índices, ETF y commodities
+  incluidos). Codificación en dos reglas —si el symbol termina en la quote es la forma canónica
+  `base + quote`; si no, se quita el sufijo `.MERCADO` (`BAC.US` → `BAC/USD`, `US30` →
+  `US30/USD`)—, **colisión resuelta a favor de la canónica** (`AUSD` sobre `A.US`) y **mapa
+  `Instrument → symbol`** dentro del proveedor, porque `base + quote` no reconstruye `BAC.US` ni
+  `US30`; con reintento sobre la respuesta vacía y **una sola lectura del catálogo por instancia**.
+- **CORS en producción**: el CORS de `candles-core` solo permite `http://localhost:*` y dominios
+  SimpleFX (verificado en vivo), así que la URL de velas pasa a ser configurable
+  (`VITE_SIMPLEFX_BASE_URL`; `.env.production` la fija a `/sfx`) y el despliegue monta un **proxy
+  same-origin** (ejemplos nginx y Traefik en el README). El catálogo no lo necesita (`ACAO: *`).
+
+| Módulo                                                                        | Archivos                                     | Tests |
+| ----------------------------------------------------------------------------- | -------------------------------------------- | ----- |
+| Codificación del catálogo + mapa de symbols + reintento sobre respuesta vacía | `src/api/simplefx/simplefxProvider.ts`       | +7    |
+| URL por entorno (`defaultBaseUrl`) y tipado del env                           | `simplefxProvider.ts`, `src/vite-env.d.ts`   | +1    |
+| Configuración y documentación del proxy                                       | `.env.production`, `.gitignore`, `README.md` | —     |
+
+**Invariantes:** `src/domain/**` y `src/storage/**` intactos ⇒ [`domain-diagram.md`](./domain-diagram.md)
+sin cambios; forex/crypto se resuelven **sin catálogo** (fallback `base + quote`); la URL por
+defecto sin env sigue siendo `candles-core`; una sola petición de catálogo por instancia; el E2E
+«elegir SimpleFX descarga contra candles-core» sigue verde.
+
+**Fuera de este repo:** el proxy vive en el despliegue (Dokploy) — hasta configurarlo, producción
+sigue sin velas; el README lleva los ejemplos listos.
+
 ## Pendiente
 
 ### Inmediato (siguiente paso natural)

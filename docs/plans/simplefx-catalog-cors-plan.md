@@ -1,6 +1,7 @@
 # Plan: SimpleFX — catálogo completo y URL de velas configurable (CORS en producción)
 
-> **Estado: borrador — pendiente de implementar.**
+> **Estado: implementado (2026-12-23)** — T1…T4 completados con TDD (ver «Notas de
+> implementación» al final).
 >
 > **Objetivo:** dos arreglos sobre el proveedor SimpleFX (2026-12-23):
 >
@@ -247,3 +248,36 @@ Convención: rojo → verde → `pnpm test && pnpm typecheck && pnpm format:chec
 - `pnpm format` (Markdown incluido) y los cuatro comandos de AGENTS.md en verde; `pnpm docs:check`.
 - Mensaje de commit sugerido (AGENTS.md §Git: no se hace commit):
   `feat: serve the full SimpleFX catalog and make the candles URL configurable`
+
+## 10. Notas de implementación
+
+**T1…T4 completados con TDD (2026-12-23)** — `pnpm test && pnpm typecheck && pnpm format:check &&
+pnpm imports:check` en verde (**1918 tests**, 134 ficheros; **+8** de este plan).
+
+- **T1 — Catálogo**: `splitSymbol` con las dos reglas (canónica y sufijo `.MERCADO`) y colisión
+  resuelta en `readCatalog` (gana la canónica); tests de codificación (`BAC.US`, `US30`,
+  `UK100`, `AAPL.US`, `OIL`) y de la colisión `A.US`/`AUSD`.
+- **T2 — Símbolo**: `getCandles` intenta `base + quote` y, si la respuesta sale vacía, carga el
+  catálogo **una vez** (promesa compartida por instancia) y reintenta con el symbol del mapa;
+  tests de «pares sin catálogo», «reintento con `BAC.US`», «una sola petición de catálogo» y
+  «catálogo fallido ⇒ fallback sin lanzar».
+- **T3 — Entorno**: `defaultBaseUrl()` lee `VITE_SIMPLEFX_BASE_URL` (vacía o ausente ⇒ host
+  directo) con `src/vite-env.d.ts`; tests con `vi.stubEnv('/sfx')` ⇒ `/sfx/api/v3/candles` y sin
+  variable ⇒ `candles-core`.
+- **T4 — Documentación**: `README.md` (sección **Despliegue** con nginx y Traefik),
+  `.env.production` + excepción en `.gitignore`, `proyectstate.md` y este plan.
+
+Dos desviaciones del borrador (ambas a mejor):
+
+1. **Trigger del reintento**: el D4 decía «si el mapa nunca se cargó y la clave no está»; la
+   implementación lo hace sobre la **respuesta vacía** — se intenta primero `base + quote` y solo
+   si sale vacío se consulta el catálogo. Así **los pares nunca pagan el catálogo** (una
+   petición de 1,7 MB menos por sesión en el caso normal) y el caso de carrera de arranque queda
+   cubierto: el reintento ocurre dentro de la misma llamada.
+2. **Descartes**: `splitSymbol` solo rechaza bases vacías (no `symbol.length <= quote.length`),
+   que se descartaba `OIL`/`US30` por tener la misma longitud que la quote; el test antiguo de
+   «descarta los stocks con punto» se reescribió para el nuevo contrato (ahora se descartan solo
+   los symbols **sin `priceCurrency`** o con la quote vacía).
+
+Detalle de tests: los cuatro tests de URL devuelven una vela en la primera respuesta para que se
+observe el camino rápido (sin catálogo); el test de «data vacío» sigue devolviendo `[]`.
